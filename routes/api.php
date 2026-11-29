@@ -321,6 +321,11 @@ Route::prefix('api')->middleware(['cipi.ip', 'auth:sanctum'])->group(function ()
     Route::put('/firewall/real-ip', [FirewallController::class, 'realIpEnable'])->middleware('ability:firewall-manage');
     Route::post('/firewall/real-ip/refresh', [FirewallController::class, 'realIpRefresh'])->middleware('ability:firewall-manage');
     Route::delete('/firewall/real-ip', [FirewallController::class, 'realIpDisable'])->middleware('ability:firewall-manage');
+    // HTTP/2 and HTTP/3 for the whole server (Cipi CLI ≥ 5.22.0): `protocols` in GET /firewall.
+    Route::put('/firewall/http2', [FirewallController::class, 'http2Enable'])->middleware('ability:firewall-manage');
+    Route::delete('/firewall/http2', [FirewallController::class, 'http2Disable'])->middleware('ability:firewall-manage');
+    Route::put('/firewall/http3', [FirewallController::class, 'http3Enable'])->middleware('ability:firewall-manage');
+    Route::delete('/firewall/http3', [FirewallController::class, 'http3Disable'])->middleware('ability:firewall-manage');
 
     // Zero Trust — Cloudflare's side is read-only (Cipi CLI ≥ 5.3.0); the mesh
     // network (Tailscale, NetBird; Cipi CLI ≥ 5.18.0) is joined, left and locked

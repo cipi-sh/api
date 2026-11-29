@@ -571,7 +571,7 @@ namespace {
     ok(str_contains((string) thrown(fn () => (new $F($cli2, new FakeVersion('5.14.0'), new CipiApi\Services\CipiIpWhitelistService($cli2)))->status()), 'invalid JSON'), 'status: invalid JSON is an error, never an empty firewall');
     $routes = file_get_contents(dirname($src, 2) . '/routes/api.php');
     // 1.45.0 adds the three real-ip routes, firewall-manage too.
-    ok(substr_count($routes, "FirewallController::class") === 14 && str_contains($routes, "Route::get('/firewall', [FirewallController::class, 'status'])->middleware('ability:firewall-view')") && substr_count($routes, "->middleware('ability:firewall-manage')") === 13, 'routes: GET with firewall-view, the thirteen changes with firewall-manage');
+    ok(substr_count($routes, "FirewallController::class") === 18 && str_contains($routes, "Route::get('/firewall', [FirewallController::class, 'status'])->middleware('ability:firewall-view')") && substr_count($routes, "->middleware('ability:firewall-manage')") === 17, 'routes: GET with firewall-view, the seventeen changes with firewall-manage');
     $cfg = file_get_contents(dirname($src, 2) . '/config/cipi.php');
     ok(str_contains($cfg, "'firewall-view' =>") && str_contains($cfg, "'firewall-manage' =>"), 'abilities firewall-view and firewall-manage');
     ok(isset($spec['paths']['/firewall']['get'], $spec['paths']['/firewall/rules']['post'], $spec['paths']['/firewall/rules']['delete'], $spec['paths']['/firewall/blocks']['delete'], $spec['paths']['/firewall/attempts']['put'], $spec['paths']['/firewall/bans']['delete'], $spec['paths']['/firewall/crowdsec/enable']['post'], $spec['paths']['/firewall/crowdsec/allowlist']['delete'], $sc['FirewallStatus'], $sc['FirewallRule']) && version_compare($spec['info']['version'], '1.44.0', '>='), 'OpenAPI 1.44.0+: the firewall routes and schemas');
@@ -1446,6 +1446,58 @@ namespace {
     ok(version_compare($spec['info']['version'], '1.50.0', '>=') && isset($spec['paths']['/apps/{name}/cache/object']['get'], $spec['paths']['/apps/{name}/cache/object']['put'], $spec['paths']['/apps/{name}/cache/object/flush']['post'],
         $sc['ObjectCache']['properties']['ready'], $sc['ObjectCacheRequest']['properties']['memory'], $sc['PageCacheRequest']['properties']['storage'], $sc['PageCache']['properties']['in_memory']), 'OpenAPI 1.50.0: the object cache routes and schemas, storage on the page cache');
     ok(! str_contains(json_encode($sc['ObjectCache']), '"password"'), 'OpenAPI: no password in the object cache schema');
+
+    echo "--- 1.51.0 (Cipi 5.22.0): HTTP/2 and HTTP/3 for the whole server\n";
+    $F = 'CipiApi\Services\CipiFirewallService';
+    $st = $F::normalizeStatus(['protocols' => [
+        'nginx' => ['version' => '1.31.9', 'security' => 'patched', 'floor' => '1.31.9', 'autoupdate' => false],
+        'http2' => ['enabled' => true, 'available' => true, 'reason' => null, 'elsewhere' => []],
+        'http3' => ['enabled' => true, 'available' => true, 'reason' => null, 'elsewhere' => [], 'https_vhosts' => '3', 'vhosts' => '2', 'without' => ['old'], 'udp' => 'closed', 'held_by' => ['cloudflare']],
+    ]]);
+    ok($st['protocols'] === [
+        'nginx' => ['version' => '1.31.9', 'security' => 'patched', 'floor' => '1.31.9', 'autoupdate' => false],
+        'http2' => ['enabled' => true, 'available' => true, 'reason' => null, 'elsewhere' => []],
+        'http3' => ['enabled' => true, 'available' => true, 'reason' => null, 'elsewhere' => [], 'https_vhosts' => 3, 'vhosts' => 2, 'without' => ['old'], 'udp' => 'closed', 'held_by' => ['cloudflare']],
+    ], 'status: protocols, typed');
+    ok($F::normalizeStatus([])['protocols'] === null && array_key_exists('protocols', $F::normalizeStatus([])), 'status: protocols null on a core that does not report them');
+    $odd = $F::normalizeStatus(['protocols' => ['nginx' => ['security' => 'fine', 'version' => ''], 'http2' => ['available' => false, 'reason' => 'nginx 1.24.0 has no http2 directive', 'elsewhere' => ['/etc/nginx/conf.d/http2.conf', ['x']]], 'http3' => ['udp' => 'wide-open', 'held_by' => 'tailscale']]])['protocols'];
+    ok($odd['nginx'] === ['version' => null, 'security' => null, 'floor' => null, 'autoupdate' => null] && $odd['http2'] === ['enabled' => false, 'available' => false, 'reason' => 'nginx 1.24.0 has no http2 directive', 'elsewhere' => ['/etc/nginx/conf.d/http2.conf']]
+        && $odd['http3']['udp'] === 'closed' && $odd['http3']['held_by'] === [] && $odd['http3']['vhosts'] === 0, 'status: an unknown security or udp value is not passed on; every key is there');
+    $cli = new FakeCli;
+    $fw = new $F($cli, new FakeVersion('5.22.0'), new CipiApi\Services\CipiIpWhitelistService($cli));
+    $cli->next = ['output' => "\e[32m✓\e[0m HTTP/3 is on — 2 app vhost(s) answer it on 443/udp\n  \e[2m443/udp is open in the firewall.\e[0m", 'exit_code' => 0, 'success' => true];
+    ok(str_starts_with($fw->protocol('http3', true), 'HTTP/3 is on — 2 app vhost(s)'), 'http3 on: the CLI line, without colours');
+    $fw->protocol('http3', false); $fw->protocol('http2', true); $fw->protocol('http2', false);
+    ok($cli->ran === ['nginx http3 on', 'nginx http3 off', 'nginx http2 on', 'nginx http2 off'], 'http2 / http3: on and off, spelled out — whitelisted: ' . json_encode($cli->ran));
+    $cli->next = ['output' => "[ERROR] nginx 1.31.8 is below 1.31.9, the release with the latest HTTP/3 fixes: with HTTP/3 on, what it lacks can be reached\n  First: cipi nginx upgrade", 'exit_code' => 1, 'success' => false];
+    ok(str_starts_with((string) thrown(fn () => $fw->protocol('http3', true)), 'InvalidArgumentException: nginx 1.31.8 is below 1.31.9'), "http3 on an nginx below its floor: the CLI's refusal is a 422 with its words");
+    $cli->ran = [];
+    ok(str_starts_with((string) thrown(fn () => $fw->protocol('spdy', true)), 'InvalidArgumentException: The protocol is http2 or http3') && $cli->ran === [], 'anything but http2 or http3 never reaches the CLI');
+    $oldCli = new FakeCli;
+    $old = new $F($oldCli, new FakeVersion('5.21.0'), new CipiApi\Services\CipiIpWhitelistService($oldCli));
+    ok(str_starts_with((string) thrown(fn () => $old->protocol('http3', true)), 'RuntimeException: HTTP/3 from the panel needs Cipi 5.22.0+')
+        && str_starts_with((string) thrown(fn () => $old->protocol('http2', false)), 'RuntimeException: HTTP/2 from the panel needs Cipi 5.22.0+') && $oldCli->ran === [], 'on an older core: 503 before anything runs');
+    $perm = new CipiApi\Services\CipiCliService;
+    foreach (['nginx http2 status --json', 'nginx http2 on', 'nginx http2 off', 'nginx http3 status --json', 'nginx http3 on', 'nginx http3 off'] as $c) { ok($perm->commandIsPermitted($c), "whitelisted: {$c}"); }
+    foreach (['nginx http2 status', 'nginx http3', 'nginx http2', 'nginx http4 on', 'nginx security'] as $c) { ok(! $perm->commandIsPermitted($c), "not whitelisted: {$c}"); }
+    $svc = (string) file_get_contents($root . '/src/Services/CipiFirewallService.php');
+    ok(! str_contains($svc, '--force') || ! preg_match('/nginx \{\$protocol\}[^;]*--force/', $svc), 'the API never sends --force with them');
+    $ctl = (string) file_get_contents($root . '/src/Http/Controllers/FirewallController.php');
+    ok(str_contains($ctl, "protocol('http2', true)") && str_contains($ctl, "protocol('http2', false)") && str_contains($ctl, "protocol('http3', true)") && str_contains($ctl, "protocol('http3', false)"), 'the controller: on and off for each');
+    $routes = (string) file_get_contents($root . '/routes/api.php');
+    $all = true;
+    foreach ([['put', 'http2', 'http2Enable'], ['delete', 'http2', 'http2Disable'], ['put', 'http3', 'http3Enable'], ['delete', 'http3', 'http3Disable']] as [$verb, $path, $method]) {
+        $all = $all && str_contains($routes, "Route::{$verb}('/firewall/{$path}', [FirewallController::class, '{$method}'])->middleware('ability:firewall-manage')");
+    }
+    ok($all, 'routes: PUT|DELETE /firewall/http2 and /firewall/http3, firewall-manage');
+    $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    $fp = $spec['components']['schemas']['FirewallStatus']['properties'];
+    ok(version_compare($spec['info']['version'], '1.51.0', '>=') && isset($spec['paths']['/firewall/http2']['put'], $spec['paths']['/firewall/http2']['delete'], $spec['paths']['/firewall/http3']['put'], $spec['paths']['/firewall/http3']['delete'],
+        $fp['protocols']['properties']['http2']['properties']['elsewhere'], $fp['protocols']['properties']['http3']['properties']['held_by'], $fp['protocols']['properties']['nginx']['properties']['floor'], $fp['protocols']['properties']['nginx']['properties']['autoupdate'], $fp['real_ip']), 'OpenAPI 1.51.0: the four routes and protocols in the firewall status');
+    $ops = [];
+    foreach ($spec['paths'] as $methods) { foreach ($methods as $o) { if (is_array($o) && isset($o['operationId'])) { $ops[] = $o['operationId']; } } }
+    ok(count($ops) === count(array_unique($ops)) && in_array('firewallHttp3Enable', $ops, true), 'OpenAPI: every operationId once');
+    ok(str_contains((string) file_get_contents($root . '/src/Mcp/Tools/FirewallStatusTool.php'), 'HTTP/2 and HTTP/3 (protocols'), 'MCP: the firewall status tool says what protocols is');
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);

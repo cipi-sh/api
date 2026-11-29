@@ -24,6 +24,9 @@ class CipiFirewallService
     /** The core that reports `real_ip` and lets the panel run `cipi nginx real-ip`. */
     public const REAL_IP_MIN_CIPI = '5.15.0';
 
+    /** The core that reports `protocols` and lets the panel run `cipi nginx http2|http3`. */
+    public const PROTOCOLS_MIN_CIPI = '5.22.0';
+
     public function __construct(
         protected CipiCliService $cli,
         protected CipiVersionService $version,
@@ -39,7 +42,7 @@ class CipiFirewallService
     // ── read ──────────────────────────────────────────────────────
 
     /**
-     * @return array{ufw: array, protected_ports: list<int>, zero_trust: array, fail2ban: array, crowdsec: array}
+     * @return array{ufw: array, protected_ports: list<int>, zero_trust: array, fail2ban: array, crowdsec: array, real_ip: ?array, protocols: ?array}
      */
     public function status(): array
     {
@@ -121,6 +124,11 @@ class CipiFirewallService
         }
 
         $rip = is_array($s['real_ip'] ?? null) ? $s['real_ip'] : null;
+        $proto = is_array($s['protocols'] ?? null) ? $s['protocols'] : null;
+        $h2 = is_array($proto['http2'] ?? null) ? $proto['http2'] : [];
+        $h3 = is_array($proto['http3'] ?? null) ? $proto['http3'] : [];
+        $ngx = is_array($proto['nginx'] ?? null) ? $proto['nginx'] : [];
+        $reason = static fn ($v): ?string => is_string($v) && $v !== '' ? $v : null;
 
         return [
             'ufw' => [
@@ -176,6 +184,35 @@ class CipiFirewallService
                 'nightly_refresh' => (bool) ($rip['nightly_refresh'] ?? false),
                 'can_disable' => (bool) ($rip['can_disable'] ?? false),
                 'bans_active' => (bool) ($rip['bans_active'] ?? false),
+            ],
+            // HTTP/2 and HTTP/3 (`cipi nginx http2|http3`). null: a core that does
+            // not report them (and does not let the panel change them).
+            'protocols' => $proto === null ? null : [
+                'nginx' => [
+                    'version' => $reason($ngx['version'] ?? null),
+                    'security' => in_array($ngx['security'] ?? null, ['patched', 'vulnerable', 'distro', 'none'], true) ? $ngx['security'] : null,
+                    'floor' => $reason($ngx['floor'] ?? null),
+                    // Its patch releases every night (`cipi autoupdate`); null: not said.
+                    'autoupdate' => is_bool($ngx['autoupdate'] ?? null) ? $ngx['autoupdate'] : null,
+                ],
+                'http2' => [
+                    'enabled' => (bool) ($h2['enabled'] ?? false),
+                    'available' => (bool) ($h2['available'] ?? false),
+                    'reason' => $reason($h2['reason'] ?? null),
+                    'elsewhere' => $strings($h2['elsewhere'] ?? []),
+                ],
+                'http3' => [
+                    'enabled' => (bool) ($h3['enabled'] ?? false),
+                    'available' => (bool) ($h3['available'] ?? false),
+                    'reason' => $reason($h3['reason'] ?? null),
+                    'elsewhere' => $strings($h3['elsewhere'] ?? []),
+                    'https_vhosts' => (int) ($h3['https_vhosts'] ?? 0),
+                    'vhosts' => (int) ($h3['vhosts'] ?? 0),
+                    'without' => $strings($h3['without'] ?? []),
+                    // 443/udp in the firewall; who keeps it closed with 80/443.
+                    'udp' => in_array($h3['udp'] ?? null, ['open', 'closed', 'no-firewall'], true) ? $h3['udp'] : 'closed',
+                    'held_by' => $strings($h3['held_by'] ?? []),
+                ],
             ],
         ];
     }
@@ -332,6 +369,29 @@ class CipiFirewallService
         $this->version->require(self::REAL_IP_MIN_CIPI, 'Cloudflare real IP from the panel');
 
         return $this->change('nginx real-ip off --yes', 'cipi nginx real-ip off failed');
+    }
+
+    // ── HTTP/2 and HTTP/3 (`cipi nginx http2|http3`) ──────────────
+
+    /**
+     * One of the two, on or off, for the whole server. HTTP/2: every HTTPS
+     * vhost. HTTP/3: QUIC on 443/udp for every app with a certificate, and the
+     * port in the firewall. The CLI tests nginx before it reloads and puts
+     * every file back when nginx refuses; it refuses an nginx that cannot do
+     * it or is below its security floor, and there is no --force from here.
+     *
+     * @param  'http2'|'http3'  $protocol
+     */
+    public function protocol(string $protocol, bool $on): string
+    {
+        if (! in_array($protocol, ['http2', 'http3'], true)) {
+            throw new \InvalidArgumentException('The protocol is http2 or http3.');
+        }
+        $label = $protocol === 'http3' ? 'HTTP/3' : 'HTTP/2';
+        $this->version->require(self::PROTOCOLS_MIN_CIPI, "{$label} from the panel");
+        $command = "nginx {$protocol} ".($on ? 'on' : 'off');
+
+        return $this->change($command, "cipi {$command} failed");
     }
 
     /** `crowdsec enable`, for a job: the caller's address goes on the allowlist. */
