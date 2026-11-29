@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.50.0] - 2026-11-29
+
+For Cipi 5.20.0: the page cache in memory, links of a campaign cached as one page, an immediate clear, and the WordPress object cache on a Valkey of the app's own.
+
+### Added
+
+- `PUT /api/apps/{name}/cache` takes `storage`: `disk` (the default) or `memory` — a tmpfs of the app's own on the same folder (`cipi cache <app> on --storage=`). With `enabled: true` only, like `ttl` and `size`; refused with `422` before anything runs when it is neither. `GET` says `storage`, `in_memory` (the folder is a tmpfs now) and `memory`: the tmpfs, the server's RAM, the share every cache in memory may take together (a quarter) and what the others take. More than that share is the CLI's `422`, with the numbers. On a core older than 5.20.0 the flag is never sent: `503` with the version.
+- `GET|PUT /api/apps/{name}/cache/object`, `POST /api/apps/{name}/cache/object/flush` — the WordPress object cache of a custom app (`cipi cache <app> object`): a Valkey of its own (the cache profile: a memory limit, least recently used keys evicted, nothing saved to disk) and Cipi's `WP_REDIS_*` lines in wp-config.php, written as the app's user. `GET` (`services-view`) says on or off, the memory, the port, keys, used memory, hits, misses and `hit_ratio`, `config` (`state`: `on`, `disabled`, `none`; `conflict`: a WP_REDIS_ constant WordPress defines itself), `dropin` and `ready`. `PUT` (`services-manage`) takes `enabled` and `memory` (16mb to 8gb; `64M` is sent as `64mb`); `flush` answers `flushed`. Not WordPress, a constant of its own, a link, the RAM: `422` with the CLI's words. **No password is ever in an answer.**
+- MCP: `ObjectCacheShow` (read-only, like Valkey per app); `PageCacheUpdate` takes `storage`.
+- `CipiObjectCacheService`, `ObjectCacheRefusedException`, `ObjectCacheController`. OpenAPI 1.50.0. `tests/standalone.php`: 739 checks.
+
 ## [1.49.1] - 2026-11-28
 
 For Cipi 5.19.2: the `.env` as text, read and written as it is.

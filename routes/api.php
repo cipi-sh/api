@@ -28,6 +28,7 @@ use CipiApi\Http\Controllers\NodeController;
 use CipiApi\Http\Controllers\PackageController;
 use CipiApi\Http\Controllers\PhpController;
 use CipiApi\Http\Controllers\NginxController;
+use CipiApi\Http\Controllers\ObjectCacheController;
 use CipiApi\Http\Controllers\PageCacheController;
 use CipiApi\Http\Controllers\ProxyController;
 use CipiApi\Http\Controllers\RedirectController;
@@ -133,6 +134,12 @@ Route::prefix('api')->middleware(['cipi.ip', 'auth:sanctum'])->group(function ()
     Route::put('/apps/{name}/cache/exclude', [PageCacheController::class, 'exclude'])->middleware('ability:nginx-manage');
     Route::post('/apps/{name}/cache/clear', [PageCacheController::class, 'clear'])->middleware('ability:nginx-manage');
     Route::post('/apps/{name}/cache/purge', [PageCacheController::class, 'purge'])->middleware('ability:nginx-manage');
+
+    // The WordPress object cache of an app (Cipi CLI ≥ 5.20.0): a Valkey of its own, its
+    // WP_REDIS_* lines in wp-config.php. Synchronous; no password is ever in an answer.
+    Route::get('/apps/{name}/cache/object', [ObjectCacheController::class, 'show'])->middleware('ability:services-view');
+    Route::put('/apps/{name}/cache/object', [ObjectCacheController::class, 'update'])->middleware('ability:services-manage');
+    Route::post('/apps/{name}/cache/object/flush', [ObjectCacheController::class, 'flush'])->middleware('ability:services-manage');
 
     // Node apps + runtimes (Cipi CLI ≥ 5.4.0 + API sudoers ≥ 5.4.1)
     Route::get('/node', [NodeController::class, 'runtimes'])->middleware('ability:node-view');

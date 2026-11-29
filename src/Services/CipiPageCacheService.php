@@ -19,6 +19,12 @@ namespace CipiApi\Services;
  * Cipi empties the cache after every deploy and rollback; from a script or a
  * custom deploy recipe: `sudo /usr/local/bin/cipi-cache-clear <app>`
  * (`clear_command` in the status).
+ *
+ * Cipi 5.20.0: `storage` — `disk` (the default) or `memory`, a tmpfs of the
+ * app's own on the same folder, for a slow or shared disk. Every cache the
+ * server keeps in memory (page caches and WordPress object caches together)
+ * may take at most a quarter of its RAM: `memory` in the status says how much
+ * is taken and how much is left, and a request over it is a 422.
  */
 class CipiPageCacheService
 {
@@ -39,10 +45,16 @@ class CipiPageCacheService
 
     public const EXCLUDE_MAX = 50;
 
+    /** Where the pages are kept (Cipi 5.20.0+). */
+    public const MIN_CIPI_STORAGE = '5.20.0';
+
+    public const STORAGES = ['disk', 'memory'];
+
     public const RULES = [
         'enabled' => 'required|boolean',
         'ttl' => ['sometimes', 'nullable', 'string', 'max:8'],
         'size' => ['sometimes', 'nullable', 'string', 'max:7'],
+        'storage' => ['sometimes', 'nullable', 'string', 'in:disk,memory'],
         'clear_on_deploy' => 'sometimes|nullable|boolean',
         'exclude' => ['sometimes', 'nullable', 'array', 'max:' . self::EXCLUDE_MAX],
         'exclude.*' => ['string', 'max:128'],
@@ -77,7 +89,8 @@ class CipiPageCacheService
 
     /**
      * @return array{app: string, supported: bool, kind: ?string, enabled: bool, active: bool, ttl: string,
-     *               ttl_seconds: int, size: string, clear_on_deploy: bool, exclude: list<string>,
+     *               ttl_seconds: int, size: string, storage?: string, in_memory?: bool, memory?: array<string, int>,
+     *               clear_on_deploy: bool, exclude: list<string>,
      *               exclude_max: int, files: int, bytes: int, path: string, suspended: bool,
      *               clear_command: string}
      */
@@ -96,12 +109,15 @@ class CipiPageCacheService
     {
         $enabled = (bool) ($input['enabled'] ?? false);
         $given = array_filter(
-            ['ttl' => $input['ttl'] ?? null, 'size' => $input['size'] ?? null, 'clear_on_deploy' => $input['clear_on_deploy'] ?? null],
+            ['ttl' => $input['ttl'] ?? null, 'size' => $input['size'] ?? null, 'clear_on_deploy' => $input['clear_on_deploy'] ?? null, 'storage' => $input['storage'] ?? null],
             fn ($v) => $v !== null && $v !== '',
         );
         $exclude = $input['exclude'] ?? null;
         if (! $enabled && ($given !== [] || is_array($exclude))) {
-            return 'ttl, size, clear_on_deploy and exclude apply when enabled is true (the list alone: PUT /apps/{name}/cache/exclude)';
+            return 'ttl, size, storage, clear_on_deploy and exclude apply when enabled is true (the list alone: PUT /apps/{name}/cache/exclude)';
+        }
+        if (isset($given['storage']) && ! in_array($given['storage'], self::STORAGES, true)) {
+            return 'storage: disk or memory';
         }
         if (is_array($exclude) && ($error = self::excludeError($exclude)) !== null) {
             return $error;
@@ -135,6 +151,11 @@ class CipiPageCacheService
             }
             if (! empty($input['size'])) {
                 $command .= ' --size=' . escapeshellarg((string) $input['size']);
+            }
+            if (! empty($input['storage'])) {
+                // An older core would not know the flag: refused before it runs.
+                $this->version->require(self::MIN_CIPI_STORAGE, 'The page cache in memory');
+                $command .= ' --storage=' . escapeshellarg((string) $input['storage']);
             }
             if (isset($input['clear_on_deploy'])) {
                 $command .= $input['clear_on_deploy'] ? ' --deploy-clear' : ' --no-deploy-clear';
@@ -326,7 +347,7 @@ class CipiPageCacheService
         }
         $message = $this->firstError($plain) ?? $fallback;
         // What the user can act on: the kind of app, a value, nginx's own verdict.
-        if (preg_match('/Node app|Invalid|nginx refused|nginx -t|not found|suspended|not a path|Not a page|At most|Too many paths|every page|wants paths/i', $plain)) {
+        if (preg_match('/Node app|Invalid|nginx refused|nginx -t|not found|suspended|not a path|Not a page|At most|Too many paths|every page|wants paths|In memory, the caches|no systemctl|could not be mounted|Could not mount/i', $plain)) {
             throw new PageCacheRefusedException($message);
         }
 

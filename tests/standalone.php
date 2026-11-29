@@ -1374,6 +1374,79 @@ namespace {
     $cliSrc = (string) file_get_contents($root . '/src/Services/CipiCliService.php');
     ok(str_contains($cliSrc, 'public function runWithInput(string $command, string $input): array') && str_contains($cliSrc, "[0 => ['pipe', 'r'], 1 => ['pipe', 'w']]"), 'runWithInput: the secret into the command\'s standard input');
 
+    echo "--- 1.50.0 (Cipi 5.20.0): the page cache in memory, the WordPress object cache\n";
+    foreach (['CipiObjectCacheService', 'ObjectCacheRefusedException'] as $c) { require_once $src . $c . '.php'; }
+    $O = 'CipiApi\Services\CipiObjectCacheService';
+    $P = 'CipiApi\Services\CipiPageCacheService';
+    $parser = new CipiApi\Services\CipiOutputParser;
+    $okJson = fn (array $j) => ['output' => "sudo: unable to resolve host x\n" . json_encode($j, JSON_PRETTY_PRINT), 'exit_code' => 0, 'success' => true];
+    $cstat = ['app' => 'blog', 'supported' => true, 'kind' => 'fastcgi', 'enabled' => true, 'active' => true, 'ttl' => '10m', 'ttl_seconds' => 600, 'size' => '256m', 'clear_on_deploy' => true, 'files' => 12, 'bytes' => 4096, 'path' => '/var/cache/nginx/cipi/blog', 'suspended' => false, 'clear_command' => 'sudo /usr/local/bin/cipi-cache-clear blog'];
+    $ostat = ['app' => 'blog', 'supported' => true, 'wordpress' => true, 'enabled' => true, 'memory' => '64mb', 'memory_mb' => 64, 'ready' => false,
+        'config' => ['path' => '/home/blog/htdocs/wp-config.php', 'state' => 'on', 'conflict' => null], 'dropin' => 'none', 'plugin' => 'redis-cache',
+        'instance' => 'running', 'port' => 6402, 'used_memory' => '1.2M', 'used_bytes' => 1258291, 'keys' => 10, 'hits' => 90, 'misses' => 10, 'evicted' => 0, 'hit_ratio' => 94.7,
+        'ram' => ['ram_mb' => 4096, 'share_percent' => 25, 'limit_mb' => 1024, 'others_mb' => 0], 'flush_command' => 'sudo cipi cache blog object flush'];
+    foreach (["cache 'blog' object status --json", "cache 'blog' object on", "cache 'blog' object on --memory='128mb'", "cache 'blog' object off", "cache 'blog' object flush", "cache 'blog' on --storage='memory'"] as $c) {
+        ok((new FakeCli)->commandIsPermitted($c), "allowed: cipi {$c}");
+    }
+    $cli = new ScriptCli; $cli->by = ["cache 'blog' object status --json" => $okJson($ostat)];
+    $oc = new $O($cli, new FakeVersion('5.20.0'), $parser);
+    $st = $oc->show('blog');
+    ok($st['port'] === 6402 && $st['hit_ratio'] === 94.7 && ! array_key_exists('password', $st) && ! str_contains(json_encode($st), 'WP_REDIS_PASSWORD'), 'object cache: the status, decoded past a sudo line — no password in it');
+    $oc->update('blog', ['enabled' => true, 'memory' => '128M']);
+    ok(in_array("cache 'blog' object on --memory='128mb'", $cli->ran, true), 'object cache on: the memory as Valkey writes it (128M → 128mb), quoted');
+    $oc->update('blog', ['enabled' => true]);
+    ok(in_array("cache 'blog' object on", $cli->ran, true), 'on with nothing else: what is stored stays');
+    $oc->update('blog', ['enabled' => false]);
+    ok(in_array("cache 'blog' object off", $cli->ran, true), 'object cache off');
+    ok($O::inputError(['enabled' => false, 'memory' => '64mb']) !== null && $O::inputError(['enabled' => false]) === null && $O::inputError(['enabled' => true, 'memory' => '15mb']) !== null
+        && $O::inputError(['enabled' => true, 'memory' => '9gb']) !== null && $O::inputError(['enabled' => true, 'memory' => '8gb']) === null && $O::inputError(['enabled' => true, 'memory' => "64mb; rm -rf /"]) !== null, 'memory: 16mb to 8gb, only with enabled true, nothing but a size');
+    ok($O::memoryNormalize('1G') === '1gb' && $O::memoryNormalize('64m') === '64mb' && $O::memoryNormalize('256MB') === '256mb' && $O::memoryNormalize('64 mb') === null, 'memoryNormalize, as the CLI counts it');
+    $before = count($cli->ran);
+    ok(str_starts_with((string) thrown(fn () => $oc->update('blog', ['enabled' => true, 'memory' => 'lots'])), 'CipiApi\Services\ObjectCacheRefusedException') && count($cli->ran) === $before, 'a memory that is not one never reaches the CLI');
+    $cli->by = ["cache 'blog' object flush" => ['output' => "\e[0;32m✓\e[0m Object cache of 'blog' emptied — 42 key(s); WordPress fills it again as pages are asked for", 'exit_code' => 0, 'success' => true]] + $cli->by;
+    ok($oc->flush('blog')['flushed'] === 42, 'flush: the keys deleted, and the status after it');
+    foreach (["[ERROR] No WordPress in 'blog': no wp-config.php that loads wp-settings.php in /home/blog/htdocs or the folder above it",
+              "[ERROR] /home/blog/htdocs/wp-config.php defines WP_REDIS_HOST itself — it would win over Cipi's lines.",
+              "[ERROR] 'shop' is a Laravel app: its cache, sessions and queues are on Valkey through its .env already",
+              "[ERROR] In memory, the caches of this server would take 1200 MB of its 4096 MB of RAM — more than the 25% (1024 MB) Cipi lets them have."] as $err) {
+        $cli->by = ["cache 'blog' object on" => ['output' => $err, 'exit_code' => 1, 'success' => false]] + $cli->by;
+        ok(str_starts_with((string) thrown(fn () => $oc->update('blog', ['enabled' => true])), 'CipiApi\Services\ObjectCacheRefusedException: '), 'a refusal is a 422 with the CLI\'s words: ' . substr($err, 8, 40));
+    }
+    $cli->by = ["cache 'blog' object on" => ['output' => 'Segmentation fault', 'exit_code' => 139, 'success' => false]] + $cli->by;
+    ok(str_starts_with((string) thrown(fn () => $oc->update('blog', ['enabled' => true])), 'RuntimeException: Segmentation fault'), 'anything else is a 503');
+    ok(str_contains((string) thrown(fn () => (new $O(new ScriptCli, new FakeVersion('5.19.2'), $parser))->show('blog')), '5.20.0'), 'an older core: refused, with the version, before anything runs');
+
+    // The page cache in memory
+    $cli = new ScriptCli; $cli->by = ["cache 'blog' status --json" => $okJson($cstat + ['storage' => 'memory', 'in_memory' => true, 'memory' => ['tmpfs_mb' => 320, 'ram_mb' => 4096, 'share_percent' => 25, 'limit_mb' => 1024, 'others_mb' => 0]])];
+    $pc20 = new $P($cli, new FakeVersion('5.20.0'), $parser);
+    ok($pc20->show('blog')['storage'] === 'memory' && $pc20->show('blog')['memory']['tmpfs_mb'] === 320, 'page cache: storage, in_memory and the RAM in the status');
+    $pc20->update('blog', ['enabled' => true, 'storage' => 'memory']);
+    ok(in_array("cache 'blog' on --storage='memory'", $cli->ran, true), 'storage memory: --storage, quoted');
+    ok($pc20->inputError(['enabled' => false, 'storage' => 'memory']) !== null && $pc20->inputError(['enabled' => true, 'storage' => 'ram']) !== null && $pc20->inputError(['enabled' => true, 'storage' => 'disk']) === null, 'storage: disk or memory, only with enabled true');
+    $old = new $P(new ScriptCli, new FakeVersion('5.19.2'), $parser);
+    ok(str_contains((string) thrown(fn () => $old->update('blog', ['enabled' => true, 'storage' => 'memory'])), '5.20.0'), 'storage on an older core: refused with the version — the old CLI would not know the flag');
+    $cli->by = ["cache 'blog' on" => ['output' => '[ERROR] In memory, the caches of this server would take 2000 MB of its 4096 MB of RAM — more than the 25% (1024 MB) Cipi lets them have.', 'exit_code' => 1, 'success' => false]] + $cli->by;
+    ok(str_starts_with((string) thrown(fn () => $pc20->update('blog', ['enabled' => true, 'storage' => 'memory'])), 'CipiApi\Services\PageCacheRefusedException: In memory'), 'more memory than the server gives caches: a 422, with the numbers');
+
+    $routes = (string) file_get_contents($root . '/routes/api.php');
+    foreach (["Route::get('/apps/{name}/cache/object', [ObjectCacheController::class, 'show'])->middleware('ability:services-view')",
+        "Route::put('/apps/{name}/cache/object', [ObjectCacheController::class, 'update'])->middleware('ability:services-manage')",
+        "Route::post('/apps/{name}/cache/object/flush', [ObjectCacheController::class, 'flush'])->middleware('ability:services-manage')"] as $r) {
+        ok(str_contains($routes, $r), 'route: ' . substr($r, 0, 70));
+    }
+    ok(strpos($routes, "'/apps/{name}/cache/object'") < strpos($routes, "Route::get('/node'") && ! preg_match("#Route::\\w+\\('/apps/\\{name\\}/cache/\\{#", $routes), 'the object cache routes are spelled out — no wildcard under /cache');
+    $ctl = (string) file_get_contents($root . '/src/Http/Controllers/ObjectCacheController.php');
+    ok(substr_count($ctl, "appExists(\$name)") === 3 && str_contains($ctl, 'catch (ObjectCacheRefusedException $e)') && str_contains($ctl, '422'), 'the controller: the app checked first, a refusal is a 422');
+    $mcp = (string) file_get_contents($root . '/src/Mcp/Servers/CipiServer.php');
+    $mtool = (string) file_get_contents($root . '/src/Mcp/Tools/ObjectCacheShowTool.php');
+    ok(str_contains($mcp, 'ObjectCacheShowTool::class') && str_contains($mtool, '#[IsReadOnly]') && ! str_contains($mcp, 'ObjectCacheUpdateTool'), 'MCP: the object cache read-only, like Valkey per app');
+    ok(str_contains((string) file_get_contents($root . '/src/Mcp/Tools/PageCacheUpdateTool.php'), "'storage', 'clear_on_deploy'"), 'MCP: the page cache update takes storage');
+    $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    $sc = $spec['components']['schemas'];
+    ok(version_compare($spec['info']['version'], '1.50.0', '>=') && isset($spec['paths']['/apps/{name}/cache/object']['get'], $spec['paths']['/apps/{name}/cache/object']['put'], $spec['paths']['/apps/{name}/cache/object/flush']['post'],
+        $sc['ObjectCache']['properties']['ready'], $sc['ObjectCacheRequest']['properties']['memory'], $sc['PageCacheRequest']['properties']['storage'], $sc['PageCache']['properties']['in_memory']), 'OpenAPI 1.50.0: the object cache routes and schemas, storage on the page cache');
+    ok(! str_contains(json_encode($sc['ObjectCache']), '"password"'), 'OpenAPI: no password in the object cache schema');
+
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);
 }
