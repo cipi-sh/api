@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.51.1] - 2026-11-29
+
+### Fixed
+
+- `GET /api/apps/{name}/logs` told to update the server when it had answered. An app with no log file of the type asked — PHP creates `php-fpm-error.log` at the first error, and a Laravel app may never raise one; Laravel creates its log at its first entry — got the warning *No log output returned. On the server run: cipi self-update && cipi api update*, with nothing to update. `cipi app logs read` answering with no file is now an empty `files` and no warning; the warning is for a CLI that did not answer (not allowed, failed), as before — and its commands are `sudo cipi …`.
+- A file with no lines is listed as before (`total_lines` 0, `lines` empty); the OpenAPI description now says what that and an empty `files` mean.
+- OpenAPI 1.51.1. `tests/standalone.php`: 770 checks — the three answers: a file, no file, no answer.
+
 ## [1.51.0] - 2026-11-29
 
 For Cipi 5.22.0: HTTP/2 and HTTP/3, each one setting for the whole server, off until turned on.

@@ -68,14 +68,19 @@ class CipiAppLogsService
         $files = $this->readPaginatedViaCli($app, $type, $page, $perPage);
         $warnings = [];
 
-        if ($files === []) {
+        // null: the CLI did not answer (not allowed, failed, an older core).
+        // An empty list is its answer: the app has no log file of this type —
+        // PHP creates php-fpm-error.log at its first error, Laravel its log at
+        // its first entry. That is no reason to update the server, so it gets
+        // no warning: `files` is empty and says it.
+        if ($files === null) {
             $patterns = $this->resolvePatterns($app, $type);
             $files = $this->logReader->tailPaginatedViaSudo($patterns, $page, $perPage);
-        }
 
-        if ($files === []) {
-            $warnings[] = 'No log output returned. On the server run: cipi self-update && cipi api update, then test: sudo -u www-data sudo /usr/local/bin/cipi app logs read '
-                .$app.' --type='.$type.' --page=1 --per-page=20';
+            if ($files === []) {
+                $warnings[] = 'No log output returned. On the server run: sudo cipi self-update && sudo cipi api update, then test: sudo -u www-data sudo /usr/local/bin/cipi app logs read '
+                    .$app.' --type='.$type.' --page=1 --per-page=20';
+            }
         }
 
         $payload = [
@@ -95,9 +100,12 @@ class CipiAppLogsService
     }
 
     /**
-     * @return list<array{path: string, total_lines: int, page: int, per_page: int, total_pages: int, lines: list<string>}>
+     * The files `cipi app logs read` gives — an empty list when the app has
+     * none of this type — or null when the CLI did not answer.
+     *
+     * @return list<array{path: string, total_lines: int, page: int, per_page: int, total_pages: int, lines: list<string>}>|null
      */
-    protected function readPaginatedViaCli(string $app, string $type, int $page, int $perPage): array
+    protected function readPaginatedViaCli(string $app, string $type, int $page, int $perPage): ?array
     {
         $command = 'app logs read '
             .escapeshellarg($app)
@@ -108,7 +116,10 @@ class CipiAppLogsService
         $result = $this->cli->run($command);
         $output = trim($result['output'] ?? '');
 
-        if (! $result['success'] || $output === '') {
+        if (! ($result['success'] ?? false)) {
+            return null;
+        }
+        if ($output === '') {
             return [];
         }
 

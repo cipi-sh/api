@@ -51,7 +51,7 @@ namespace {
     function config(string $k, mixed $d = null): mixed { return $GLOBALS['CFG'][$k] ?? $d; }
     function env(string $k, mixed $d = null): mixed { return $d; }
     $src = ($argv[1] ?? dirname(__DIR__)) . '/src/Services/';
-    foreach (['CipiCliService', 'CipiVersionService', 'CipiValidationService', 'CipiDbUploadService', 'CipiBackupCliService', 'CipiDeployHistoryCliService', 'CipiServerStatusService', 'CipiAppJitService', 'CipiFrankenPhpService', 'CipiOutputParser', 'CipiMetricsService', 'CipiNotificationsService', 'CipiIpWhitelistService', 'CipiFirewallService', 'CipiJobAbilities', 'CipiPackageCliService'] as $c) {
+    foreach (['CipiCliService', 'CipiVersionService', 'CipiValidationService', 'CipiDbUploadService', 'CipiBackupCliService', 'CipiDeployHistoryCliService', 'CipiServerStatusService', 'CipiAppJitService', 'CipiFrankenPhpService', 'CipiOutputParser', 'CipiMetricsService', 'CipiNotificationsService', 'CipiIpWhitelistService', 'CipiFirewallService', 'CipiJobAbilities', 'CipiPackageCliService', 'CipiLogReader', 'CipiAppLogsService'] as $c) {
         require $src . $c . '.php';
     }
 
@@ -1498,6 +1498,41 @@ namespace {
     foreach ($spec['paths'] as $methods) { foreach ($methods as $o) { if (is_array($o) && isset($o['operationId'])) { $ops[] = $o['operationId']; } } }
     ok(count($ops) === count(array_unique($ops)) && in_array('firewallHttp3Enable', $ops, true), 'OpenAPI: every operationId once');
     ok(str_contains((string) file_get_contents($root . '/src/Mcp/Tools/FirewallStatusTool.php'), 'HTTP/2 and HTTP/3 (protocols'), 'MCP: the firewall status tool says what protocols is');
+
+    echo "--- 1.51.1: an app with no log file of a type is not a server to update\n";
+    class FakeLogValidator extends CipiApi\Services\CipiValidationService {
+        public function appExists(string $name): bool { return $name === 'shop'; }
+        public function isCustomApp(string $name): bool { return false; }
+    }
+    class FakeLogReader extends CipiApi\Services\CipiLogReader {
+        public array $tailed = [];
+        public array $tailFiles = [];
+        public function tailPaginatedViaSudo(array $patterns, int $page, int $perPage): array { $this->tailed[] = $patterns; return $this->tailFiles; }
+    }
+    $lcli = new FakeCli();
+    $lreader = new FakeLogReader();
+    $logs = new CipiApi\Services\CipiAppLogsService($lreader, new FakeLogValidator(), $lcli);
+    // The CLI answers with one empty file (laravel.log since its rotation): listed, 0 lines, no warning.
+    $lcli->next = ['output' => "===CIPI_LOG_FILE:/home/shop/shared/storage/logs/laravel.log:0===\n===CIPI_LOG_END===", 'exit_code' => 0, 'success' => true];
+    $r = $logs->readPaginated('shop', 'laravel', 1, 20);
+    ok(count($r['files']) === 1 && $r['files'][0]['path'] === '/home/shop/shared/storage/logs/laravel.log' && $r['files'][0]['total_lines'] === 0 && $r['files'][0]['lines'] === [] && ! isset($r['warnings']) && $lreader->tailed === [],
+        'an empty file: listed with 0 lines, no warning, no second read');
+    ok(($lcli->ran[0] ?? '') === "app logs read 'shop' --type=laravel --page=1 --per-page=20", 'the command is cipi app logs read, as before');
+    // The CLI answers with nothing: the app has no file of this type (php-fpm-error.log before its first error).
+    $lcli->next = ['output' => '', 'exit_code' => 0, 'success' => true];
+    $r = $logs->readPaginated('shop', 'php', 1, 20);
+    ok($r['files'] === [] && ! isset($r['warnings']) && $lreader->tailed === [], 'no file of the type: files empty, no warning to update the server, no second read');
+    // The CLI does not answer (not allowed, failed): the direct read, then the warning.
+    $lcli->next = ['output' => 'sudo: a password is required', 'exit_code' => 1, 'success' => false];
+    $r = $logs->readPaginated('shop', 'php', 1, 20);
+    ok($r['files'] === [] && count($lreader->tailed) === 1 && $lreader->tailed[0] === ['/home/shop/logs/php-fpm-*.log']
+        && str_contains($r['warnings'][0] ?? '', 'On the server run: sudo cipi self-update && sudo cipi api update')
+        && str_contains($r['warnings'][0] ?? '', 'cipi app logs read shop --type=php --page=1 --per-page=20'), 'the CLI did not answer: the direct read, then the warning — its commands as sudo cipi');
+    $lreader->tailFiles = [['path' => '/home/shop/logs/php-fpm-error.log', 'total_lines' => 1, 'page' => 1, 'per_page' => 20, 'total_pages' => 1, 'lines' => ['PHP Warning: x']]];
+    $r = $logs->readPaginated('shop', 'php', 1, 20);
+    ok(count($r['files']) === 1 && ! isset($r['warnings']), '…and when the direct read finds the file: no warning');
+    $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    ok(version_compare($spec['info']['version'], '1.51.1', '>=') && str_contains($spec['paths']['/apps/{name}/logs']['get']['description'] ?? '', 'An empty `files` without `warnings`'), 'OpenAPI 1.51.1: what an empty file and an empty files mean');
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);
