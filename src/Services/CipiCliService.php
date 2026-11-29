@@ -194,6 +194,14 @@ class CipiCliService
         'nginx real-ip cloudflare',
         'nginx real-ip refresh',
         'nginx real-ip off --yes',
+        // Cipi CLI ≥ 5.22.0: HTTP/2 and HTTP/3 for the whole server, each
+        // with its arguments spelled out — no --force (the sudoers have none).
+        'nginx http2 status --json',
+        'nginx http2 on',
+        'nginx http2 off',
+        'nginx http3 status --json',
+        'nginx http3 on',
+        'nginx http3 off',
         // Cipi CLI ≥ 5.17.0 (API sudoers ≥ 5.17.0): the nginx page cache of an
         // app; an Octane app's PHP by its number and its restart; how
         // notifications read; Valkey per app. `valkey flush-shared` is spelled

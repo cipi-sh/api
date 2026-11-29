@@ -22,6 +22,10 @@ use Illuminate\Routing\Controller;
  * 5.15.0): on, refreshed, off — synchronous too, under `firewall-manage`:
  * it decides which address fail2ban and CrowdSec ban.
  *
+ * HTTP/2 and HTTP/3 (`cipi nginx http2|http3`, Cipi CLI ≥ 5.22.0): each on
+ * or off for the whole server, under `firewall-manage` too — HTTP/3 is a
+ * port of this firewall (443/udp), closed by the same Zero Trust locks.
+ *
  * Never from here: denying or removing the ports the server is reached on,
  * undoing a Zero Trust lock (the CLI refuses both, and ignores --force from
  * the panel), blocking the address this request comes from, CrowdSec's
@@ -234,6 +238,37 @@ class FirewallController extends Controller
         }
 
         return $this->change(fn () => $this->firewall->realIpDisable());
+    }
+
+    /**
+     * HTTP/2 for every HTTPS vhost of the server (`cipi nginx http2 on`): the
+     * apps, the panel, this API. Already on: nothing changes.
+     */
+    public function http2Enable(): JsonResponse
+    {
+        return $this->change(fn () => $this->firewall->protocol('http2', true));
+    }
+
+    /** Back to HTTP/1.1 over TLS (`cipi nginx http2 off`). */
+    public function http2Disable(): JsonResponse
+    {
+        return $this->change(fn () => $this->firewall->protocol('http2', false));
+    }
+
+    /**
+     * HTTP/3 for every app with a certificate (`cipi nginx http3 on`): QUIC on
+     * 443/udp, opened in the firewall unless a Zero Trust lock keeps 80/443
+     * closed. Already on: the vhosts and the port are checked again.
+     */
+    public function http3Enable(): JsonResponse
+    {
+        return $this->change(fn () => $this->firewall->protocol('http3', true));
+    }
+
+    /** The apps answer over TCP only, 443/udp closed (`cipi nginx http3 off`). */
+    public function http3Disable(): JsonResponse
+    {
+        return $this->change(fn () => $this->firewall->protocol('http3', false));
     }
 
     /** A change, then the firewall as it is: `{data, message}`; the CLI's refusal is a 422 with its words. */

@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.51.0] - 2026-11-29
+
+For Cipi 5.22.0: HTTP/2 and HTTP/3, each one setting for the whole server, off until turned on.
+
+### Added
+
+- `GET /api/firewall` says `protocols` (`null` on a core older than 5.22.0): `http2` and `http3`, each with `enabled`, `available` and the `reason` when this nginx cannot do it, and `elsewhere` — config files Cipi did not write that turn it on; for HTTP/3 also `https_vhosts`, `vhosts` and `without` (the app vhosts on HTTPS, those that answer HTTP/3, the apps left out), `udp` (`open`, `closed`, `no-firewall`: 443/udp in the firewall) and `held_by` (`cloudflare`, `tailscale`, `netbird`: the Zero Trust lock that keeps it closed with 80/443); and `nginx` (`version`, `security`: `patched`, `vulnerable`, `distro`; `floor`; `autoupdate`: whether it gets its patch releases every night). Every key is there and typed; an unknown `udp` or `security` is not passed on.
+- `PUT /api/firewall/http2`, `DELETE /api/firewall/http2` — `cipi nginx http2 on|off`: HTTP/2 for every HTTPS vhost of the server, the panel and this API included.
+- `PUT /api/firewall/http3`, `DELETE /api/firewall/http3` — `cipi nginx http3 on|off`: QUIC on 443/udp for every app with a certificate, `Alt-Svc`, the port opened in the firewall unless a Zero Trust lock keeps 80/443 closed.
+- All four under `firewall-manage`, synchronous, each answering `{data: <the firewall after the change>, message}`. The CLI tests nginx before it reloads and puts every file back when nginx refuses; its refusal — an nginx that cannot do it or is below its security floor, HTTP/2 or QUIC already configured by hand, 443/udp held by another program — is a `422` with its words. `503` on a core older than 5.22.0, before anything runs. No `--force` is ever sent: the panel's sudoers have none, and the CLI ignores it from the panel.
+- The rule of 443/udp reads `managed_by: "http3"` in `ufw.rules` (the CLI's own word; it was already passed on as it is).
+- MCP: `FirewallStatus` says what `protocols` is; still read-only.
+- OpenAPI 1.51.0. `tests/standalone.php`: 764 checks.
+
 ## [1.50.0] - 2026-11-29
 
 For Cipi 5.20.0: the page cache in memory, links of a campaign cached as one page, an immediate clear, and the WordPress object cache on a Valkey of the app's own.
