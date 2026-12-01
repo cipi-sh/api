@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.52.0] - 2026-12-01
+
+For Cipi 5.23.0: WordPress and Symfony apps with zero-downtime releases, and Laravel Rust apps.
+
+### Added
+
+- `POST /api/apps` creates the three new app types. `framework` names the type, as `cipi app create --framework=` does: `wordpress`, `symfony`, `laravel-rust` — next to the Node presets it already took, which stay what they were.
+  - **A repository is required** for the three, as for a Laravel app: each deploy is a release of it. The refusal says where an SFTP-only site goes (a custom app).
+  - **WordPress**: `docroot` is `web` (Bedrock) or nothing; `engine` is `mariadb` or nothing (WordPress has no other); a database named like the app unless `db` names another or `no_db` says none; `node_build` for its assets.
+  - **Symfony**: `db` creates a database (`engine` goes with it), `docroot` when the front controller is not in `public`, `node_build` for Encore or Vite.
+  - **Laravel Rust**: a server of the Node family (`node` is `ssr` or left out); it takes `build`, `health_path` and `node_version`, not `start`, `output` or `php`; a database named like the app unless `db` or `no_db`, on `engine`; `queue` and `scheduler`, both on unless `false`.
+  - `no_db` (boolean) is new, and also valid for custom and Node apps, where it is what sending no `db` already meant. Refused for a Laravel app, which always has its own database.
+  - Everything is checked before a job is queued, with the CLI's own rules (`CipiValidationService::frameworkAppError`): `422` with the reason, `503` on a core older than 5.23.0.
+- `PUT /api/apps/{name}` takes `queue` and `scheduler` (booleans) for a Laravel Rust app — `cipi app edit --queue=on|off --scheduler=on|off` — and refuses `node`, `start` and `output` for one: it starts the binary Cipi builds.
+- `GET /api/apps` and `GET /api/apps/{name}` say `framework`: `wordpress`, `symfony`, `laravel-rust`, or `null` for Laravel, custom and Node apps (a Node preset is not a type). A WordPress or Symfony app is `custom: true` as on the server; a Laravel Rust app is `node: true`, `node_mode: "ssr"`.
+- MCP: `AppCreate` takes the same types and fields, with the same checks.
+- OpenAPI 1.52.0. `tests/standalone.php`: 786 checks.
+
+### Notes
+
+- The other routes of an app need nothing new: deploys, rollback, the `.env`, deploy-config (`migrate` for Symfony and Laravel Rust), logs, SSL, aliases, backups and the Node routes (`/apps/{name}/node`: status, restart, logs — a Laravel Rust app is one of theirs) already go through commands that know the types.
+- Not here yet: `cipi rust` (the toolchain) and `cipi nginx wildcards` have no route; the panel's sudoers do not allow them.
+
 ## [1.51.1] - 2026-11-29
 
 ### Fixed

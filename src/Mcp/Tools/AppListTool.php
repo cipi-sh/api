@@ -36,6 +36,7 @@ class AppListTool extends Tool
                 'octane' => $this->validator->getAppOctane($name),
                 'octane_port' => $this->validator->getAppOctanePort($name),
                 'node' => $this->validator->isNodeApp($name),
+                'framework' => $this->validator->getAppFramework($name),
                 'node_mode' => $this->validator->getNodeMode($name),
                 'node_version' => $this->validator->getNodeVersion($name),
                 'www_redirect' => $this->validator->getWwwRedirect($name),

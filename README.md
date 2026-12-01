@@ -141,7 +141,7 @@ Once connected, the following tools are available to the AI agent:
 
 | Tool                | Description                                           |
 | ------------------- | ----------------------------------------------------- |
-| `AppList`           | List all apps with type (laravel/custom/node), env label, domains, PHP versions, and aliases |
+| `AppList`           | List all apps with type (laravel/custom/node, and `framework`: wordpress/symfony/laravel-rust), env label, domains, PHP versions, and aliases |
 | `AppShow`           | Show details of a specific app (type, env, domain, PHP, branch, aliases, …) |
 | `AppArtisan`        | Run Artisan on a Laravel app (sync; REST uses async jobs) |
 | `AppRun`            | Whitelisted non-interactive cmd as app user (async job; Cipi ≥ 5.0.3) |
@@ -154,7 +154,7 @@ Once connected, the following tools are available to the AI agent:
 | `AppAuthJsonCreate` | Create shared `auth.json`                             |
 | `AppAuthJsonUpdate` | Replace shared `auth.json`                            |
 | `AppAuthJsonDelete` | Delete shared `auth.json`                             |
-| `AppCreate`         | Create a new app (`custom` for non-Laravel apps; optional Git for custom SFTP-only sites, Cipi 4.4.4+; optional `env` label, Cipi 5.8.0+) |
+| `AppCreate`         | Create a new app (`custom` for non-Laravel apps; optional Git for custom SFTP-only sites, Cipi 4.4.4+; optional `env` label, Cipi 5.8.0+; `framework` wordpress, symfony or laravel-rust, Cipi 5.23.0+) |
 | `AppEdit`           | Edit an existing app (PHP, branch, repository, domain, `env`, Node fields) |
 | `AppDelete`         | Delete an app                                         |
 | `AppDeploy`         | Deploy an app                                         |
@@ -250,6 +250,16 @@ Token abilities for `cipi api token create` are defined in `config/cipi.php` (`t
 **Full access:** `php artisan cipi:token-create --name=<slug> --full-access` (or `--abilities=*`; from the Cipi CLI, `cipi api token create --full-access`, Cipi ≥ 5.9.0) creates a token with Sanctum's wildcard ability `*` instead of a list: it passes every `ability:` check — REST, jobs and `/mcp` — and keeps doing so for the abilities later versions add, which a token holding today's whole list does not get. `cipi:token-list` shows it as `* (full access)`. It is the token for an integration that is meant to do everything (the panel, your own automation); a CI pipeline that only deploys is still better served by `deploy-manage` alone.
 
 **Moving apps to another server** (`cipi sync`, Cipi 5.18.0+, ability **`sync-manage`**): `GET /api/sync/key` gives this server's sync key; `POST /api/sync/trust` (`{key}`) on the *target* lets the server it belongs to push there, and `DELETE /api/sync/trust` takes it back; `POST /api/sync/check` (`{host, port?, user?}`) says whether a target accepts the key and runs Cipi — `ok`, the target's version, or a `reason` (`not-trusted`, `unreachable`, `host-key-changed`, `no-cipi`); `POST /api/sync/push` (`{host, port?, apps?, with_db?, with_storage?}`) queues the transfer — export, send over SSH, import on the target, where apps that exist are updated and the others created — as a `sync-push` job of up to two hours. **The archive is encrypted with a passphrase the source makes for that one transfer and hands to the target's import over SSH: no route takes, returns or queues one.** `sync-manage` is as strong as `ssh-manage`: whoever holds it can have the server send every app — code, `.env`, databases — to a host of their choosing, and can let another server's `cipi` user sign in here. A token made with a list of abilities has it only once it is named there.
+
+**WordPress, Symfony and Laravel Rust apps (Cipi 5.23.0+):** `POST /api/apps` takes the type in `framework`, with a `repository` required as for a Laravel app:
+
+```json
+{ "user": "blog", "domain": "blog.example.com", "repository": "git@github.com:acme/blog.git", "framework": "wordpress" }
+{ "user": "api",  "domain": "api.example.com",  "repository": "git@github.com:acme/api.git",  "framework": "symfony", "db": "api", "engine": "pgsql" }
+{ "user": "fast", "domain": "fast.example.com", "repository": "git@github.com:acme/fast.git", "framework": "laravel-rust", "scheduler": false }
+```
+
+WordPress: `docroot: "web"` for Bedrock, a MySQL/MariaDB database named like the app unless `db` or `no_db`. Symfony: `db` to create a database. Laravel Rust (experimental): a database unless `no_db`, a queue worker and the scheduler unless `queue` / `scheduler` are `false`. `GET /api/apps` reports `framework` for each app. An SFTP-only site with no repository stays a custom app (`custom: true`).
 
 **A database with a custom or a Node app:** `POST /api/apps` takes `db` — the name of a new database to create with the app and link to it (Cipi 5.18.0+, `cipi app create --db=NAME`), on `engine` or the server's default; its credentials come in the job result (`database`). A Laravel app is created with its own and refuses the field (`422`); an older core answers `503`.
 

@@ -11,7 +11,7 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Tool;
 
-#[Description('Create a new app: Laravel (default), custom (SFTP/classic deploy) or Node frontend (spa/static/ssr via node/framework, Cipi 5.4.0+). Optional env label (production by default, e.g. staging; Cipi 5.8.0+ reads cipi-<env>.yml before cipi.yml). Validates domain/username/PHP/env synchronously and dispatches async job. Returns job_id for polling. The job result reports repository_access: whether the deploy key can read the repository (Cipi 5.6.0+).')]
+#[Description('Create a new app: Laravel (default), custom (SFTP/classic deploy), Node frontend (spa/static/ssr via node/framework, Cipi 5.4.0+), or — with framework, Cipi 5.23.0+ — WordPress (wordpress), Symfony (symfony) with zero-downtime releases from Git, or Laravel Rust (laravel-rust, experimental). Optional env label (production by default, e.g. staging; Cipi 5.8.0+ reads cipi-<env>.yml before cipi.yml). Validates domain/username/PHP/env synchronously and dispatches async job. Returns job_id for polling. The job result reports repository_access: whether the deploy key can read the repository (Cipi 5.6.0+).')]
 class AppCreateTool extends Tool
 {
     public function __construct(
@@ -52,7 +52,13 @@ class AppCreateTool extends Tool
         // Node frontend app (Cipi 5.4.0+): node=spa|static|ssr and/or framework preset.
         $node = is_string($request->get('node')) && $request->get('node') !== '' ? $request->get('node') : null;
         $framework = is_string($request->get('framework')) && $request->get('framework') !== '' ? $request->get('framework') : null;
-        $isNode = $node !== null || $framework !== null;
+        // A framework that is WordPress or Symfony is a PHP app; laravel-rust is a Node-family server (Cipi 5.23.0+).
+        $phpFw = $this->validator->phpFramework($framework);
+        $isRust = $this->validator->isRustFramework($framework);
+        $isNode = $node !== null || ($framework !== null && $phpFw === null);
+        $noDb = (bool) $request->get('no_db', false);
+        $rustQueue = is_bool($request->get('queue')) ? $request->get('queue') : null;
+        $rustScheduler = is_bool($request->get('scheduler')) ? $request->get('scheduler') : null;
         // No version asked: the server's PHP (`cipi app create` without --php), as on POST /api/apps.
         $php = $isNode || ! is_string($request->get('php')) || $request->get('php') === '' ? null : $request->get('php');
 
@@ -80,8 +86,24 @@ class AppCreateTool extends Tool
         $octane = $this->validator->normalizeOctane($octaneRaw);
         // A database made with a custom or a Node app, and linked to it (Cipi 5.18.0+).
         $db = is_string($request->get('db')) && trim($request->get('db')) !== '' ? trim($request->get('db')) : null;
-        if ($err = $this->validator->appDbError($db, $isNode ? 'node' : ($custom ? 'custom' : 'laravel'))) {
+        if ($err = $this->validator->appDbError($db, $phpFw ?? ($isNode ? 'node' : ($custom ? 'custom' : 'laravel')))) {
             return Response::text("Error: {$err}");
+        }
+        if ($phpFw !== null || $isRust) {
+            $err = $this->validator->frameworkAppError([
+                'framework' => $framework, 'custom' => $custom, 'octane' => $octane, 'node' => $node,
+                'repository' => $repository, 'docroot' => $docroot, 'engine' => $engine, 'db' => $db, 'no_db' => $noDb,
+                'php' => $isRust ? $request->get('php') : null, 'queue' => $rustQueue, 'scheduler' => $rustScheduler,
+                'node_version' => $request->get('node_version'), 'build' => $request->get('build'), 'start' => $request->get('start'),
+                'output' => $request->get('output'), 'health_path' => $request->get('health_path'),
+            ]);
+            if ($err !== null) {
+                return Response::text("Error: {$err}");
+            }
+        } elseif ($rustQueue !== null || $rustScheduler !== null) {
+            return Response::text('Error: queue and scheduler are for Laravel Rust apps (framework: laravel-rust)');
+        } elseif ($noDb && ! $isNode && ! $custom) {
+            return Response::text('Error: no_db is for apps that take db: a Laravel app is created with its own database');
         }
         if ($custom) {
             // The engine of a custom app is the one of its database, when it is created with one.
@@ -96,7 +118,7 @@ class AppCreateTool extends Tool
             if ($custom || $octane !== null) {
                 return Response::text('Error: A Node app cannot be combined with custom or octane');
             }
-            if ($engine !== null && $db === null) {
+            if ($engine !== null && $db === null && ! $isRust) {
                 return Response::text("Error: engine names the engine of a database: pass db with it to create one with the Node app (Cipi 5.18.0+), or use DbCreate after creation.");
             }
             if (! $hasRepo) {
@@ -109,7 +131,7 @@ class AppCreateTool extends Tool
             $healthPath = is_string($request->get('health_path')) && $request->get('health_path') !== '' ? $request->get('health_path') : null;
             foreach ([
                 $this->validator->nodeModeError($node),
-                $this->validator->nodeFrameworkError($framework),
+                $isRust ? null : $this->validator->nodeFrameworkError($framework),
                 $this->validator->nodeVersionError($nodeVersion),
                 $this->validator->nodeCommandError($build, 'build command'),
                 $this->validator->nodeCommandError($start, 'start command'),
@@ -157,6 +179,9 @@ class AppCreateTool extends Tool
         if ($db !== null) {
             $params['db'] = $db;
         }
+        if ($phpFw !== null) {
+            $params['framework'] = $phpFw;
+        }
         if ($isNode) {
             $params += array_filter([
                 'node' => $node,
@@ -180,6 +205,15 @@ class AppCreateTool extends Tool
         if ($octane !== null) {
             $args[] = '--octane=' . escapeshellarg($octane);
         }
+        if ($noDb) {
+            $args[] = '--no-db';
+        }
+        if ($isRust && $rustQueue === false) {
+            $args[] = '--no-queue';
+        }
+        if ($isRust && $rustScheduler === false) {
+            $args[] = '--no-scheduler';
+        }
         foreach ($params as $k => $v) {
             if ($k === 'custom' || $k === 'octane') {
                 continue;
@@ -198,16 +232,19 @@ class AppCreateTool extends Tool
         return [
             'user' => $schema->string()->description('App username (slug, 3-32 lowercase alphanumeric)')->required(),
             'domain' => $schema->string()->description('Primary domain')->required(),
-            'repository' => $schema->string()->description('Git repository URL (SSH). Required for Laravel apps; optional for custom apps (omit for SFTP-only / no Git, aligned with Cipi 4.4.4+)'),
+            'repository' => $schema->string()->description('Git repository URL (SSH). Required for Laravel, Node, WordPress, Symfony and Laravel Rust apps; optional for custom apps (omit for SFTP-only / no Git, aligned with Cipi 4.4.4+)'),
             'branch' => $schema->string()->description('Git branch when a repository is set (default: main). Omitted when no repository (SFTP-only custom apps)'),
             'php' => $schema->string()->description("PHP version: 8.3, 8.4, 8.5 or 8.6, installed on the server (PhpList). Omit it for the server's PHP"),
             'custom' => $schema->boolean()->description('Create a custom (non-Laravel) app with classic deploy (no zero-downtime)'),
             'docroot' => $schema->string()->description('Document root path for custom apps (e.g. dist, www, public). Default: /'),
             'engine' => $schema->string()->description('Database engine for Laravel apps: mariadb (default) or pgsql. Requires Cipi 4.8+ and installed engine. With db: the engine of that database.'),
-            'db' => $schema->string()->description('Custom and Node apps only (Cipi 5.18.0+): the name of a new database to create with the app and link to it — user of the same name, generated password in the job result. A Laravel app always gets its own database.'),
+            'db' => $schema->string()->description('Custom, Node, WordPress, Symfony and Laravel Rust apps (Cipi 5.18.0+): the name of a new database to create with the app and link to it — user of the same name, generated password in the job result. A Laravel app always gets its own database; a WordPress and a Laravel Rust app get one named like the app unless no_db.'),
+            'no_db' => $schema->boolean()->description('No database with the app (WordPress, Symfony, Laravel Rust, custom, Node). Not with db.'),
+            'queue' => $schema->boolean()->description('Laravel Rust apps: false for no queue worker (on by default)'),
+            'scheduler' => $schema->boolean()->description('Laravel Rust apps: false for no scheduler (on by default)'),
             'octane' => $schema->boolean()->description('Serve Laravel via Octane (FrankenPHP) instead of PHP-FPM. Requires Cipi 5.0+, laravel/octane in the repo. Not compatible with custom apps.'),
             'node' => $schema->string()->description('Create a Node frontend app: spa, static or ssr (Cipi 5.4.0+). Not compatible with custom/octane/engine/php.'),
-            'framework' => $schema->string()->description('Node framework preset: next, nuxt, sveltekit, astro, remix or vite (fills mode/build/start/output defaults)'),
+            'framework' => $schema->string()->description('Node framework preset: next, nuxt, sveltekit, astro, remix or vite (fills mode/build/start/output defaults). Or an app type of its own (Cipi 5.23.0+, repository required): wordpress (zero-downtime releases from Git; docroot web for Bedrock; MySQL/MariaDB), symfony (releases, Doctrine migrations; db to create a database), laravel-rust (Laravel for Rust, compiled on deploy, blue/green; experimental).'),
             'node_version' => $schema->string()->description('Node major for the app (even LTS major, e.g. 22 or 24)'),
             'build' => $schema->string()->description('Node build command (npm/npx/yarn/pnpm/bun/node + args)'),
             'start' => $schema->string()->description('Start command for ssr apps (Node runner + args, e.g. "npm run start")'),

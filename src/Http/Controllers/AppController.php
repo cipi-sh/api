@@ -37,6 +37,8 @@ class AppController extends Controller
                 'octane' => $this->validator->getAppOctane($name),
                 'octane_port' => $this->validator->getAppOctanePort($name),
                 'node' => $this->validator->isNodeApp($name),
+                // wordpress | symfony | laravel-rust (Cipi CLI ≥ 5.23.0), null for Laravel, custom and Node apps
+                'framework' => $this->validator->getAppFramework($name),
                 'node_mode' => $this->validator->getNodeMode($name),
                 'node_version' => $this->validator->getNodeVersion($name),
                 'www_redirect' => $this->validator->getWwwRedirect($name),
@@ -71,6 +73,7 @@ class AppController extends Controller
         $app['octane'] = $this->validator->getAppOctane($name);
         $app['octane_port'] = $this->validator->getAppOctanePort($name);
         $app['node'] = $this->validator->isNodeApp($name);
+        $app['framework'] = $this->validator->getAppFramework($name);
         $app['node_mode'] = $this->validator->getNodeMode($name);
         $app['node_version'] = $this->validator->getNodeVersion($name);
         $app['www_redirect'] = $this->validator->getWwwRedirect($name);
@@ -111,7 +114,19 @@ class AppController extends Controller
             'node_build' => 'nullable|string|max:200',
             // Environment label, production when omitted (Cipi CLI ≥ 5.8.0)
             'env' => 'nullable|string|max:32',
+            // WordPress, Symfony and Laravel Rust apps (Cipi CLI ≥ 5.23.0): `framework` names the type.
+            // no_db: no database with the app; queue / scheduler: a Laravel Rust app's, on unless false.
+            'no_db' => 'nullable|boolean',
+            'queue' => 'nullable|boolean',
+            'scheduler' => 'nullable|boolean',
         ]);
+        $framework = isset($validated['framework']) ? trim((string) $validated['framework']) : '';
+        $phpFw = $this->validator->phpFramework($framework);
+        $isRust = $this->validator->isRustFramework($framework);
+        $noDb = $request->boolean('no_db');
+        $rustQueue = array_key_exists('queue', $validated) && $validated['queue'] !== null ? $request->boolean('queue') : null;
+        $rustScheduler = array_key_exists('scheduler', $validated) && $validated['scheduler'] !== null ? $request->boolean('scheduler') : null;
+        unset($validated['no_db'], $validated['queue'], $validated['scheduler']);
 
         if (isset($validated['repository'])) {
             $validated['repository'] = trim((string) $validated['repository']);
@@ -153,13 +168,34 @@ class AppController extends Controller
         $octane = $this->validator->normalizeOctane($validated['octane'] ?? null);
         unset($validated['octane']);
         // `db`: a new database for a custom or a Node app, on `engine` or the server's default.
-        $isNodeRequest = $request->filled('node') || $request->filled('framework');
+        // A `framework` that is WordPress or Symfony is a PHP app, not a Node one.
+        $isNodeRequest = $request->filled('node') || ($request->filled('framework') && $phpFw === null);
         $validated['db'] = isset($validated['db']) ? trim((string) $validated['db']) : '';
         $withDb = $validated['db'] !== '';
         if (! $withDb) {
             unset($validated['db']);
-        } elseif ($err = $this->validator->appDbError($validated['db'], $isNodeRequest ? 'node' : ($request->boolean('custom') ? 'custom' : 'laravel'))) {
+        } elseif ($err = $this->validator->appDbError($validated['db'], $phpFw ?? ($isNodeRequest ? 'node' : ($request->boolean('custom') ? 'custom' : 'laravel')))) {
             return response()->json(['error' => $err], str_contains($err, 'needs Cipi') ? 503 : 422);
+        }
+        // WordPress, Symfony, Laravel Rust: what the type takes, as `cipi app create` checks it.
+        if ($phpFw !== null || $isRust) {
+            $err = $this->validator->frameworkAppError([
+                'custom' => $request->boolean('custom'), 'octane' => $octane, 'framework' => $framework,
+                'no_db' => $noDb, 'queue' => $rustQueue, 'scheduler' => $rustScheduler,
+            ] + $validated);
+            if ($err !== null) {
+                return response()->json(['error' => $err], str_contains($err, 'needs Cipi') ? 503 : 422);
+            }
+        } else {
+            if ($rustQueue !== null || $rustScheduler !== null) {
+                return response()->json(['error' => "'queue' and 'scheduler' are for Laravel Rust apps (framework: laravel-rust)"], 422);
+            }
+            if ($noDb && ! $isNodeRequest && ! $request->boolean('custom')) {
+                return response()->json(['error' => "'no_db' is for apps that take 'db': a Laravel app is created with its own database"], 422);
+            }
+            if ($noDb && $withDb) {
+                return response()->json(['error' => "'db' and 'no_db' exclude each other"], 422);
+            }
         }
         if ($request->boolean('custom')) {
             // The engine of a custom app is the one of its database, when it is created with one.
@@ -175,7 +211,8 @@ class AppController extends Controller
         }
 
         // Node frontend apps (Cipi CLI ≥ 5.4.0): --node=spa|static|ssr and/or --framework=…
-        $isNode = $request->filled('node') || $request->filled('framework');
+        // A Laravel Rust app is one of them (ssr, framework laravel-rust); WordPress and Symfony are not.
+        $isNode = $request->filled('node') || ($request->filled('framework') && $phpFw === null);
         if (! empty($validated['node_build'])) {
             if ($isNode || $request->boolean('custom')) {
                 return response()->json(['error' => "'node_build' is for Laravel apps (Node apps take 'build'; custom apps have no build step)"], 422);
@@ -188,7 +225,8 @@ class AppController extends Controller
             if ($request->boolean('custom') || $octane !== null) {
                 return response()->json(['error' => 'A Node app cannot be combined with custom or octane'], 422);
             }
-            if (! empty($validated['engine']) && ! $withDb) {
+            // A Laravel Rust app has a database unless no_db says otherwise: engine alone is fine.
+            if (! empty($validated['engine']) && ! $withDb && ! $isRust) {
                 return response()->json(['error' => "'engine' names the engine of a database: send 'db' with it to create one with the Node app (Cipi 5.18.0+), or create one with the database API after creation."], 422);
             }
             if (! empty($validated['php'])) {
@@ -197,7 +235,7 @@ class AppController extends Controller
             if ($err = $this->validator->nodeModeError($validated['node'] ?? null)) {
                 return response()->json(['error' => $err], 422);
             }
-            if ($err = $this->validator->nodeFrameworkError($validated['framework'] ?? null)) {
+            if (! $isRust && ($err = $this->validator->nodeFrameworkError($validated['framework'] ?? null))) {
                 return response()->json(['error' => $err], 422);
             }
             if ($err = $this->validator->nodeVersionError($validated['node_version'] ?? null)) {
@@ -243,6 +281,20 @@ class AppController extends Controller
             $args[] = '--octane=' . escapeshellarg($octane);
             $validated['octane'] = $octane;
         }
+        if ($noDb) {
+            $args[] = '--no-db';
+            $validated['no_db'] = true;
+        }
+        if ($isRust && $rustQueue === false) {
+            $args[] = '--no-queue';
+        }
+        if ($isRust && $rustScheduler === false) {
+            $args[] = '--no-scheduler';
+        }
+        if ($isRust) {
+            $validated['queue'] = $rustQueue ?? true;
+            $validated['scheduler'] = $rustScheduler ?? true;
+        }
         // API field → CLI flag (kebab-case where they differ).
         $flagNames = [
             'node_version' => 'node-version',
@@ -250,7 +302,7 @@ class AppController extends Controller
             'node_build' => 'node-build',
         ];
         foreach ($validated as $k => $v) {
-            if ($k === 'custom' || $k === 'octane') {
+            if (in_array($k, ['custom', 'octane', 'no_db', 'queue', 'scheduler'], true)) {
                 continue;
             }
             if ($v !== null && $v !== '') {
@@ -282,7 +334,20 @@ class AppController extends Controller
             'start' => 'nullable|string|max:256',
             'output' => 'nullable|string|max:128',
             'health_path' => 'nullable|string|max:128',
+            // A Laravel Rust app's queue worker and scheduler (Cipi CLI ≥ 5.23.0)
+            'queue' => 'nullable|boolean',
+            'scheduler' => 'nullable|boolean',
         ]);
+        $rustFields = [];
+        foreach (['queue', 'scheduler'] as $key) {
+            if (array_key_exists($key, $validated) && $validated[$key] !== null) {
+                $rustFields[$key] = $request->boolean($key) ? 'on' : 'off';
+            }
+            unset($validated[$key]);
+        }
+        if (! empty($rustFields) && $this->validator->getAppFramework($name) !== CipiValidationService::RUST_FRAMEWORK) {
+            return response()->json(['error' => "'queue' and 'scheduler' only apply to Laravel Rust apps"], 422);
+        }
 
         $nodeFields = [];
         foreach (['node', 'node_version', 'build', 'start', 'output', 'health_path'] as $key) {
@@ -294,7 +359,7 @@ class AppController extends Controller
         }
 
         $filtered = $this->validator->filterUnchangedAppEditFields($name, $validated);
-        if (empty($filtered) && empty($nodeFields)) {
+        if (empty($filtered) && empty($nodeFields) && empty($rustFields)) {
             return response()->json(['error' => 'Nothing to change. Provide a different php, branch, repository, domain, env, or a Node field.'], 422);
         }
 
@@ -325,6 +390,14 @@ class AppController extends Controller
                     return response()->json(['error' => "'{$nodeOnly}' only applies to Node apps"], 422);
                 }
             }
+            // A Laravel Rust app starts its own binary: what would change the kind of app is refused.
+            if ($this->validator->getAppFramework($name) === CipiValidationService::RUST_FRAMEWORK) {
+                foreach (['node', 'start', 'output'] as $notRust) {
+                    if (isset($nodeFields[$notRust])) {
+                        return response()->json(['error' => "'{$notRust}' does not apply to a Laravel Rust app (it takes build, health_path, node_version, queue and scheduler)"], 422);
+                    }
+                }
+            }
             if ($err = $this->validator->nodeModeError($nodeFields['node'] ?? null)) {
                 return response()->json(['error' => $err], 422);
             }
@@ -351,11 +424,11 @@ class AppController extends Controller
             'health_path' => 'health-path',
         ];
         $args = ['app edit', escapeshellarg($name)];
-        foreach ($filtered + $nodeFields as $k => $v) {
+        foreach ($filtered + $nodeFields + $rustFields as $k => $v) {
             $args[] = '--' . ($flagNames[$k] ?? $k) . '=' . escapeshellarg((string) $v);
         }
 
-        $job = $this->jobs->dispatch('app-edit', implode(' ', $args), ['app' => $name] + $filtered + $nodeFields);
+        $job = $this->jobs->dispatch('app-edit', implode(' ', $args), ['app' => $name] + $filtered + $nodeFields + $rustFields);
         return response()->json(['job_id' => $job->id, 'status' => 'pending'], 202);
     }
 

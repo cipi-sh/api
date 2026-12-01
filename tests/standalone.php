@@ -1151,11 +1151,11 @@ namespace {
     ok($badDb === 7, 'a name that is not a database name never reaches the command line');
     ok(str_contains((string) (new CipiApi\Services\CipiValidationService(new FakeVersion('5.17.0')))->appDbError('wpblog', 'custom'), "'db' needs Cipi 5.18.0+"), 'an older core is told so instead of creating an app without its database');
     $actl = (string) file_get_contents($root . '/src/Http/Controllers/AppController.php');
-    ok(str_contains($actl, "'db' => 'nullable|string|max:64',") && str_contains($actl, "\$this->validator->appDbError(\$validated['db'], \$isNodeRequest ? 'node' : (\$request->boolean('custom') ? 'custom' : 'laravel'))")
+    ok(str_contains($actl, "'db' => 'nullable|string|max:64',") && str_contains($actl, "\$this->validator->appDbError(\$validated['db'], \$phpFw ?? (\$isNodeRequest ? 'node' : (\$request->boolean('custom') ? 'custom' : 'laravel')))")
         && str_contains($actl, "str_contains(\$err, 'needs Cipi') ? 503 : 422") && (bool) preg_match('/if \(! \$withDb\) \{\s+unset\(\$validated\[\'engine\'\]\);/', $actl),
         'the controller: checked before the job; 503 for an older core, 422 otherwise; engine kept for a custom app only with db');
     $mcpCreate = (string) file_get_contents($root . '/src/Mcp/Tools/AppCreateTool.php');
-    ok(str_contains($mcpCreate, "\$this->validator->appDbError(\$db, \$isNode ? 'node' : (\$custom ? 'custom' : 'laravel'))") && str_contains($mcpCreate, "\$params['db'] = \$db;") && str_contains($mcpCreate, "'db' => \$schema->string()"), 'MCP AppCreate: the same field, the same checks');
+    ok(str_contains($mcpCreate, "\$this->validator->appDbError(\$db, \$phpFw ?? (\$isNode ? 'node' : (\$custom ? 'custom' : 'laravel')))") && str_contains($mcpCreate, "\$params['db'] = \$db;") && str_contains($mcpCreate, "'db' => \$schema->string()"), 'MCP AppCreate: the same field, the same checks');
     $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
     ok(($spec['components']['schemas']['AppCreateRequest']['properties']['db']['pattern'] ?? '') === '^[a-z][a-z0-9_]{1,63}$', 'OpenAPI: db on AppCreateRequest');
     $parser = (string) file_get_contents($root . '/src/Services/CipiOutputParser.php');
@@ -1533,6 +1533,52 @@ namespace {
     ok(count($r['files']) === 1 && ! isset($r['warnings']), '…and when the direct read finds the file: no warning');
     $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
     ok(version_compare($spec['info']['version'], '1.51.1', '>=') && str_contains($spec['paths']['/apps/{name}/logs']['get']['description'] ?? '', 'An empty `files` without `warnings`'), 'OpenAPI 1.51.1: what an empty file and an empty files mean');
+
+    // ── 1.52.0: WordPress, Symfony and Laravel Rust apps (Cipi 5.23.0) ──
+    echo "\n--- app types named by framework\n";
+    $v523 = new CipiApi\Services\CipiValidationService(new FakeVersion('5.23.0'));
+    $wp = ['framework' => 'wordpress', 'repository' => 'git@github.com:acme/blog.git'];
+    ok($v523->phpFramework('wordpress') === 'wordpress' && $v523->phpFramework('symfony') === 'symfony' && $v523->phpFramework('next') === null && $v523->phpFramework('laravel-rust') === null && $v523->phpFramework(null) === null
+        && $v523->isRustFramework('laravel-rust') && ! $v523->isRustFramework('wordpress'), 'wordpress and symfony are PHP frameworks; laravel-rust is its own; the Node presets are neither');
+    ok($v523->frameworkAppError(['framework' => 'next']) === null && $v523->frameworkAppError([]) === null, 'a Node preset, or no framework: not this check');
+    ok($v523->frameworkAppError($wp) === null && $v523->frameworkAppError($wp + ['docroot' => 'web', 'engine' => 'mariadb', 'db' => 'blog', 'node_build' => 'npm ci && npm run build', 'php' => '8.4']) === null, 'WordPress: a repository; Bedrock (docroot web), MariaDB, db, node_build, php');
+    ok(str_contains((string) $v523->frameworkAppError(['framework' => 'wordpress']), 'repository is required for WordPress apps') && str_contains((string) $v523->frameworkAppError(['framework' => 'wordpress']), 'is a custom app')
+        && str_contains((string) $v523->frameworkAppError(['framework' => 'symfony', 'repository' => '']), 'repository is required for Symfony apps')
+        && str_contains((string) $v523->frameworkAppError(['framework' => 'laravel-rust']), 'repository is required for Laravel Rust apps'), 'a repository is required for the three: an SFTP-only site is a custom app');
+    ok(str_contains((string) $v523->frameworkAppError($wp + ['engine' => 'pgsql']), 'MySQL/MariaDB only') && str_contains((string) $v523->frameworkAppError($wp + ['docroot' => 'public']), 'or from web (Bedrock)')
+        && $v523->frameworkAppError($wp + ['docroot' => '/web/']) === null, 'WordPress: PostgreSQL refused; a docroot is web or nothing');
+    ok(str_contains((string) $v523->frameworkAppError($wp + ['custom' => true]), 'cannot be combined with custom or octane') && str_contains((string) $v523->frameworkAppError($wp + ['octane' => 'frankenphp']), 'cannot be combined')
+        && str_contains((string) $v523->frameworkAppError($wp + ['node' => 'ssr']), "'node' is for Node apps") && str_contains((string) $v523->frameworkAppError($wp + ['start' => 'node x']), "'start' requires a Node app")
+        && str_contains((string) $v523->frameworkAppError($wp + ['queue' => false]), "'queue' is for Laravel Rust apps"), 'not with custom, octane, node, a Node field or a Laravel Rust one');
+    $sf = ['framework' => 'symfony', 'repository' => 'git@github.com:acme/api.git'];
+    ok($v523->frameworkAppError($sf) === null && $v523->frameworkAppError($sf + ['db' => 'api', 'engine' => 'pgsql', 'docroot' => 'public']) === null
+        && str_contains((string) $v523->frameworkAppError($sf + ['engine' => 'pgsql']), "send 'db' with it") && str_contains((string) $v523->frameworkAppError($sf + ['db' => 'api', 'no_db' => true]), 'exclude each other'), 'Symfony: a database on request, on either engine; an engine without one, or db with no_db, refused');
+    $rs = ['framework' => 'laravel-rust', 'repository' => 'git@github.com:acme/blog.git'];
+    ok($v523->frameworkAppError($rs) === null && $v523->frameworkAppError($rs + ['node' => 'ssr', 'engine' => 'pgsql', 'build' => 'npm run build', 'health_path' => '/healthz', 'node_version' => '24', 'queue' => false, 'scheduler' => false]) === null
+        && $v523->frameworkAppError($rs + ['no_db' => true]) === null, 'Laravel Rust: its options, an engine without db (it has a database unless no_db), no_db');
+    ok(str_contains((string) $v523->frameworkAppError($rs + ['node' => 'spa']), 'is a server') && str_contains((string) $v523->frameworkAppError($rs + ['start' => 'node x']), 'starts the binary Cipi builds')
+        && str_contains((string) $v523->frameworkAppError($rs + ['output' => 'dist']), "'output' is not for Laravel Rust apps") && str_contains((string) $v523->frameworkAppError($rs + ['php' => '8.4']), 'PHP version does not apply')
+        && str_contains((string) $v523->frameworkAppError($rs + ['no_db' => true, 'engine' => 'pgsql']), "not with 'no_db'"), '…not spa or static, no start, no output, no php, no engine with no_db');
+    $v522 = new CipiApi\Services\CipiValidationService(new FakeVersion('5.22.1'));
+    ok(str_contains((string) $v522->frameworkAppError($wp), 'A WordPress app needs Cipi 5.23.0+') && str_contains((string) $v522->frameworkAppError($rs), 'A Laravel Rust app needs Cipi 5.23.0+') && $v522->frameworkAppError(['framework' => 'next']) === null, 'an older core is told so, before a job is queued (a Node preset is not held back)');
+    $fwApps = $T . '/apps-frameworks.json';
+    file_put_contents($fwApps, json_encode(['blog' => ['custom' => true, 'framework' => 'wordpress'], 'api' => ['custom' => true, 'framework' => 'symfony'], 'fast' => ['custom' => true, 'runtime' => 'node', 'node_mode' => 'ssr', 'node_framework' => 'laravel-rust'], 'web' => ['custom' => true, 'runtime' => 'node', 'node_framework' => 'next'], 'shop' => [], 'old' => ['custom' => true]]));
+    $prevApps = $GLOBALS['CFG']['cipi.apps_json'] ?? null; $GLOBALS['CFG']['cipi.apps_json'] = $fwApps;
+    ok($v523->getAppFramework('blog') === 'wordpress' && $v523->getAppFramework('api') === 'symfony' && $v523->getAppFramework('fast') === 'laravel-rust' && $v523->getAppFramework('web') === null && $v523->getAppFramework('shop') === null && $v523->getAppFramework('old') === null && $v523->getAppFramework('nope') === null,
+        'framework of an app: wordpress, symfony, laravel-rust; null for Laravel, custom and Node apps (a Node preset is not a type)');
+    $GLOBALS['CFG']['cipi.apps_json'] = $prevApps;
+    $actl = (string) file_get_contents($root . '/src/Http/Controllers/AppController.php');
+    ok(str_contains($actl, "\$isNode = \$request->filled('node') || (\$request->filled('framework') && \$phpFw === null);") && str_contains($actl, '$this->validator->frameworkAppError([')
+        && str_contains($actl, "\$args[] = '--no-db';") && str_contains($actl, "\$args[] = '--no-queue';") && str_contains($actl, "\$args[] = '--no-scheduler';")
+        && str_contains($actl, "in_array(\$k, ['custom', 'octane', 'no_db', 'queue', 'scheduler'], true)"), 'the controller: WordPress and Symfony are not Node requests; the type is checked before the job; no_db, queue and scheduler become their flags and nothing else');
+    ok(str_contains($actl, "'framework' => \$this->validator->getAppFramework(\$name),") && str_contains($actl, "\$app['framework'] = \$this->validator->getAppFramework(\$name);"), 'GET /api/apps and /api/apps/{name} say framework');
+    ok(str_contains($actl, "\$rustFields[\$key] = \$request->boolean(\$key) ? 'on' : 'off';") && str_contains($actl, "'queue' and 'scheduler' only apply to Laravel Rust apps") && str_contains($actl, "does not apply to a Laravel Rust app"), 'PUT /api/apps/{name}: queue and scheduler for a Laravel Rust app (--queue=on|off); node, start, output refused for it');
+    $mcpCreate = (string) file_get_contents($root . '/src/Mcp/Tools/AppCreateTool.php');
+    ok(str_contains($mcpCreate, '$this->validator->frameworkAppError([') && str_contains($mcpCreate, "'no_db' => \$schema->boolean()") && str_contains($mcpCreate, "\$params['framework'] = \$phpFw;") && str_contains($mcpCreate, 'laravel-rust'), 'MCP AppCreate: the same types, the same checks');
+    $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    $acr = $spec['components']['schemas']['AppCreateRequest']['properties'];
+    ok(version_compare($spec['info']['version'], '1.52.0', '>=') && array_slice($acr['framework']['enum'], -3) === ['wordpress', 'symfony', 'laravel-rust'] && isset($acr['no_db'], $acr['queue'], $acr['scheduler'])
+        && isset($spec['components']['schemas']['AppEditRequest']['properties']['queue'], $spec['components']['schemas']['AppEditRequest']['properties']['scheduler']), 'OpenAPI 1.52.0: the three frameworks, no_db, queue and scheduler on create; queue and scheduler on edit');
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);
