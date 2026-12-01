@@ -25,6 +25,7 @@ use CipiApi\Http\Controllers\MetricsController;
 use CipiApi\Http\Controllers\NotificationController;
 use CipiApi\Http\Controllers\MonitorController;
 use CipiApi\Http\Controllers\NodeController;
+use CipiApi\Http\Controllers\RustController;
 use CipiApi\Http\Controllers\PackageController;
 use CipiApi\Http\Controllers\PhpController;
 use CipiApi\Http\Controllers\NginxController;
@@ -125,6 +126,9 @@ Route::prefix('api')->middleware(['cipi.ip', 'auth:sanctum'])->group(function ()
     Route::get('/apps/{name}/nginx', [NginxController::class, 'show'])->middleware('ability:nginx-view');
     Route::put('/apps/{name}/nginx', [NginxController::class, 'update'])->middleware('ability:nginx-manage');
     Route::delete('/apps/{name}/nginx', [NginxController::class, 'destroy'])->middleware('ability:nginx-manage');
+    // Names under another app's wildcard, held until they have HTTPS of their own (Cipi CLI ≥ 5.23.0)
+    Route::get('/nginx/wildcards', [NginxController::class, 'wildcards'])->middleware('ability:nginx-view');
+    Route::post('/nginx/wildcards/sync', [NginxController::class, 'wildcardsSync'])->middleware('ability:nginx-manage');
 
     // The nginx page cache of an app (Cipi CLI ≥ 5.17.0): nginx answers with the page PHP
     // made, without running PHP. Synchronous; each change answers with the cache after it.
@@ -151,6 +155,13 @@ Route::prefix('api')->middleware(['cipi.ip', 'auth:sanctum'])->group(function ()
         ->where('major', '[0-9]{2}');
     Route::get('/apps/{name}/node', [NodeController::class, 'status'])->middleware('ability:node-view');
     Route::post('/apps/{name}/node/restart', [NodeController::class, 'restart'])->middleware('ability:node-manage');
+
+    // The Rust toolchain of Laravel Rust apps (Cipi CLI ≥ 5.23.0; 503 on an older core)
+    Route::get('/rust', [RustController::class, 'status'])->middleware('ability:node-view');
+    Route::post('/rust/install', [RustController::class, 'install'])->middleware('ability:node-runtimes-manage');
+    Route::post('/rust/update', [RustController::class, 'update'])->middleware('ability:node-runtimes-manage');
+    Route::post('/rust/prune', [RustController::class, 'prune'])->middleware('ability:node-runtimes-manage');
+    Route::post('/apps/{name}/rust/clean', [RustController::class, 'clean'])->middleware('ability:node-manage');
 
     // cipi.yml — plan, apply, auto-apply after deploy (Cipi CLI ≥ 5.6.4 + API sudoers ≥ 5.6.4)
     Route::get('/apps/{name}/yml', [YmlController::class, 'show'])->middleware('ability:yml-view');

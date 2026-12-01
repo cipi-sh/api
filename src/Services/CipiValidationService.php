@@ -553,6 +553,12 @@ class CipiValidationService
         return ($apps[$name]['runtime'] ?? '') === 'node';
     }
 
+    /** A Laravel Rust app: in the Node family, compiled with the server's Rust (Cipi CLI ≥ 5.23.0). */
+    public function isRustApp(string $name): bool
+    {
+        return $this->getAppFramework($name) === self::RUST_FRAMEWORK;
+    }
+
     /**
      * Node mode for a Node app (`spa`, `static`, `ssr`), or null.
      */
@@ -697,6 +703,9 @@ class CipiValidationService
             if ($noDb && $filled('engine')) {
                 return "'engine' names the engine of the app's database: not with 'no_db'";
             }
+            if ($filled('worker')) {
+                return "'worker' is for Symfony apps (a Laravel Rust app has 'queue')";
+            }
 
             return null;
         }
@@ -708,10 +717,22 @@ class CipiValidationService
                 return "'{$k}' requires a Node app (a {$label} app takes 'node_build' for its assets)";
             }
         }
-        foreach (['queue', 'scheduler'] as $k) {
-            if (array_key_exists($k, $f) && $f[$k] !== null) {
-                return "'{$k}' is for Laravel Rust apps";
+        if (array_key_exists('queue', $f) && $f['queue'] !== null) {
+            return "'queue' is for Laravel Rust apps (a Symfony app takes 'worker')";
+        }
+        if ($filled('ssr')) {
+            return "'ssr' is for Laravel Rust apps";
+        }
+        // Symfony: Messenger workers and the Scheduler's, made with the app.
+        if ($phpFw !== 'symfony') {
+            if ($filled('worker')) {
+                return "'worker' is for Symfony apps";
             }
+            if (array_key_exists('scheduler', $f) && $f['scheduler'] !== null) {
+                return "'scheduler' is for Symfony and Laravel Rust apps: WordPress's cron already runs from the app's crontab";
+            }
+        } elseif ($filled('worker') && ! preg_match('/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}(,[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}){0,7}$/', (string) $f['worker'])) {
+            return "Invalid 'worker': Messenger transport names separated by commas, e.g. async or high,async";
         }
         if ($phpFw === 'wordpress') {
             if ($filled('engine') && $f['engine'] !== 'mariadb') {
@@ -720,8 +741,9 @@ class CipiValidationService
             if ($filled('docroot') && trim((string) $f['docroot'], '/') !== 'web') {
                 return "A WordPress app is served from the root of its repository, or from web (Bedrock): docroot 'web'";
             }
-        } elseif ($filled('engine') && ! $filled('db')) {
-            return "'engine' names the engine of a database: send 'db' with it to create one with the Symfony app";
+        } elseif ($noDb && $filled('engine')) {
+            // A Symfony app has a database named after it unless no_db: engine alone names its engine.
+            return "'engine' names the engine of the app's database: not with 'no_db'";
         }
 
         return null;

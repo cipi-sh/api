@@ -2073,6 +2073,82 @@
                 }
             }
         },
+        "/nginx/wildcards": {
+            "get": {
+                "tags": [
+                    "Nginx"
+                ],
+                "summary": "Names held under another app's wildcard",
+                "description": "`cipi nginx wildcards --json`. A name such as `crm.example.com` under another app's `*.example.com` is answered by the wildcard's app on every socket its own vhost is missing from — HTTPS before it has a certificate, HTTP/3 where its vhost has none. Cipi refuses those requests instead, until the name has its own (`POST /api/ssl/{name}`). An empty `names` is the normal state. Requires `nginx-view` and Cipi 5.23.0+.",
+                "operationId": "nginxWildcards",
+                "responses": {
+                    "200": {
+                        "description": "Report",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/NginxWildcardsResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "503": {
+                        "description": "Cipi older than 5.23.0, or a CLI error (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/nginx/wildcards/sync": {
+            "post": {
+                "tags": [
+                    "Nginx"
+                ],
+                "summary": "Write the wildcard guard again",
+                "description": "`cipi nginx wildcards sync`: the guard is written again from what nginx loads and nginx is reloaded — for a vhost changed by hand; Cipi does it itself before every reload it makes. Answers the report. Requires `nginx-manage` and Cipi 5.23.0+.",
+                "operationId": "nginxWildcardsSync",
+                "responses": {
+                    "200": {
+                        "description": "Report",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/NginxWildcardsResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "503": {
+                        "description": "Cipi older than 5.23.0, nginx refusing the reload, or a CLI error (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/apps/{name}/nginx": {
             "get": {
                 "tags": [
@@ -4036,6 +4112,214 @@
                     },
                     "503": {
                         "description": "Cipi older than 5.17.0 (the message names the version), or a failure of the CLI",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/rust": {
+            "get": {
+                "tags": [
+                    "Node"
+                ],
+                "summary": "The Rust toolchain",
+                "description": "The server's stable Rust, the toolchains pinned beside it by an app's `rust-toolchain.toml`, and the Laravel Rust apps with their options (`cipi rust status --json`). Requires `node-view` and Cipi 5.23.0+ (`503` on an older core).",
+                "operationId": "rustStatus",
+                "responses": {
+                    "200": {
+                        "description": "Toolchain",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/RustStatusResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "503": {
+                        "description": "Cipi older than 5.23.0, or a CLI error (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/rust/install": {
+            "post": {
+                "tags": [
+                    "Node"
+                ],
+                "summary": "Install Rust",
+                "description": "`cipi rust install`: stable Rust through rustup (checked against its published checksum), with the build tools. It also comes with the first Laravel Rust app. Async job (`rust-install`). Requires `node-runtimes-manage` and Cipi 5.23.0+.",
+                "operationId": "rustInstall",
+                "responses": {
+                    "202": {
+                        "description": "Job dispatched",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobAcceptedResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "503": {
+                        "description": "Cipi older than 5.23.0, or a CLI error (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/rust/update": {
+            "post": {
+                "tags": [
+                    "Node"
+                ],
+                "summary": "Update Rust",
+                "description": "`cipi rust update`: the latest stable, and a `beta` or `nightly` an app pins. Nothing restarts: each app is rebuilt by its next deploy. Async job (`rust-update`). Requires `node-runtimes-manage` and Cipi 5.23.0+.",
+                "operationId": "rustUpdate",
+                "responses": {
+                    "202": {
+                        "description": "Job dispatched",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobAcceptedResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "503": {
+                        "description": "Cipi older than 5.23.0, or a CLI error (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/rust/prune": {
+            "post": {
+                "tags": [
+                    "Node"
+                ],
+                "summary": "Remove unused toolchains",
+                "description": "`cipi rust prune`: the pinned toolchains no app builds with any more are removed; stable stays. Async job (`rust-prune`). Requires `node-runtimes-manage` and Cipi 5.23.0+. Removing Rust itself is not offered by the API.",
+                "operationId": "rustPrune",
+                "responses": {
+                    "202": {
+                        "description": "Job dispatched",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobAcceptedResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "503": {
+                        "description": "Cipi older than 5.23.0, or a CLI error (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/apps/{name}/rust/clean": {
+            "post": {
+                "tags": [
+                    "Node"
+                ],
+                "summary": "Remove a Laravel Rust app's build cache",
+                "description": "`cipi rust clean <app>`: cargo's target directory and registry cache of the app. The next deploy compiles every crate again. `409` for an app that is not a Laravel Rust app. Async job (`rust-clean`). Requires `node-manage` and Cipi 5.23.0+.",
+                "operationId": "rustClean",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/AppName"
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Job dispatched",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobAcceptedResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "description": "Not a Laravel Rust app",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Cipi older than 5.23.0, or a CLI error (message in `error`)",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -11971,7 +12255,7 @@
                             "symfony",
                             "laravel-rust"
                         ],
-                        "description": "A Node framework preset (next, nuxt, sveltekit, astro, remix, vite: fills mode/build/start/output defaults; explicit fields win) — or, on Cipi 5.23.0+, an app type of its own, with a repository required: `wordpress` (zero-downtime releases from Git; `docroot` `web` for Bedrock; a MySQL/MariaDB database named like the app unless `db` or `no_db`; `node_build` for its assets), `symfony` (releases, Composer, AssetMapper, Doctrine migrations; `db` to create a database), `laravel-rust` (Laravel for Rust, compiled on deploy and switched blue/green, experimental; a database named like the app unless `db` or `no_db`; takes `build`, `health_path`, `node_version`, `queue`, `scheduler`). `503` on an older core.",
+                        "description": "A Node framework preset (next, nuxt, sveltekit, astro, remix, vite: fills mode/build/start/output defaults; explicit fields win) — or, on Cipi 5.23.0+, an app type of its own, with a repository required: `wordpress` (zero-downtime releases from Git; `docroot` `web` for Bedrock; a MySQL/MariaDB database named like the app unless `db` or `no_db`; `node_build` for its assets), `symfony` (releases, Composer, AssetMapper, Doctrine migrations; a database named like the app unless `db` or `no_db`; `worker` and `scheduler` for Messenger), `laravel-rust` (Laravel for Rust, compiled on deploy and switched blue/green, experimental; a database named like the app unless `db` or `no_db`; takes `build`, `health_path`, `node_version`, `queue`, `scheduler`, `ssr`). `503` on an older core.",
                         "example": "next"
                     },
                     "no_db": {
@@ -11986,8 +12270,25 @@
                     },
                     "scheduler": {
                         "type": "boolean",
-                        "description": "Laravel Rust apps: `false` for no scheduler. On by default.",
+                        "description": "Laravel Rust apps: `false` for no scheduler (on by default). Symfony apps: `true` for a worker on the Scheduler's transport, `scheduler_default` (off by default).",
                         "example": true
+                    },
+                    "ssr": {
+                        "type": "boolean",
+                        "description": "Laravel Rust apps: Inertia server-side rendering, a Node process beside the app (`npm run build:ssr`, `INERTIA_SSR=true`). One app per server: a second one is refused by the job.",
+                        "example": false
+                    },
+                    "worker": {
+                        "description": "Symfony apps: Messenger workers made with the app. `true` for the `async` transport, or transport names separated by commas (`high,async`). Off by default.",
+                        "oneOf": [
+                            {
+                                "type": "boolean"
+                            },
+                            {
+                                "type": "string"
+                            }
+                        ],
+                        "example": "async"
                     },
                     "node_version": {
                         "type": "string",
@@ -12093,6 +12394,10 @@
                     "scheduler": {
                         "type": "boolean",
                         "description": "Laravel Rust apps (Cipi 5.23.0+): the scheduler, on or off"
+                    },
+                    "ssr": {
+                        "type": "boolean",
+                        "description": "Laravel Rust apps (Cipi 5.23.0+): Inertia server-side rendering, on or off. Takes effect on the next deploy."
                     }
                 }
             },
@@ -14831,6 +15136,173 @@
                     "prefix": {
                         "type": "string",
                         "example": "/api/"
+                    }
+                }
+            },
+            "RustStatusResponse": {
+                "type": "object",
+                "properties": {
+                    "data": {
+                        "type": "object",
+                        "properties": {
+                            "installed": {
+                                "type": "boolean",
+                                "example": true
+                            },
+                            "version": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "The server's stable Rust",
+                                "example": "1.99.0"
+                            },
+                            "cargo": {
+                                "type": "string",
+                                "nullable": true,
+                                "example": "1.99.0"
+                            },
+                            "channel": {
+                                "type": "string",
+                                "example": "stable"
+                            },
+                            "root": {
+                                "type": "string",
+                                "nullable": true,
+                                "example": "/opt/cipi/rust"
+                            },
+                            "min_version": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "What Laravel Rust asks for",
+                                "example": "1.99"
+                            },
+                            "meets_minimum": {
+                                "type": "boolean",
+                                "example": true
+                            },
+                            "apps": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "app": {
+                                            "type": "string",
+                                            "example": "fast"
+                                        },
+                                        "queue": {
+                                            "type": "boolean"
+                                        },
+                                        "scheduler": {
+                                            "type": "boolean"
+                                        },
+                                        "ssr": {
+                                            "type": "boolean",
+                                            "description": "Inertia server-side rendering: one app per server"
+                                        },
+                                        "reverb": {
+                                            "type": "boolean"
+                                        },
+                                        "toolchain": {
+                                            "type": "string",
+                                            "description": "`stable`, or the channel its `rust-toolchain.toml` pins, as of its last deploy",
+                                            "example": "stable"
+                                        }
+                                    }
+                                }
+                            },
+                            "toolchains": {
+                                "type": "array",
+                                "description": "Toolchains installed beside stable",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "name": {
+                                            "type": "string",
+                                            "example": "1.99.0"
+                                        },
+                                        "apps": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "string"
+                                            },
+                                            "description": "Empty: no app builds with it (`POST /api/rust/prune`)"
+                                        }
+                                    }
+                                }
+                            },
+                            "toolchains_max": {
+                                "type": "integer",
+                                "nullable": true,
+                                "example": 6
+                            }
+                        }
+                    }
+                }
+            },
+            "NginxWildcardsResponse": {
+                "type": "object",
+                "properties": {
+                    "data": {
+                        "type": "object",
+                        "properties": {
+                            "active": {
+                                "type": "boolean",
+                                "description": "Whether the guard file is loaded by nginx",
+                                "example": true
+                            },
+                            "file": {
+                                "type": "string",
+                                "nullable": true,
+                                "example": "/etc/nginx/sites-available/~cipi-wildcard-guard"
+                            },
+                            "names": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "name": {
+                                            "type": "string",
+                                            "example": "crm.example.com"
+                                        },
+                                        "wildcard": {
+                                            "type": "string",
+                                            "example": "*.example.com"
+                                        },
+                                        "app": {
+                                            "type": "string",
+                                            "nullable": true,
+                                            "description": "The app (vhost) the name belongs to",
+                                            "example": "crm"
+                                        },
+                                        "wildcard_app": {
+                                            "type": "string",
+                                            "nullable": true,
+                                            "description": "The app (vhost) of the wildcard",
+                                            "example": "shop"
+                                        },
+                                        "https": {
+                                            "type": "boolean",
+                                            "description": "Held on HTTPS: the name has no certificate of its own"
+                                        },
+                                        "http3": {
+                                            "type": "boolean",
+                                            "description": "Held on HTTP/3"
+                                        },
+                                        "sockets": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "string",
+                                                "enum": [
+                                                    "tcp4",
+                                                    "tcp6",
+                                                    "quic4",
+                                                    "quic6"
+                                                ]
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             },

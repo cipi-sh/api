@@ -59,6 +59,10 @@ class AppCreateTool extends Tool
         $noDb = (bool) $request->get('no_db', false);
         $rustQueue = is_bool($request->get('queue')) ? $request->get('queue') : null;
         $rustScheduler = is_bool($request->get('scheduler')) ? $request->get('scheduler') : null;
+        $ssr = $request->get('ssr') === true;
+        // Symfony: true → the async transport; a string → the transports it names.
+        $worker = $request->get('worker');
+        $worker = $worker === true ? 'async' : (is_string($worker) && trim($worker) !== '' ? trim($worker) : null);
         // No version asked: the server's PHP (`cipi app create` without --php), as on POST /api/apps.
         $php = $isNode || ! is_string($request->get('php')) || $request->get('php') === '' ? null : $request->get('php');
 
@@ -94,14 +98,17 @@ class AppCreateTool extends Tool
                 'framework' => $framework, 'custom' => $custom, 'octane' => $octane, 'node' => $node,
                 'repository' => $repository, 'docroot' => $docroot, 'engine' => $engine, 'db' => $db, 'no_db' => $noDb,
                 'php' => $isRust ? $request->get('php') : null, 'queue' => $rustQueue, 'scheduler' => $rustScheduler,
+                'ssr' => $ssr, 'worker' => $worker,
                 'node_version' => $request->get('node_version'), 'build' => $request->get('build'), 'start' => $request->get('start'),
                 'output' => $request->get('output'), 'health_path' => $request->get('health_path'),
             ]);
             if ($err !== null) {
                 return Response::text("Error: {$err}");
             }
-        } elseif ($rustQueue !== null || $rustScheduler !== null) {
-            return Response::text('Error: queue and scheduler are for Laravel Rust apps (framework: laravel-rust)');
+        } elseif ($rustQueue !== null || $rustScheduler !== null || $ssr) {
+            return Response::text('Error: queue, scheduler and ssr are for Laravel Rust apps (framework: laravel-rust); a Symfony app takes worker and scheduler');
+        } elseif ($worker !== null) {
+            return Response::text('Error: worker is for Symfony apps (framework: symfony)');
         } elseif ($noDb && ! $isNode && ! $custom) {
             return Response::text('Error: no_db is for apps that take db: a Laravel app is created with its own database');
         }
@@ -214,6 +221,15 @@ class AppCreateTool extends Tool
         if ($isRust && $rustScheduler === false) {
             $args[] = '--no-scheduler';
         }
+        if ($isRust && $ssr) {
+            $args[] = '--ssr';
+        }
+        if ($phpFw === 'symfony' && $worker !== null) {
+            $args[] = '--worker=' . escapeshellarg($worker);
+        }
+        if ($phpFw === 'symfony' && $rustScheduler === true) {
+            $args[] = '--scheduler';
+        }
         foreach ($params as $k => $v) {
             if ($k === 'custom' || $k === 'octane') {
                 continue;
@@ -241,7 +257,9 @@ class AppCreateTool extends Tool
             'db' => $schema->string()->description('Custom, Node, WordPress, Symfony and Laravel Rust apps (Cipi 5.18.0+): the name of a new database to create with the app and link to it — user of the same name, generated password in the job result. A Laravel app always gets its own database; a WordPress and a Laravel Rust app get one named like the app unless no_db.'),
             'no_db' => $schema->boolean()->description('No database with the app (WordPress, Symfony, Laravel Rust, custom, Node). Not with db.'),
             'queue' => $schema->boolean()->description('Laravel Rust apps: false for no queue worker (on by default)'),
-            'scheduler' => $schema->boolean()->description('Laravel Rust apps: false for no scheduler (on by default)'),
+            'scheduler' => $schema->boolean()->description('Laravel Rust apps: false for no scheduler (on by default). Symfony apps: true for a worker on the Scheduler transport, scheduler_default (off by default)'),
+            'ssr' => $schema->boolean()->description('Laravel Rust apps: Inertia server-side rendering, a Node process beside the app. One app per server.'),
+            'worker' => $schema->string()->description('Symfony apps: Messenger transports to run a worker for, separated by commas (async, or high,async). Off by default.'),
             'octane' => $schema->boolean()->description('Serve Laravel via Octane (FrankenPHP) instead of PHP-FPM. Requires Cipi 5.0+, laravel/octane in the repo. Not compatible with custom apps.'),
             'node' => $schema->string()->description('Create a Node frontend app: spa, static or ssr (Cipi 5.4.0+). Not compatible with custom/octane/engine/php.'),
             'framework' => $schema->string()->description('Node framework preset: next, nuxt, sveltekit, astro, remix or vite (fills mode/build/start/output defaults). Or an app type of its own (Cipi 5.23.0+, repository required): wordpress (zero-downtime releases from Git; docroot web for Bedrock; MySQL/MariaDB), symfony (releases, Doctrine migrations; db to create a database), laravel-rust (Laravel for Rust, compiled on deploy, blue/green; experimental).'),

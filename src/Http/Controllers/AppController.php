@@ -115,10 +115,14 @@ class AppController extends Controller
             // Environment label, production when omitted (Cipi CLI ≥ 5.8.0)
             'env' => 'nullable|string|max:32',
             // WordPress, Symfony and Laravel Rust apps (Cipi CLI ≥ 5.23.0): `framework` names the type.
-            // no_db: no database with the app; queue / scheduler: a Laravel Rust app's, on unless false.
+            // no_db: no database with the app; queue / scheduler: a Laravel Rust app's, on unless false;
+            // ssr: its Inertia server-side rendering. Symfony: worker (true, or Messenger transports:
+            // "async" or "high,async") and scheduler (true: the Scheduler's transport) — off unless sent.
             'no_db' => 'nullable|boolean',
             'queue' => 'nullable|boolean',
             'scheduler' => 'nullable|boolean',
+            'ssr' => 'nullable|boolean',
+            'worker' => 'nullable',
         ]);
         $framework = isset($validated['framework']) ? trim((string) $validated['framework']) : '';
         $phpFw = $this->validator->phpFramework($framework);
@@ -126,7 +130,17 @@ class AppController extends Controller
         $noDb = $request->boolean('no_db');
         $rustQueue = array_key_exists('queue', $validated) && $validated['queue'] !== null ? $request->boolean('queue') : null;
         $rustScheduler = array_key_exists('scheduler', $validated) && $validated['scheduler'] !== null ? $request->boolean('scheduler') : null;
-        unset($validated['no_db'], $validated['queue'], $validated['scheduler']);
+        $ssr = $request->boolean('ssr');
+        // true → the async transport of Symfony's recipe; a string → the transports it names.
+        $worker = $validated['worker'] ?? null;
+        if (is_bool($worker) || in_array($worker, [1, 0, '1', '0', 'true', 'false'], true)) {
+            $worker = filter_var($worker, FILTER_VALIDATE_BOOLEAN) ? 'async' : null;
+        } elseif (is_string($worker)) {
+            $worker = trim($worker) !== '' ? trim($worker) : null;
+        } elseif ($worker !== null) {
+            return response()->json(['error' => "'worker' is true or a list of Messenger transports, e.g. \"async\" or \"high,async\""], 422);
+        }
+        unset($validated['no_db'], $validated['queue'], $validated['scheduler'], $validated['ssr'], $validated['worker']);
 
         if (isset($validated['repository'])) {
             $validated['repository'] = trim((string) $validated['repository']);
@@ -181,14 +195,17 @@ class AppController extends Controller
         if ($phpFw !== null || $isRust) {
             $err = $this->validator->frameworkAppError([
                 'custom' => $request->boolean('custom'), 'octane' => $octane, 'framework' => $framework,
-                'no_db' => $noDb, 'queue' => $rustQueue, 'scheduler' => $rustScheduler,
+                'no_db' => $noDb, 'queue' => $rustQueue, 'scheduler' => $rustScheduler, 'ssr' => $ssr, 'worker' => $worker,
             ] + $validated);
             if ($err !== null) {
                 return response()->json(['error' => $err], str_contains($err, 'needs Cipi') ? 503 : 422);
             }
         } else {
-            if ($rustQueue !== null || $rustScheduler !== null) {
-                return response()->json(['error' => "'queue' and 'scheduler' are for Laravel Rust apps (framework: laravel-rust)"], 422);
+            if ($rustQueue !== null || $rustScheduler !== null || $ssr) {
+                return response()->json(['error' => "'queue', 'scheduler' and 'ssr' are for Laravel Rust apps (framework: laravel-rust); a Symfony app takes 'worker' and 'scheduler'"], 422);
+            }
+            if ($worker !== null) {
+                return response()->json(['error' => "'worker' is for Symfony apps (framework: symfony)"], 422);
             }
             if ($noDb && ! $isNodeRequest && ! $request->boolean('custom')) {
                 return response()->json(['error' => "'no_db' is for apps that take 'db': a Laravel app is created with its own database"], 422);
@@ -294,6 +311,20 @@ class AppController extends Controller
         if ($isRust) {
             $validated['queue'] = $rustQueue ?? true;
             $validated['scheduler'] = $rustScheduler ?? true;
+            if ($ssr) {
+                $args[] = '--ssr';
+                $validated['ssr'] = true;
+            }
+        }
+        if ($phpFw === 'symfony') {
+            if ($worker !== null) {
+                $args[] = '--worker=' . escapeshellarg($worker);
+                $validated['worker'] = $worker;
+            }
+            if ($rustScheduler === true) {
+                $args[] = '--scheduler';
+                $validated['scheduler'] = true;
+            }
         }
         // API field → CLI flag (kebab-case where they differ).
         $flagNames = [
@@ -302,7 +333,7 @@ class AppController extends Controller
             'node_build' => 'node-build',
         ];
         foreach ($validated as $k => $v) {
-            if (in_array($k, ['custom', 'octane', 'no_db', 'queue', 'scheduler'], true)) {
+            if (in_array($k, ['custom', 'octane', 'no_db', 'queue', 'scheduler', 'ssr', 'worker'], true)) {
                 continue;
             }
             if ($v !== null && $v !== '') {
@@ -334,19 +365,20 @@ class AppController extends Controller
             'start' => 'nullable|string|max:256',
             'output' => 'nullable|string|max:128',
             'health_path' => 'nullable|string|max:128',
-            // A Laravel Rust app's queue worker and scheduler (Cipi CLI ≥ 5.23.0)
+            // A Laravel Rust app's queue worker, scheduler and Inertia SSR (Cipi CLI ≥ 5.23.0)
             'queue' => 'nullable|boolean',
             'scheduler' => 'nullable|boolean',
+            'ssr' => 'nullable|boolean',
         ]);
         $rustFields = [];
-        foreach (['queue', 'scheduler'] as $key) {
+        foreach (['queue', 'scheduler', 'ssr'] as $key) {
             if (array_key_exists($key, $validated) && $validated[$key] !== null) {
                 $rustFields[$key] = $request->boolean($key) ? 'on' : 'off';
             }
             unset($validated[$key]);
         }
         if (! empty($rustFields) && $this->validator->getAppFramework($name) !== CipiValidationService::RUST_FRAMEWORK) {
-            return response()->json(['error' => "'queue' and 'scheduler' only apply to Laravel Rust apps"], 422);
+            return response()->json(['error' => "'queue', 'scheduler' and 'ssr' only apply to Laravel Rust apps"], 422);
         }
 
         $nodeFields = [];
