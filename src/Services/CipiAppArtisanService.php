@@ -23,7 +23,7 @@ class CipiAppArtisanService
             throw new \RuntimeException("App '{$app}' not found");
         }
 
-        if ($this->validator->isCustomApp($app)) {
+        if ($this->validator->isCustomApp($app) && ! $this->validator->isRustApp($app)) {
             throw new \RuntimeException("App '{$app}' is a custom app and has no Artisan");
         }
 

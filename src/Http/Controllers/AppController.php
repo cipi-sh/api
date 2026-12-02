@@ -50,6 +50,13 @@ class AppController extends Controller
                 'basic_auth' => $this->validator->isBasicAuthEnabled($name),
                 // Databases linked with `cipi db link` / `db create --app=` (Cipi CLI ≥ 5.9.0).
                 'databases' => is_array($app['databases'] ?? null) ? array_values($app['databases']) : [],
+                // Cipi CLI ≥ 5.24.0. kind: laravel | wordpress | symfony | laravel-rust | node | custom;
+                // preview_of: the app this one is the preview of; public_repository: somebody else's
+                // public repository (no webhook, deploys by hand); webhook_auto: a push deploys by itself.
+                'kind' => $this->validator->getAppKind($name),
+                'preview_of' => $this->validator->getPreviewOf($name),
+                'public_repository' => $this->validator->isPublicRepository($name),
+                'webhook_auto' => $this->validator->isWebhookAuto($name),
                 'created_at' => $app['created_at'] ?? '',
             ];
         }
@@ -81,6 +88,10 @@ class AppController extends Controller
         $app['redirects'] = $this->validator->getAppRedirects($name);
         $app['proxies'] = $this->validator->getAppProxies($name);
         $app['force_https'] = $this->validator->isForceHttps($name);
+        $app['kind'] = $this->validator->getAppKind($name);
+        $app['preview_of'] = $this->validator->getPreviewOf($name);
+        $app['public_repository'] = $this->validator->isPublicRepository($name);
+        $app['webhook_auto'] = $this->validator->isWebhookAuto($name);
         return response()->json(['data' => $app], 200);
     }
 
@@ -123,7 +134,18 @@ class AppController extends Controller
             'scheduler' => 'nullable|boolean',
             'ssr' => 'nullable|boolean',
             'worker' => 'nullable',
+            // A public repository that is not yours (Cipi CLI ≥ 5.24.0): read over https, no deploy
+            // key and no webhook on it — nobody but its owner can add one — so it deploys by hand.
+            'public' => 'nullable|boolean',
         ]);
+        $publicRepo = $request->boolean('public');
+        unset($validated['public']);
+        if ($publicRepo && trim((string) ($validated['repository'] ?? '')) === '') {
+            return response()->json(['error' => "'public' is for an app with a repository"], 422);
+        }
+        if ($publicRepo && $this->validator->coreOlderThan('5.24.0')) {
+            return response()->json(['error' => 'A public repository that is not yours needs Cipi 5.24.0+ on the server (cipi self-update)'], 503);
+        }
         $framework = isset($validated['framework']) ? trim((string) $validated['framework']) : '';
         $phpFw = $this->validator->phpFramework($framework);
         $isRust = $this->validator->isRustFramework($framework);
@@ -302,6 +324,10 @@ class AppController extends Controller
             $args[] = '--no-db';
             $validated['no_db'] = true;
         }
+        if ($publicRepo) {
+            $args[] = '--public';
+            $validated['public'] = true;
+        }
         if ($isRust && $rustQueue === false) {
             $args[] = '--no-queue';
         }
@@ -333,7 +359,7 @@ class AppController extends Controller
             'node_build' => 'node-build',
         ];
         foreach ($validated as $k => $v) {
-            if (in_array($k, ['custom', 'octane', 'no_db', 'queue', 'scheduler', 'ssr', 'worker'], true)) {
+            if (in_array($k, ['custom', 'octane', 'no_db', 'queue', 'scheduler', 'ssr', 'worker', 'public'], true)) {
                 continue;
             }
             if ($v !== null && $v !== '') {
@@ -369,7 +395,21 @@ class AppController extends Controller
             'queue' => 'nullable|boolean',
             'scheduler' => 'nullable|boolean',
             'ssr' => 'nullable|boolean',
+            // true: the repository (the one sent, or the app's) is somebody else's public one — read
+            // over https, no key and no webhook; false: it is yours again (Cipi CLI ≥ 5.24.0).
+            'public' => 'nullable|boolean',
         ]);
+        $publicFlag = null;
+        if (array_key_exists('public', $validated) && $validated['public'] !== null) {
+            $wanted = $request->boolean('public');
+            if ($wanted !== $this->validator->isPublicRepository($name) || ($wanted && isset($validated['repository']))) {
+                $publicFlag = $wanted ? '--public' : '--no-public';
+            }
+            if ($publicFlag !== null && $this->validator->coreOlderThan('5.24.0')) {
+                return response()->json(['error' => 'A public repository that is not yours needs Cipi 5.24.0+ on the server (cipi self-update)'], 503);
+            }
+        }
+        unset($validated['public']);
         $rustFields = [];
         foreach (['queue', 'scheduler', 'ssr'] as $key) {
             if (array_key_exists($key, $validated) && $validated[$key] !== null) {
@@ -391,8 +431,8 @@ class AppController extends Controller
         }
 
         $filtered = $this->validator->filterUnchangedAppEditFields($name, $validated);
-        if (empty($filtered) && empty($nodeFields) && empty($rustFields)) {
-            return response()->json(['error' => 'Nothing to change. Provide a different php, branch, repository, domain, env, or a Node field.'], 422);
+        if (empty($filtered) && empty($nodeFields) && empty($rustFields) && $publicFlag === null) {
+            return response()->json(['error' => 'Nothing to change. Provide a different php, branch, repository, domain, env, public, or a Node field.'], 422);
         }
 
         if (isset($filtered['php'])) {
@@ -459,8 +499,11 @@ class AppController extends Controller
         foreach ($filtered + $nodeFields + $rustFields as $k => $v) {
             $args[] = '--' . ($flagNames[$k] ?? $k) . '=' . escapeshellarg((string) $v);
         }
+        if ($publicFlag !== null) {
+            $args[] = $publicFlag;
+        }
 
-        $job = $this->jobs->dispatch('app-edit', implode(' ', $args), ['app' => $name] + $filtered + $nodeFields + $rustFields);
+        $job = $this->jobs->dispatch('app-edit', implode(' ', $args), ['app' => $name] + $filtered + $nodeFields + $rustFields + ($publicFlag !== null ? ['public' => $publicFlag === '--public'] : []));
         return response()->json(['job_id' => $job->id, 'status' => 'pending'], 202);
     }
 

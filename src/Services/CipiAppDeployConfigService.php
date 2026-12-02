@@ -26,6 +26,24 @@ class CipiAppDeployConfigService
     /** What a Node app's recipe takes: it has no artisan hooks, and its build is `build` on the app. */
     public const NODE_OPTIONS = ['keep_releases', 'predeploy_snapshot', 'build_timeout', 'step_timeout'];
 
+    /** The Cipi that deploys WordPress, Symfony and Laravel Rust apps in releases, with deploy options of their own. */
+    public const MIN_CIPI_FRAMEWORKS = '5.23.0';
+
+    /**
+     * What the recipe of each framework takes (`cipi app deploy-config`):
+     * none has artisan hooks; a Symfony and a Laravel Rust app have
+     * migrations to turn on or off, a WordPress app has none; the asset
+     * build of a WordPress or Symfony app is `node_build`, a Laravel Rust
+     * app's is `build` on the app.
+     *
+     * @var array<string, list<string>>
+     */
+    public const FRAMEWORK_OPTIONS = [
+        'wordpress' => ['keep_releases', 'predeploy_snapshot', 'build_timeout', 'step_timeout', 'node_build'],
+        'symfony' => ['keep_releases', 'predeploy_snapshot', 'build_timeout', 'step_timeout', 'node_build', 'migrate'],
+        'laravel-rust' => ['keep_releases', 'predeploy_snapshot', 'build_timeout', 'step_timeout', 'migrate'],
+    ];
+
     public function __construct(
         protected CipiCliService $cli,
         protected CipiValidationService $validator,
@@ -56,7 +74,15 @@ class CipiAppDeployConfigService
     {
         $this->assertHasRecipe($app);
 
-        if ($this->validator->isNodeApp($app)) {
+        $framework = $this->validator->getAppFramework($app);
+        if ($framework !== null && isset(self::FRAMEWORK_OPTIONS[$framework])) {
+            // node_build may be sent as null (to clear it): it is named, not filtered out.
+            $sent = array_keys(array_filter($options, fn ($v, $k) => $v !== null || $k === 'node_build', ARRAY_FILTER_USE_BOTH));
+            $notHere = array_values(array_diff($sent, self::FRAMEWORK_OPTIONS[$framework]));
+            if ($notHere !== []) {
+                throw new \InvalidArgumentException("'{$app}' is a " . $this->validator->frameworkLabel($framework) . ' app: its recipe has no artisan hooks. It takes ' . implode(', ', self::FRAMEWORK_OPTIONS[$framework]) . ' — not ' . implode(', ', $notHere) . '.');
+            }
+        } elseif ($this->validator->isNodeApp($app)) {
             $notForNode = array_diff(array_keys(array_filter($options, fn ($v) => $v !== null)), self::NODE_OPTIONS);
             if ($notForNode !== []) {
                 throw new \InvalidArgumentException("'{$app}' is a Node app: its recipe has no artisan hooks. It takes " . implode(', ', self::NODE_OPTIONS) . ' — not ' . implode(', ', $notForNode) . '.');
@@ -164,12 +190,21 @@ class CipiAppDeployConfigService
     /**
      * Laravel and Octane apps have a release recipe, and so has a Node app —
      * which Cipi keeps as a custom app with a runtime, and whose deploy
-     * options the CLI takes from 5.18.0. A classic custom app has none.
+     * options the CLI takes from 5.18.0 — and a WordPress, Symfony or Laravel
+     * Rust app, from 5.23.0. A classic custom app has none.
      */
     protected function assertHasRecipe(string $app): void
     {
         if (! $this->validator->appExists($app)) {
             throw new \RuntimeException("App '{$app}' not found");
+        }
+        $framework = $this->validator->getAppFramework($app);
+        if ($framework !== null) {
+            if ($this->version !== null && ! $this->version->atLeast(self::MIN_CIPI_FRAMEWORKS)) {
+                throw new \RuntimeException('The deploy options of a ' . $this->validator->frameworkLabel($framework) . ' app need Cipi ' . self::MIN_CIPI_FRAMEWORKS . '+ on the server (cipi self-update)');
+            }
+
+            return;
         }
         if ($this->validator->isNodeApp($app)) {
             if (! $this->knowsTimeouts()) {

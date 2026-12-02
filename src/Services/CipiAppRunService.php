@@ -18,8 +18,39 @@ class CipiAppRunService
         'ls', 'll', 'cat', 'head', 'tail', 'pwd', 'du', 'wc', 'file', 'stat', 'tree',
         'mkdir', 'touch', 'cp', 'mv', 'ln', 'unlink', 'rm', 'rmdir',
         'tar', 'unzip', 'zip', 'gzip', 'gunzip',
-        'git', 'php', 'node',
+        'git', 'php', 'node', 'wp',
         'which', 'realpath', 'basename', 'dirname', 'find',
+    ];
+
+    /** The Cipi that takes `wp` (WP-CLI) and runs `php` as the app's own PHP. */
+    public const MIN_CIPI_PER_TYPE = '5.24.0';
+
+    /**
+     * The commands worth a click for each kind of app — `_app_run_suggested`
+     * in Cipi `lib/app.sh`, kept in sync. A suggestion is only a text: what
+     * runs is checked like any other command.
+     *
+     * @var array<string, list<string>>
+     */
+    public const SUGGESTED = [
+        'laravel' => [
+            'composer install --no-dev --no-interaction', 'composer dump-autoload --optimize',
+            'npm ci', 'npm run build', 'git status', 'du -sh current shared logs',
+        ],
+        'wordpress' => [
+            'wp core version', 'wp plugin list', 'wp theme list', 'wp cache flush', 'wp rewrite flush',
+            'wp cron event list', 'wp core verify-checksums', 'wp db check',
+            'composer install --no-dev --no-interaction', 'du -sh current shared logs',
+        ],
+        'symfony' => [
+            'php bin/console about', 'php bin/console cache:clear', 'php bin/console cache:warmup',
+            'php bin/console doctrine:migrations:status', 'php bin/console doctrine:migrations:migrate --no-interaction',
+            'php bin/console messenger:stats', 'php bin/console debug:router',
+            'composer install --no-dev --no-interaction', 'npm ci', 'npm run build', 'du -sh current shared logs',
+        ],
+        'laravel-rust' => ['npm ci', 'npm run build', 'git status', 'ls -al current/bin', 'du -sh current shared logs'],
+        'node' => ['npm ci', 'npm run build', 'npm ls --depth=0', 'node --version', 'git status', 'du -sh current shared logs'],
+        'custom' => ['ls -al', 'du -sh htdocs logs', 'composer install --no-dev --no-interaction', 'git status', 'php -v'],
     ];
 
     public function __construct(
@@ -32,6 +63,24 @@ class CipiAppRunService
     public function allowedCommands(): array
     {
         return self::ALLOWED_COMMANDS;
+    }
+
+    /**
+     * What is worth running in this app: its kind, and the commands for it.
+     *
+     * @return array{app: string, type: string, commands: list<string>, suggested: list<string>}
+     */
+    public function commandsFor(string $app): array
+    {
+        $this->assertApp($app);
+        $kind = $this->validator->getAppKind($app);
+
+        return [
+            'app' => $app,
+            'type' => $kind,
+            'commands' => self::ALLOWED_COMMANDS,
+            'suggested' => self::SUGGESTED[$kind] ?? self::SUGGESTED['laravel'],
+        ];
     }
 
     public function validateCommand(string $command): void
@@ -97,6 +146,8 @@ class CipiAppRunService
             'tail' => ['-f', '--follow'],
             'composer' => ['shell', 'browse', 'fund'],
             'npm', 'npx', 'yarn', 'pnpm' => ['explore', 'init', 'login', 'adduser', 'edit'],
+            // WP-CLI: nothing that opens a REPL, an editor or a prompt.
+            'wp' => ['shell', 'edit', '--prompt'],
             default => [],
         };
 
@@ -106,6 +157,14 @@ class CipiAppRunService
             }
             if ($bin === 'tail' && str_starts_with($arg, '--follow=')) {
                 throw new \InvalidArgumentException('tail --follow is interactive; use app logs instead');
+            }
+            if ($bin === 'wp') {
+                if (str_starts_with($arg, '--prompt=')) {
+                    throw new \InvalidArgumentException('wp --prompt is interactive; not allowed');
+                }
+                if ($arg === 'cli' && ($args[$i - 1] ?? null) === 'db') {
+                    throw new \InvalidArgumentException('wp db cli is interactive; not allowed');
+                }
             }
             if ($bin === 'git') {
                 if (in_array($arg, ['-i', '--interactive', '-p', '--patch', '--edit'], true)) {

@@ -325,6 +325,56 @@ class CipiValidationService
     }
 
     /**
+     * What an app is, in one word — as `cipi app run --commands <app>` and
+     * `cipi app logs` tell it (Cipi 5.24.0): `laravel`, `wordpress`,
+     * `symfony`, `laravel-rust`, `node` or `custom`.
+     */
+    public function getAppKind(string $name): string
+    {
+        $framework = $this->getAppFramework($name);
+        if ($framework !== null) {
+            return $framework;
+        }
+        if ($this->isNodeApp($name)) {
+            return 'node';
+        }
+
+        return $this->isCustomApp($name) ? 'custom' : 'laravel';
+    }
+
+    /**
+     * Whether the installed core is known to be older than $minimum — for a
+     * flag an older CLI would not know. False where no version service was
+     * given (the CLI then answers for itself).
+     */
+    public function coreOlderThan(string $minimum): bool
+    {
+        return $this->cipiVersion !== null && ! $this->cipiVersion->atLeast($minimum);
+    }
+
+    /** The app this one is the preview of (`cipi preview`, Cipi 5.24.0), or null. */
+    public function getPreviewOf(string $name): ?string
+    {
+        $v = $this->getApps()[$name]['preview_of'] ?? null;
+
+        return is_string($v) && $v !== '' ? $v : null;
+    }
+
+    /** A public repository that is not the server's to administer (`--public`, Cipi 5.24.0): no webhook, deploys by hand. */
+    public function isPublicRepository(string $name): bool
+    {
+        $v = $this->getApps()[$name]['git_public'] ?? false;
+
+        return $v === true || $v === 'true';
+    }
+
+    /** Whether a push deploys by itself (`cipi app webhook auto`, Cipi 5.24.0): on unless turned off. */
+    public function isWebhookAuto(string $name): bool
+    {
+        return ($this->getApps()[$name]['webhook_auto'] ?? 'on') !== 'off';
+    }
+
+    /**
      * Environment label of an app (Cipi 5.8.0, `env` in apps.json): `production`
      * when the projection has no key (older cores) or an empty one.
      */

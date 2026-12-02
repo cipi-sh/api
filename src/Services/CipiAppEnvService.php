@@ -3,7 +3,8 @@
 namespace CipiApi\Services;
 
 /**
- * Manage Laravel app `.env` key/value pairs via `sudo cipi app env …` on the host.
+ * Manage an app's `.env` key/value pairs via `sudo cipi app env …` on the host:
+ * Laravel, WordPress, Symfony, Node and Laravel Rust apps (shared/.env).
  * Requires Cipi CLI ≥ 5.0.3 (non-interactive --show/--set/--unset/--json).
  */
 class CipiAppEnvService
@@ -194,12 +195,20 @@ class CipiAppEnvService
         }
     }
 
+    /**
+     * Every app that has a shared/.env: a Laravel app, and — kept by Cipi as
+     * custom apps with a runtime or a framework — Node, Laravel Rust,
+     * WordPress and Symfony ones (`cipi app env` takes them all). A plain
+     * custom app has none. (The name is from when only Laravel apps had one.)
+     */
     protected function assertLaravelApp(string $app): void
     {
         if (! $this->validator->appExists($app)) {
             throw new \RuntimeException("App '{$app}' not found");
         }
-        if ($this->validator->isCustomApp($app)) {
+        if ($this->validator->isCustomApp($app)
+            && ! $this->validator->isNodeApp($app)
+            && $this->validator->getAppFramework($app) === null) {
             throw new \RuntimeException("App '{$app}' is a custom app and has no .env");
         }
     }
