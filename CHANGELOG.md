@@ -8,7 +8,7 @@ For Cipi 5.24.0: the server's own domain, a Git webhook Cipi answers itself — 
 
 ### Added
 
-- **The server's domain** — `GET /api/server/domain` (`apps-view`), `PUT|DELETE /api/server/domain` and `POST /api/server/domain/sync` (`nginx-manage`), over `cipi server domain status --json|set|remove --yes|sync`. A wildcard record that points at the server (`*.example.com`, or `*.cipi.example.com`): `configured`, `domain`, `wildcard`, `webhooks` (`host`, `url`, `certificate`, `https`, the `apps` with their endpoint there), `api_suggestion` (`api.<domain>`), `api_domain`, `preview_pattern`, `previews`. `PUT` takes `domain` (with or without its `*.`), `ssl: false` and `skip_dns_check: true`; the CLI checks the DNS before it writes anything, and its refusal is a `422` with its words. All synchronous, each answering the domain after the change.
+- **The server's domain** — `GET /api/server/domain` (`apps-view`), `PUT|DELETE /api/server/domain` and `POST /api/server/domain/sync` (`nginx-manage`), over `cipi server domain status --json|set|remove --yes|sync`. A wildcard record that points at the server (`*.example.com`, or `*.cipi.example.com`): `configured`, `domain`, `wildcard`, `webhooks` (`host`, `url`, `certificate`, `https`, the `apps` with their endpoint there), `api_suggestion` (`api.<domain>`), `api_domain`, `preview_pattern`, `previews`. `PUT` takes `domain` (with or without its `*.`), `ssl: false` and `skip_dns_check: true`. **Setting and removing are jobs** (`server-domain-set`, `server-domain-remove`): the DNS check, a certificate and each app's webhook on its Git provider outlast a request, and the pools of the server — the API's own included — are reloaded on the way. What is not a domain, another domain while previews live under the present one, removing with previews or with no domain set: `422` before anything is queued. A record that does not reach the server is the job's failure, with the CLI's words; the result of `server-domain-set` says `domain`, `webhooks` and `certificate`. `sync` is local and answers the domain at once.
 - **The webhook of an app, of every type** — `GET /api/apps/{name}/webhook`, `PUT /api/apps/{name}/webhook/auto`, `POST /api/apps/{name}/webhook/rotate` (`apps-edit`), over `cipi app webhook show --json|auto|rotate`.
   - `mode` says who answers a push: `agent` (cipi/agent, on the app's domain — where the agent is in the release, it comes first), `server` (Cipi, on `https://webhooks.<domain>/<app>`: a Laravel app with no package), `app` (Cipi, on the app's own domain: WordPress, Symfony, Node, custom), `none`.
   - `url`, `token`, `branch`, `auto`, `agent`, `ready` and `needs` (what is missing for a push to deploy), `provider`, `registered`, `hook_id`, `registered_url`, `in_sync` (the provider has the URL the app answers on), `public`; `available: false` with the `reason` for an app that has no webhook.
@@ -20,7 +20,7 @@ For Cipi 5.24.0: the server's own domain, a Git webhook Cipi answers itself — 
 - **`GET /api/apps/{name}/run-commands`** (`apps-run`): the whitelist with `type` and `suggested` — what is worth running in that app. `wp` is on the whitelist (WP-CLI; `--prompt`, `shell`, `db cli` and editing are refused as interactive), and `GET /api/run-commands` says `suggested` for each of the six kinds.
 - `GET /api/apps/{name}/logs` takes `type=app` — the application's own log, whatever the app is — and `symfony`, `wordpress`, `node`, `rust` next to `laravel`. `available_types` is the list for the app asked, `app_log` which one is its own; the log of another kind of app is a `422` that names the right one.
 - MCP: `ServerDomainShow`, `AppWebhookShow` (never the secret), `AppWebhookAuto`, `PreviewList`, `PreviewCreate`, `PreviewDelete`; `AppCreate` takes `public`; `AppRunCommands` takes `name` and suggests by type.
-- OpenAPI 1.53.0. `tests/standalone.php`: 852 checks.
+- OpenAPI 1.53.0. `tests/standalone.php`: 858 checks.
 
 ### Fixed
 
@@ -31,7 +31,7 @@ For Cipi 5.24.0: the server's own domain, a Git webhook Cipi answers itself — 
 ### Notes
 
 - Every new route answers `503`, with the version it needs, on a core older than 5.24.0 — before anything runs.
-- Setting a server domain, removing it and rotating a secret are synchronous: none is a job. Setting one issues a certificate, which takes some seconds.
+- Rotating a secret and turning automatic deploys on or off are synchronous. The result of `preview-create` says `preview` (its name) and `url`.
 - The webhook secret is returned by `GET /api/apps/{name}/webhook`: it is what has to be pasted into a Git provider when the webhook is made by hand. That is why the route is under `apps-edit` and the MCP tool leaves it out.
 
 ## [1.52.0] - 2026-12-01
