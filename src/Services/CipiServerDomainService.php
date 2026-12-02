@@ -10,9 +10,10 @@ namespace CipiApi\Services;
  * so cipi/agent is optional), `api.<domain>` (what `cipi api` suggests) and
  * `<app>-<branch>-<random>.<domain>` (the previews of a branch).
  *
- * Read from `sudo cipi server domain status --json`. Setting it asks the DNS
- * and a certificate: the CLI's refusal — a record that is not a wildcard, a
- * name an app already has — comes back with its words.
+ * Read from `sudo cipi server domain status --json`. Setting and removing
+ * are commands for a job (setCommand, removeCommand): the CLI asks the DNS
+ * and a certificate, and its refusal — a record that is not a wildcard, a
+ * name an app already has — is the job's error, in its words.
  */
 class CipiServerDomainService
 {
@@ -43,17 +44,23 @@ class CipiServerDomainService
     }
 
     /**
-     * `cipi server domain set <*.domain>`: DNS check, the webhook vhost, its
-     * certificate, every app's endpoint. Synchronous; answers the state after it.
-     *
-     * @return array{data: array<string, mixed>, output: string}
+     * `server domain set <*.domain> …`, for a job: the DNS check, a
+     * certificate and each app's webhook on its Git provider take longer than
+     * a request should wait — and the pools of the server, the API's own
+     * included, are reloaded on the way. What cannot work is refused here,
+     * before anything is queued.
      */
-    public function set(string $domain, bool $ssl = true, bool $skipDnsCheck = false): array
+    public function setCommand(string $domain, bool $ssl = true, bool $skipDnsCheck = false): string
     {
         $this->version->require(self::MIN_CIPI, 'The server domain');
         $base = self::base($domain);
         if ($base === null) {
             throw new \InvalidArgumentException('The domain is a wildcard record that points at the server: *.example.com, or *.cipi.example.com');
+        }
+        $now = $this->status();
+        if ($now['configured'] && $now['domain'] !== $base && $now['previews'] !== []) {
+            throw new ServerDomainRefusedException("The server's domain is {$now['domain']}, and previews live under it: "
+                .implode(', ', array_column($now['previews'], 'name')).'. Delete them first, then set the new domain.');
         }
         $command = 'server domain set '.escapeshellarg('*.'.$base);
         if (! $ssl) {
@@ -62,30 +69,28 @@ class CipiServerDomainService
         if ($skipDnsCheck) {
             $command .= ' --skip-dns-check';
         }
-        $result = $this->cli->run($command);
-        $plain = $this->plain($result['output'] ?? '');
-        if (($result['exit_code'] ?? 1) !== 0) {
-            throw new ServerDomainRefusedException(self::lastError($plain) ?? 'cipi server domain set failed');
-        }
 
-        return ['data' => $this->status(), 'output' => $plain];
+        return $command;
     }
 
     /**
-     * `cipi server domain remove --yes`. Refused by the CLI while previews live under the domain.
-     *
-     * @return array<string, mixed>
+     * `server domain remove --yes`, for a job. Refused here while previews
+     * live under the domain, as the CLI would; null when there is no domain
+     * to remove.
      */
-    public function remove(): array
+    public function removeCommand(): ?string
     {
         $this->version->require(self::MIN_CIPI, 'The server domain');
-        $result = $this->cli->run('server domain remove --yes');
-        $plain = $this->plain($result['output'] ?? '');
-        if (($result['exit_code'] ?? 1) !== 0) {
-            throw new ServerDomainRefusedException(self::lastError($plain) ?? 'cipi server domain remove failed');
+        $now = $this->status();
+        if (! $now['configured']) {
+            return null;
+        }
+        if ($now['previews'] !== []) {
+            throw new ServerDomainRefusedException("Previews live under {$now['domain']}: "
+                .implode(', ', array_column($now['previews'], 'name')).'. Delete them first.');
         }
 
-        return $this->status();
+        return 'server domain remove --yes';
     }
 
     /**

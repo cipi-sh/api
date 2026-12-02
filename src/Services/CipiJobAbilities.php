@@ -28,6 +28,8 @@ final class CipiJobAbilities
         'app-delete' => 'apps-delete',
         'preview-create' => 'apps-create',
         'preview-delete' => 'apps-delete',
+        'server-domain-set' => 'nginx-manage',
+        'server-domain-remove' => 'nginx-manage',
         'app-suspend' => 'apps-suspend',
         'app-unsuspend' => 'apps-suspend',
         'app-artisan' => 'apps-artisan',

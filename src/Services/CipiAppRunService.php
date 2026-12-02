@@ -28,29 +28,31 @@ class CipiAppRunService
     /**
      * The commands worth a click for each kind of app — `_app_run_suggested`
      * in Cipi `lib/app.sh`, kept in sync. A suggestion is only a text: what
-     * runs is checked like any other command.
+     * runs is checked like any other command. Each is written for where it
+     * runs: the release being served (an archive, with no .git) for everything
+     * deployed in releases, `htdocs` (a git checkout) for a custom app.
      *
      * @var array<string, list<string>>
      */
     public const SUGGESTED = [
         'laravel' => [
             'composer install --no-dev --no-interaction', 'composer dump-autoload --optimize',
-            'npm ci', 'npm run build', 'git status', 'du -sh current shared logs',
+            'npm ci', 'npm run build', 'ls -al', 'du -sh .',
         ],
         'wordpress' => [
             'wp core version', 'wp plugin list', 'wp theme list', 'wp cache flush', 'wp rewrite flush',
             'wp cron event list', 'wp core verify-checksums', 'wp db check',
-            'composer install --no-dev --no-interaction', 'du -sh current shared logs',
+            'composer install --no-dev --no-interaction', 'du -sh .',
         ],
         'symfony' => [
             'php bin/console about', 'php bin/console cache:clear', 'php bin/console cache:warmup',
             'php bin/console doctrine:migrations:status', 'php bin/console doctrine:migrations:migrate --no-interaction',
             'php bin/console messenger:stats', 'php bin/console debug:router',
-            'composer install --no-dev --no-interaction', 'npm ci', 'npm run build', 'du -sh current shared logs',
+            'composer install --no-dev --no-interaction', 'npm ci', 'npm run build', 'du -sh .',
         ],
-        'laravel-rust' => ['npm ci', 'npm run build', 'git status', 'ls -al current/bin', 'du -sh current shared logs'],
-        'node' => ['npm ci', 'npm run build', 'npm ls --depth=0', 'node --version', 'git status', 'du -sh current shared logs'],
-        'custom' => ['ls -al', 'du -sh htdocs logs', 'composer install --no-dev --no-interaction', 'git status', 'php -v'],
+        'laravel-rust' => ['npm ci', 'npm run build', 'ls -al bin', 'du -sh .'],
+        'node' => ['npm ci', 'npm run build', 'npm ls --depth=0', 'node --version', 'du -sh .'],
+        'custom' => ['ls -al', 'du -sh .', 'git status', 'composer install --no-dev --no-interaction', 'php -v'],
     ];
 
     public function __construct(

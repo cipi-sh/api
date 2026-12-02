@@ -1699,7 +1699,7 @@ namespace {
     ok($bad === [] && array_keys(CipiApi\Services\CipiAppRunService::SUGGESTED) === ['laravel', 'wordpress', 'symfony', 'laravel-rust', 'node', 'custom'], 'every suggestion, for every kind of app, passes the checks a command is put through: ' . implode('; ', $bad));
     $cf = $run->commandsFor('blog');
     ok($cf['type'] === 'wordpress' && $cf['suggested'][0] === 'wp core version' && $run->commandsFor('api')['suggested'][1] === 'php bin/console cache:clear' && $run->commandsFor('shop')['suggested'][0] === 'composer install --no-dev --no-interaction'
-        && $run->commandsFor('web')['type'] === 'node' && $run->commandsFor('fast')['type'] === 'laravel-rust' && $run->commandsFor('site')['suggested'][1] === 'du -sh htdocs logs' && thrown(fn () => $run->commandsFor('nope')) !== null,
+        && $run->commandsFor('web')['type'] === 'node' && $run->commandsFor('fast')['type'] === 'laravel-rust' && $run->commandsFor('site')['suggested'][2] === 'git status' && thrown(fn () => $run->commandsFor('nope')) !== null,
         'GET /api/apps/{name}/run-commands: the kind of the app, and what is worth running in it');
 
     // Logs, per type.
@@ -1735,16 +1735,32 @@ namespace {
     ok(CipiApi\Services\CipiServerDomainService::base('*.Example.com') === 'example.com' && CipiApi\Services\CipiServerDomainService::base('*.cipi.example.com.') === 'cipi.example.com' && CipiApi\Services\CipiServerDomainService::base('example.com') === 'example.com'
         && CipiApi\Services\CipiServerDomainService::base('*') === null && CipiApi\Services\CipiServerDomainService::base('*.*.example.com') === null && CipiApi\Services\CipiServerDomainService::base("x.com; rm -rf /") === null && CipiApi\Services\CipiServerDomainService::base('') === null,
         'the domain: a wildcard, given with or without its "*.", a third level too — what is not a domain is refused');
-    $scli->ran = []; $scli->next = $j($state); $sd->set('*.Cipi.Example.com');
-    ok($scli->ran === ["server domain set '*.cipi.example.com'", 'server domain status --json'], 'PUT /api/server/domain: set, then the state after it');
-    $scli->ran = []; $sd->set('cipi.example.com', false, true);
-    ok($scli->ran[0] === "server domain set '*.cipi.example.com' --no-ssl --skip-dns-check", '…ssl: false and skip_dns_check: true are the CLI\'s two flags');
-    $scli->ran = []; ok(str_starts_with((string) thrown(fn () => $sd->set('not a domain')), 'InvalidArgumentException') && $scli->ran === [], '…what is not a domain never reaches the CLI');
-    $scli->queue = [$txt("[ERROR] DNS: webhooks.cipi.example.com does not resolve yet\n  Create an A record for webhooks.cipi.example.com\n[INFO] x", 1)];
-    $err = (string) thrown(fn () => $sd->set('*.cipi.example.com'));
-    ok(str_starts_with($err, 'CipiApi\Services\ServerDomainRefusedException: DNS: webhooks.cipi.example.com does not resolve yet Create an A record'), '…a record that is not there is the CLI\'s refusal, in its words (422): ' . $err);
-    $scli->ran = []; $scli->queue = []; $scli->next = $j($state); $sd->remove(); $sd->sync();
-    ok($scli->ran === ['server domain remove --yes', 'server domain status --json', 'server domain sync', 'server domain status --json'], 'DELETE /api/server/domain and POST …/sync');
+    $scli->ran = []; $scli->next = $j(['configured' => false, 'domain' => null, 'webhooks' => null, 'previews' => []]);
+    ok($sd->setCommand('*.Cipi.Example.com') === "server domain set '*.cipi.example.com'" && $scli->ran === ['server domain status --json'], 'PUT /api/server/domain: the command of a job — nothing is changed while the request waits');
+    ok($sd->setCommand('cipi.example.com', false, true) === "server domain set '*.cipi.example.com' --no-ssl --skip-dns-check", '…ssl: false and skip_dns_check: true are the CLI\'s two flags');
+    $scli->ran = []; ok(str_starts_with((string) thrown(fn () => $sd->setCommand('not a domain')), 'InvalidArgumentException') && $scli->ran === [], '…what is not a domain never reaches the CLI');
+    $scli->next = $j($state);
+    ok($sd->setCommand('*.cipi.example.com') === "server domain set '*.cipi.example.com'"
+        && str_starts_with((string) thrown(fn () => $sd->setCommand('*.other.example.com')), "CipiApi\Services\ServerDomainRefusedException: The server's domain is cipi.example.com, and previews live under it: shopfx7asfy"),
+        '…the same domain again is fine (its certificate, its endpoints); another one while previews live under this one is refused before a job (422)');
+    ok(str_starts_with((string) thrown(fn () => $sd->removeCommand()), 'CipiApi\Services\ServerDomainRefusedException: Previews live under cipi.example.com: shopfx7asfy'), 'DELETE /api/server/domain: refused while previews live under it');
+    $scli->next = $j(['configured' => true, 'domain' => 'cipi.example.com', 'webhooks' => null, 'previews' => []]);
+    ok($sd->removeCommand() === 'server domain remove --yes', '…and the command of a job otherwise');
+    $scli->next = $j(['configured' => false, 'domain' => null, 'webhooks' => null, 'previews' => []]);
+    ok($sd->removeCommand() === null, '…no domain: nothing to queue (422)');
+    $scli->ran = []; $scli->next = $j($state); $sd->sync();
+    ok($scli->ran === ['server domain sync', 'server domain status --json'], 'POST /api/server/domain/sync: local, answered at once with the state after it');
+    $scli->queue = [$txt("[ERROR] No server domain is set\n", 1)];
+    ok(str_starts_with((string) thrown(fn () => $sd->sync()), 'CipiApi\Services\ServerDomainRefusedException: No server domain is set'), '…its refusal is the CLI\'s, in its words (422)');
+    $scli->queue = [];
+    $sdc = (string) file_get_contents($root . '/src/Http/Controllers/ServerDomainController.php');
+    ok(str_contains($sdc, "\$this->jobs->dispatch('server-domain-set', \$command") && str_contains($sdc, "\$this->jobs->dispatch('server-domain-remove', \$command") && substr_count($sdc, "'status' => 'pending'], 202") === 2
+        && CipiApi\Services\CipiJobAbilities::ABILITIES['server-domain-set'] === 'nginx-manage' && CipiApi\Services\CipiJobAbilities::ABILITIES['server-domain-remove'] === 'nginx-manage',
+        'setting and removing are jobs under nginx-manage: a certificate and every app\'s webhook on its provider outlast a request');
+    $op = new CipiApi\Services\CipiOutputParser;
+    ok($op->parse('server-domain-set', "[INFO] Server domain: *.cipi.example.com\n[OK] Saved\n[OK] Certificate installed for webhooks.cipi.example.com\n") === ['domain' => 'cipi.example.com', 'webhooks' => 'https://webhooks.cipi.example.com/<app>', 'certificate' => true]
+        && $op->parse('preview-create', "…\n  PREVIEW_NAME: shopnewcart7asfy\n  PREVIEW_URL: https://shop-new-cart-7asfy.cipi.example.com\n") === ['preview' => 'shopnewcart7asfy', 'url' => 'https://shop-new-cart-7asfy.cipi.example.com'],
+        'job results: the domain and where webhooks answer; the name and the URL of a new preview');
     ok(str_contains((string) thrown(fn () => (new CipiApi\Services\CipiServerDomainService(new FakeCli, $ver523))->status()), 'The server domain needs Cipi 5.24.0+'), '…an older core is told so, and nothing is run');
 
     // The webhook of an app.
