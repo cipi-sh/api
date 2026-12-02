@@ -1578,7 +1578,7 @@ namespace {
     $actl = (string) file_get_contents($root . '/src/Http/Controllers/AppController.php');
     ok(str_contains($actl, "\$isNode = \$request->filled('node') || (\$request->filled('framework') && \$phpFw === null);") && str_contains($actl, '$this->validator->frameworkAppError([')
         && str_contains($actl, "\$args[] = '--no-db';") && str_contains($actl, "\$args[] = '--no-queue';") && str_contains($actl, "\$args[] = '--no-scheduler';")
-        && str_contains($actl, "in_array(\$k, ['custom', 'octane', 'no_db', 'queue', 'scheduler', 'ssr', 'worker'], true)")
+        && str_contains($actl, "in_array(\$k, ['custom', 'octane', 'no_db', 'queue', 'scheduler', 'ssr', 'worker', 'public'], true)")
         && str_contains($actl, "\$args[] = '--ssr';") && str_contains($actl, "\$args[] = '--worker=' . escapeshellarg(\$worker);") && str_contains($actl, "\$args[] = '--scheduler';"),
         'the controller: WordPress and Symfony are not Node requests; the type is checked before the job; no_db, queue, scheduler, ssr and worker become their flags and nothing else');
     ok(str_contains($actl, "'framework' => \$this->validator->getAppFramework(\$name),") && str_contains($actl, "\$app['framework'] = \$this->validator->getAppFramework(\$name);"), 'GET /api/apps and /api/apps/{name} say framework');
@@ -1631,6 +1631,218 @@ namespace {
     $acr = $spec['components']['schemas']['AppCreateRequest']['properties'];
     ok(version_compare($spec['info']['version'], '1.52.0', '>=') && array_slice($acr['framework']['enum'], -3) === ['wordpress', 'symfony', 'laravel-rust'] && isset($acr['no_db'], $acr['queue'], $acr['scheduler'])
         && isset($spec['components']['schemas']['AppEditRequest']['properties']['queue'], $spec['components']['schemas']['AppEditRequest']['properties']['scheduler']), 'OpenAPI 1.52.0: the three frameworks, no_db, queue and scheduler on create; queue and scheduler on edit');
+
+    echo "--- 1.53.0 (Cipi 5.24.0): the server's domain, webhooks for every type, previews, each type's commands, logs and .env\n";
+    foreach (['CipiServerDomainService', 'ServerDomainRefusedException', 'CipiWebhookService', 'CipiPreviewService', 'CipiAppRunService', 'CipiAppDeployConfigService'] as $c) {
+        require_once $root . '/src/Services/' . $c . '.php';
+    }
+    class SeqCli extends FakeCli {
+        public array $queue = [];
+        public function run(string $command): array {
+            if (! $this->commandIsPermitted($command)) { return ['output' => "Command not allowed: {$command}", 'exit_code' => 1, 'success' => false]; }
+            $this->ran[] = $command;
+            return array_shift($this->queue) ?? $this->next;
+        }
+    }
+    $j = fn (array $d, int $rc = 0) => ['output' => json_encode($d), 'exit_code' => $rc, 'success' => $rc === 0];
+    $txt = fn (string $t, int $rc = 0) => ['output' => $t, 'exit_code' => $rc, 'success' => $rc === 0];
+    $apps524 = $T . '/apps-524.json';
+    file_put_contents($apps524, json_encode([
+        'shop' => ['repository' => 'git@github.com:acme/shop.git', 'branch' => 'main', 'webhook_auto' => 'off'],
+        'blog' => ['custom' => true, 'framework' => 'wordpress', 'repository' => 'git@github.com:acme/blog.git', 'branch' => 'main', 'docroot' => ''],
+        'bed' => ['custom' => true, 'framework' => 'wordpress', 'repository' => 'git@github.com:acme/bed.git', 'branch' => 'main', 'docroot' => 'web'],
+        'api' => ['custom' => true, 'framework' => 'symfony', 'repository' => 'git@github.com:acme/api.git', 'branch' => 'main'],
+        'fast' => ['custom' => true, 'runtime' => 'node', 'node_mode' => 'ssr', 'node_framework' => 'laravel-rust', 'repository' => 'https://github.com/laravel/rust.git', 'branch' => '0.x', 'git_public' => true],
+        'web' => ['custom' => true, 'runtime' => 'node', 'node_mode' => 'ssr', 'node_framework' => 'next', 'repository' => 'git@github.com:acme/web.git', 'branch' => 'main'],
+        'site' => ['custom' => true, 'repository' => ''],
+        'shopfx7asfy' => ['repository' => 'git@github.com:acme/shop.git', 'branch' => 'feature/x', 'preview_of' => 'shop'],
+    ]));
+    $GLOBALS['CFG']['cipi.apps_json'] = $apps524;
+    $v524 = new CipiApi\Services\CipiValidationService(new FakeVersion('5.24.0'));
+    $ver524 = new FakeVersion('5.24.0'); $ver523 = new FakeVersion('5.23.3');
+    ok(array_map(fn ($a) => $v524->getAppKind($a), ['shop', 'blog', 'api', 'fast', 'web', 'site']) === ['laravel', 'wordpress', 'symfony', 'laravel-rust', 'node', 'custom'], 'what an app is, in one word: laravel, wordpress, symfony, laravel-rust, node, custom');
+    ok($v524->getPreviewOf('shopfx7asfy') === 'shop' && $v524->getPreviewOf('shop') === null && $v524->isPublicRepository('fast') && ! $v524->isPublicRepository('shop') && ! $v524->isWebhookAuto('shop') && $v524->isWebhookAuto('blog'),
+        'an app says whether it is a preview, whether its repository is somebody else\'s, whether a push deploys');
+    ok($v524->coreOlderThan('5.25.0') && ! $v524->coreOlderThan('5.24.0') && ! (new CipiApi\Services\CipiValidationService)->coreOlderThan('9.0.0'), 'coreOlderThan: known and older — an unknown core answers for itself');
+
+    // The .env of every app that has one.
+    $envG = new class(new FakeCli, $v524, $ver524) extends CipiApi\Services\CipiAppEnvService {
+        public function guard(string $a): ?string { try { $this->assertLaravelApp($a); return null; } catch (\Throwable $e) { return $e->getMessage(); } }
+    };
+    ok($envG->guard('shop') === null && $envG->guard('blog') === null && $envG->guard('api') === null && $envG->guard('fast') === null && $envG->guard('web') === null,
+        '.env: a WordPress, Symfony, Laravel Rust or Node app has one (they were refused as "custom apps")');
+    ok(str_contains((string) $envG->guard('site'), 'is a custom app and has no .env') && str_contains((string) $envG->guard('nope'), 'not found'), '…a plain custom app still has none');
+
+    // Deploy options, per type.
+    $dcli = new FakeCli; $dcli->next = $j(['app' => 'x', 'keep_releases' => 5]);
+    $dc = new CipiApi\Services\CipiAppDeployConfigService($dcli, $v524, $ver524);
+    $dc->update('api', ['migrate' => false, 'keep_releases' => 3]);
+    ok($dcli->ran === ["app deploy-config 'api' --keep-releases='3' --no-migrate --json"], 'deploy-config: a Symfony app has its recipe — releases kept, Doctrine migrations on or off');
+    $dcli->ran = []; $dc->update('blog', ['node_build' => null]); $dc->update('fast', ['migrate' => true]); $dc->show('bed');
+    ok($dcli->ran === ["app deploy-config 'blog' --no-node-build --json", "app deploy-config 'fast' --migrate --json", "app deploy-config 'bed' --json"], '…WordPress (its asset build), Laravel Rust (its migrations: refused before, as a Node app)');
+    $dcli->ran = [];
+    ok(str_contains((string) thrown(fn () => $dc->update('blog', ['migrate' => true])), "'blog' is a WordPress app: its recipe has no artisan hooks") && str_contains((string) thrown(fn () => $dc->update('api', ['optimize' => true])), 'not optimize')
+        && str_contains((string) thrown(fn () => $dc->update('fast', ['node_build' => 'npm run build'])), 'not node_build') && str_contains((string) thrown(fn () => $dc->update('web', ['migrate' => true])), 'is a Node app') && $dcli->ran === [],
+        '…what a type does not take is refused before the CLI: no migrations for WordPress, no artisan hooks for any');
+    ok(str_contains((string) thrown(fn () => $dc->show('site')), 'is a custom app and has no deploy.php recipe')
+        && str_contains((string) thrown(fn () => (new CipiApi\Services\CipiAppDeployConfigService(new FakeCli, $v524, new FakeVersion('5.22.1')))->show('api')), '5.23.0'), '…a custom app has no recipe; a Symfony app on a core that does not know the type is told so');
+
+    // Commands, per type.
+    $run = new CipiApi\Services\CipiAppRunService($v524);
+    ok(in_array('wp', $run->allowedCommands(), true) && thrown(fn () => $run->validateCommand('wp plugin list')) === null && thrown(fn () => $run->validateCommand('php bin/console cache:clear')) === null,
+        'run: wp (WP-CLI) is on the list, and Symfony\'s console is php bin/console');
+    ok(str_contains((string) thrown(fn () => $run->validateCommand('wp shell')), 'not allowed') && str_contains((string) thrown(fn () => $run->validateCommand('wp db cli')), 'wp db cli is interactive')
+        && str_contains((string) thrown(fn () => $run->validateCommand('wp post edit 1')), 'not allowed') && str_contains((string) thrown(fn () => $run->validateCommand('wp plugin list --prompt=name')), 'interactive')
+        && thrown(fn () => $run->validateCommand('wp cli version')) === null && thrown(fn () => $run->validateCommand('wp db check')) === null, '…wp: no shell, no editor, no prompt, no database console — and wp cli version is none of those');
+    $bad = [];
+    foreach (CipiApi\Services\CipiAppRunService::SUGGESTED as $kind => $list) { foreach ($list as $cmd) { if (thrown(fn () => $run->validateCommand($cmd)) !== null) { $bad[] = "{$kind}: {$cmd}"; } } }
+    ok($bad === [] && array_keys(CipiApi\Services\CipiAppRunService::SUGGESTED) === ['laravel', 'wordpress', 'symfony', 'laravel-rust', 'node', 'custom'], 'every suggestion, for every kind of app, passes the checks a command is put through: ' . implode('; ', $bad));
+    $cf = $run->commandsFor('blog');
+    ok($cf['type'] === 'wordpress' && $cf['suggested'][0] === 'wp core version' && $run->commandsFor('api')['suggested'][1] === 'php bin/console cache:clear' && $run->commandsFor('shop')['suggested'][0] === 'composer install --no-dev --no-interaction'
+        && $run->commandsFor('web')['type'] === 'node' && $run->commandsFor('fast')['type'] === 'laravel-rust' && $run->commandsFor('site')['suggested'][2] === 'git status' && thrown(fn () => $run->commandsFor('nope')) !== null,
+        'GET /api/apps/{name}/run-commands: the kind of the app, and what is worth running in it');
+
+    // Logs, per type.
+    $logs = new class(new CipiApi\Services\CipiLogReader, $v524, new FakeCli) extends CipiApi\Services\CipiAppLogsService {
+        public function patterns(string $a, string $t): array { return $this->resolvePatterns($a, $t); }
+    };
+    ok($logs->availableTypes('shop') === ['laravel', 'nginx', 'php', 'worker', 'deploy'] && $logs->availableTypes('api') === ['symfony', 'nginx', 'php', 'worker', 'deploy'] && $logs->availableTypes('blog') === ['wordpress', 'nginx', 'php', 'deploy']
+        && $logs->availableTypes('web') === ['node', 'nginx', 'deploy'] && $logs->availableTypes('fast') === ['rust', 'nginx', 'worker', 'deploy'] && $logs->availableTypes('site') === ['nginx', 'php'],
+        'logs: the types an app has, its own first — no PHP for a Node app, no worker for WordPress, no deploys without a repository');
+    ok($logs->ownType('api') === 'symfony' && $logs->ownType('fast') === 'rust' && $logs->ownType('site') === null, '…and which one is the app\'s own');
+    ok($logs->patterns('api', 'app') === ['/home/api/shared/var/log/*.log'] && $logs->patterns('api', 'symfony') === $logs->patterns('api', 'app') && $logs->patterns('shop', 'laravel') === ['/home/shop/shared/storage/logs/*.log']
+        && $logs->patterns('blog', 'wordpress') === ['/home/blog/current/wp-content/debug.log', '/home/blog/logs/wordpress*.log'] && $logs->patterns('bed', 'app')[0] === '/home/bed/current/web/app/debug.log'
+        && $logs->patterns('web', 'node') === ['/home/web/logs/node-*.log'] && $logs->patterns('fast', 'rust') === ['/home/fast/logs/node-*.log', '/home/fast/shared/storage/logs/*.log'] && $logs->patterns('site', 'app') === ['/home/site/logs/*.log'],
+        '…where each kind writes it: storage/logs, var/log, debug.log (Bedrock: web/app), the Node process');
+    ok($logs->patterns('shop', 'all') === ['/home/shop/shared/storage/logs/*.log', '/home/shop/logs/*.log'] && $logs->patterns('web', 'all') === ['/home/web/logs/*.log'] && $logs->patterns('blog', 'all') === ['/home/blog/current/wp-content/debug.log', '/home/blog/logs/*.log'],
+        '…all: the app\'s own log first, then ~/logs, nothing named twice');
+    ok($logs->typeError('api', 'symfony') === null && $logs->typeError('api', 'nginx') === null && $logs->typeError('site', 'laravel') === null && str_contains((string) $logs->typeError('api', 'wordpress'), "is a symfony app: it has no wordpress log. Its types: all, app, symfony, nginx, php, worker, deploy.")
+        && str_starts_with((string) thrown(fn () => $logs->readPaginated('api', 'wordpress')), 'InvalidArgumentException') && str_starts_with((string) thrown(fn () => $logs->read('blog', 'node')), 'InvalidArgumentException'),
+        '…the log of another kind of app is a 422, with the types this one has');
+    ok($logs->typeError('api', 'laravel') === null && $logs->typeError('blog', 'laravel') === null && $logs->typeError('web', 'laravel') === null && $logs->patterns('api', 'laravel') === $logs->patterns('api', 'app') && $logs->patterns('blog', 'laravel') === $logs->patterns('blog', 'app'),
+        '…but "laravel", the name the app\'s own log had for every kind, still answers with it: a client that was not updated keeps reading a Symfony app\'s var/log');
+    $lcli = new FakeCli; $lcli->next = $txt("===CIPI_LOG_FILE:/home/api/shared/var/log/prod.log:2===\none\ntwo\n===CIPI_LOG_END===");
+    $lr = (new CipiApi\Services\CipiAppLogsService(new CipiApi\Services\CipiLogReader, $v524, $lcli))->readPaginated('api', 'app', 1, 50);
+    ok($lcli->ran === ["app logs read 'api' --type=app --page=1 --per-page=50"] && $lr['app_log'] === 'symfony' && $lr['available_types'][0] === 'symfony' && $lr['files'][0]['path'] === '/home/api/shared/var/log/prod.log', 'GET /api/apps/{name}/logs?type=app: read by the CLI, with the name of the app\'s own log');
+
+    // The server's domain.
+    $state = ['configured' => true, 'domain' => 'cipi.example.com', 'wildcard' => '*.cipi.example.com', 'webhooks' => ['host' => 'webhooks.cipi.example.com', 'url' => 'https://webhooks.cipi.example.com/<app>', 'certificate' => true, 'https' => true, 'apps' => ['shop', 'blog', 7]],
+        'api_suggestion' => 'api.cipi.example.com', 'api_domain' => null, 'preview_pattern' => '<app>-<branch>-<random>.cipi.example.com', 'previews' => [['name' => 'shopfx7asfy', 'app' => 'shop', 'branch' => 'feature/x', 'domain' => 'shop-feature-x-7asfy.cipi.example.com'], ['bad' => 1]]];
+    $scli = new SeqCli; $scli->next = $j($state); $sd = new CipiApi\Services\CipiServerDomainService($scli, $ver524);
+    $st = $sd->status();
+    ok($scli->ran === ['server domain status --json'] && $st['configured'] === true && $st['domain'] === 'cipi.example.com' && $st['webhooks']['apps'] === ['shop', 'blog'] && $st['webhooks']['certificate'] === true && $st['api_suggestion'] === 'api.cipi.example.com' && $st['api_domain'] === null
+        && $st['previews'] === [['name' => 'shopfx7asfy', 'app' => 'shop', 'branch' => 'feature/x', 'domain' => 'shop-feature-x-7asfy.cipi.example.com']], 'GET /api/server/domain: the wildcard, the webhook host with its certificate and apps, the name suggested for the API, the previews');
+    $scli->next = $j(['configured' => false, 'domain' => null, 'wildcard' => null, 'webhooks' => null, 'api_suggestion' => null, 'previews' => []]);
+    $none = $sd->status(); ok($none['configured'] === false && $none['domain'] === null && $none['webhooks'] === null && $none['previews'] === [], '…a server without one: said, with nothing invented');
+    ok(CipiApi\Services\CipiServerDomainService::base('*.Example.com') === 'example.com' && CipiApi\Services\CipiServerDomainService::base('*.cipi.example.com.') === 'cipi.example.com' && CipiApi\Services\CipiServerDomainService::base('example.com') === 'example.com'
+        && CipiApi\Services\CipiServerDomainService::base('*') === null && CipiApi\Services\CipiServerDomainService::base('*.*.example.com') === null && CipiApi\Services\CipiServerDomainService::base("x.com; rm -rf /") === null && CipiApi\Services\CipiServerDomainService::base('') === null,
+        'the domain: a wildcard, given with or without its "*.", a third level too — what is not a domain is refused');
+    $scli->ran = []; $scli->next = $j(['configured' => false, 'domain' => null, 'webhooks' => null, 'previews' => []]);
+    ok($sd->setCommand('*.Cipi.Example.com') === "server domain set '*.cipi.example.com'" && $scli->ran === ['server domain status --json'], 'PUT /api/server/domain: the command of a job — nothing is changed while the request waits');
+    ok($sd->setCommand('cipi.example.com', false, true) === "server domain set '*.cipi.example.com' --no-ssl --skip-dns-check", '…ssl: false and skip_dns_check: true are the CLI\'s two flags');
+    $scli->ran = []; ok(str_starts_with((string) thrown(fn () => $sd->setCommand('not a domain')), 'InvalidArgumentException') && $scli->ran === [], '…what is not a domain never reaches the CLI');
+    $scli->next = $j($state);
+    ok($sd->setCommand('*.cipi.example.com') === "server domain set '*.cipi.example.com'"
+        && str_starts_with((string) thrown(fn () => $sd->setCommand('*.other.example.com')), "CipiApi\Services\ServerDomainRefusedException: The server's domain is cipi.example.com, and previews live under it: shopfx7asfy"),
+        '…the same domain again is fine (its certificate, its endpoints); another one while previews live under this one is refused before a job (422)');
+    ok(str_starts_with((string) thrown(fn () => $sd->removeCommand()), 'CipiApi\Services\ServerDomainRefusedException: Previews live under cipi.example.com: shopfx7asfy'), 'DELETE /api/server/domain: refused while previews live under it');
+    $scli->next = $j(['configured' => true, 'domain' => 'cipi.example.com', 'webhooks' => null, 'previews' => []]);
+    ok($sd->removeCommand() === 'server domain remove --yes', '…and the command of a job otherwise');
+    $scli->next = $j(['configured' => false, 'domain' => null, 'webhooks' => null, 'previews' => []]);
+    ok($sd->removeCommand() === null, '…no domain: nothing to queue (422)');
+    $scli->ran = []; $scli->next = $j($state); $sd->sync();
+    ok($scli->ran === ['server domain sync', 'server domain status --json'], 'POST /api/server/domain/sync: local, answered at once with the state after it');
+    $scli->queue = [$txt("[ERROR] No server domain is set\n", 1)];
+    ok(str_starts_with((string) thrown(fn () => $sd->sync()), 'CipiApi\Services\ServerDomainRefusedException: No server domain is set'), '…its refusal is the CLI\'s, in its words (422)');
+    $scli->queue = [];
+    $sdc = (string) file_get_contents($root . '/src/Http/Controllers/ServerDomainController.php');
+    ok(str_contains($sdc, "\$this->jobs->dispatch('server-domain-set', \$command") && str_contains($sdc, "\$this->jobs->dispatch('server-domain-remove', \$command") && substr_count($sdc, "'status' => 'pending'], 202") === 2
+        && CipiApi\Services\CipiJobAbilities::ABILITIES['server-domain-set'] === 'nginx-manage' && CipiApi\Services\CipiJobAbilities::ABILITIES['server-domain-remove'] === 'nginx-manage',
+        'setting and removing are jobs under nginx-manage: a certificate and every app\'s webhook on its provider outlast a request');
+    $op = new CipiApi\Services\CipiOutputParser;
+    ok($op->parse('server-domain-set', "[INFO] Server domain: *.cipi.example.com\n[OK] Saved\n[OK] Certificate installed for webhooks.cipi.example.com\n") === ['domain' => 'cipi.example.com', 'webhooks' => 'https://webhooks.cipi.example.com/<app>', 'certificate' => true]
+        && $op->parse('preview-create', "…\n  PREVIEW_NAME: shopnewcart7asfy\n  PREVIEW_URL: https://shop-new-cart-7asfy.cipi.example.com\n") === ['preview' => 'shopnewcart7asfy', 'url' => 'https://shop-new-cart-7asfy.cipi.example.com'],
+        'job results: the domain and where webhooks answer; the name and the URL of a new preview');
+    ok(str_contains((string) thrown(fn () => (new CipiApi\Services\CipiServerDomainService(new FakeCli, $ver523))->status()), 'The server domain needs Cipi 5.24.0+'), '…an older core is told so, and nothing is run');
+
+    // The webhook of an app.
+    $hook = ['app' => 'blog', 'available' => true, 'reason' => null, 'mode' => 'server', 'url' => 'https://webhooks.cipi.example.com/blog', 'token' => 'abc123', 'branch' => 'main', 'auto' => true, 'agent' => false, 'ready' => true, 'needs' => null,
+        'server_domain' => 'cipi.example.com', 'provider' => 'github', 'registered' => true, 'hook_id' => 77, 'registered_url' => 'https://webhooks.cipi.example.com/blog', 'in_sync' => true, 'public' => false];
+    $wcli = new SeqCli; $wcli->next = $j($hook); $wh = new CipiApi\Services\CipiWebhookService($wcli, $v524, $ver524);
+    $w = $wh->show('blog');
+    ok($wcli->ran === ["app webhook show 'blog' --json"] && $w['mode'] === 'server' && $w['url'] === 'https://webhooks.cipi.example.com/blog' && $w['token'] === 'abc123' && $w['auto'] === true && $w['hook_id'] === '77' && $w['registered'] === true && $w['ready'] === true,
+        'GET /api/apps/{name}/webhook: where a push goes, who answers, the secret, automatic or not, what the provider has — for a WordPress app as for any other');
+    $wcli->next = $j(['available' => false, 'reason' => 'the repository is public and not yours', 'mode' => 'bogus', 'public' => true]);
+    $w = $wh->show('fast'); ok($w['available'] === false && $w['public'] === true && $w['mode'] === 'none' && $w['url'] === null && $w['token'] === null && $w['auto'] === true, '…a public repository that is not yours: no webhook, and why; an unknown mode is not passed on');
+    $wcli->ran = []; $wcli->next = $j(['auto' => false] + $hook); $w = $wh->setAuto('blog', false);
+    ok($wcli->ran === ["app webhook auto 'blog' off", "app webhook show 'blog' --json"] && $w['auto'] === false, 'PUT /api/apps/{name}/webhook/auto: off, then the webhook after it');
+    $wcli->ran = []; $wh->setAuto('shop', true); ok($wcli->ran[0] === "app webhook auto 'shop' on", '…and on');
+    $wcli->ran = []; $wcli->queue = [$txt("✓ Secret saved\nWEBHOOK_URL: https://webhooks.cipi.example.com/blog\nWEBHOOK_TOKEN: new\nWEBHOOK_ID: 90\nWEBHOOK_ROTATED: true\nWEBHOOK_REGISTERED: true")];
+    $r = $wh->rotate('blog');
+    ok($wcli->ran === ["app webhook rotate 'blog'", "app webhook show 'blog' --json"] && $r['registered'] === true && str_contains($r['message'], 'registered on the Git provider'), 'POST /api/apps/{name}/webhook/rotate: a new secret, registered');
+    $wcli->queue = [$txt("WEBHOOK_TOKEN: new\nWEBHOOK_REGISTERED: false")]; $r = $wh->rotate('blog');
+    ok($r['registered'] === false && str_contains($r['message'], 'still has the old one'), '…without a provider token the secret changes here, and the answer says the provider has to be told');
+    $wcli->queue = [$txt("[ERROR] 'site' has no webhook: the app has no Git repository", 1)];
+    ok(str_starts_with((string) thrown(fn () => $wh->rotate('site')), "CipiApi\Services\ServerDomainRefusedException: 'site' has no webhook") && str_starts_with((string) thrown(fn () => $wh->show('nope')), 'OutOfBoundsException')
+        && str_contains((string) thrown(fn () => (new CipiApi\Services\CipiWebhookService(new FakeCli, $v524, $ver523))->show('blog')), '5.24.0'), '…an app without a webhook is a 422, an unknown app a 404, an older core a 503');
+
+    // Previews.
+    $pcli = new SeqCli; $pv = new CipiApi\Services\CipiPreviewService($pcli, $v524, $ver524);
+    $pcli->next = $j(['server_domain' => 'cipi.example.com', 'previews' => [['name' => 'shopfx7asfy', 'app' => 'shop', 'branch' => 'feature/x', 'domain' => 'shop-feature-x-7asfy.cipi.example.com', 'url' => 'https://shop-feature-x-7asfy.cipi.example.com', 'php' => '8.4', 'created_at' => '2026-12-02T10:00:00Z', 'keep' => false, 'auto' => true, 'webhook' => true, 'database' => 'shopfx7asfy'], 'x']]);
+    $pl = $pv->list();
+    ok($pcli->ran === ['preview list --json'] && $pl['server_domain'] === 'cipi.example.com' && count($pl['previews']) === 1 && $pl['previews'][0]['name'] === 'shopfx7asfy' && $pl['previews'][0]['database'] === 'shopfx7asfy' && $pl['previews'][0]['keep'] === false,
+        'GET /api/previews: each preview with its app, branch, URL, database and whether it is kept');
+    $pcli->ran = []; $pv->list('shop'); ok($pcli->ran === ["preview list 'shop' --json"] && str_starts_with((string) thrown(fn () => $pv->list('nope')), 'OutOfBoundsException'), 'GET /api/apps/{name}/previews: that app\'s');
+    ok($pv->createCommand('shop', 'feature/New_Cart') === "preview create 'shop' 'feature/New_Cart'" && $pv->createCommand('api', 'fix', ['db' => 'none', 'deploy' => false, 'ssl' => false, 'keep' => true]) === "preview create 'api' 'fix' --db=none --no-deploy --no-ssl --keep"
+        && $pv->createCommand('shop', 'feature/y', ['db' => 'copy']) === "preview create 'shop' 'feature/y' --db=copy", 'POST /api/apps/{name}/previews: the job\'s command — db (empty, copy, none), deploy, ssl, keep');
+    ok(str_contains((string) thrown(fn () => $pv->createCommand('shop', 'main')), "is the branch 'shop' itself deploys") && str_contains((string) thrown(fn () => $pv->createCommand('shop', 'feature/x')), "already has a preview of 'feature/x': shopfx7asfy")
+        && str_contains((string) thrown(fn () => $pv->createCommand('site', 'x')), 'is a custom app') && str_contains((string) thrown(fn () => $pv->createCommand('shopfx7asfy', 'y')), 'is itself a preview')
+        && str_contains((string) thrown(fn () => $pv->createCommand('shop', 'feature/y', ['db' => 'none'])), 'A Laravel app always has its own database') && str_contains((string) thrown(fn () => $pv->createCommand('shop', 'a b; rm')), 'Invalid branch')
+        && str_contains((string) thrown(fn () => $pv->createCommand('shop', 'x', ['db' => 'all'])), 'db is one of') && str_starts_with((string) thrown(fn () => $pv->createCommand('nope', 'x')), 'OutOfBoundsException'),
+        '…what cannot work is refused before a job is queued: the app\'s own branch, a branch that has a preview, a custom app, a preview, a Laravel app without a database, a bad branch');
+    ok($pv->deleteCommand('shopfx7asfy') === "preview delete 'shopfx7asfy' --yes" && str_contains((string) thrown(fn () => $pv->deleteCommand('shop')), "'shop' is not a preview: an app is deleted with DELETE /api/apps/shop") && str_starts_with((string) thrown(fn () => $pv->deleteCommand('nope')), 'OutOfBoundsException'),
+        'DELETE /api/previews/{name}: a preview only — this route never deletes an app');
+    $pcli->ran = []; $pcli->queue = [$txt('✓ kept')]; $k = $pv->keep('shopfx7asfy', true);
+    ok($pcli->ran === ["preview keep 'shopfx7asfy' on", 'preview list --json'] && $k['name'] === 'shopfx7asfy' && str_contains((string) thrown(fn () => $pv->keep('shop', true)), 'is not a preview'), 'PUT /api/previews/{name}/keep: on or off, a preview only');
+    ok(str_contains((string) thrown(fn () => (new CipiApi\Services\CipiPreviewService(new FakeCli, $v524, $ver523))->list()), 'Previews of a branch needs Cipi 5.24.0+'), '…an older core is told so');
+
+    $perm = new FakeCli;
+    ok($perm->commandIsPermitted('server domain status --json') && $perm->commandIsPermitted("server domain set '*.example.com'") && $perm->commandIsPermitted('server domain remove --yes') && $perm->commandIsPermitted('server domain sync')
+        && $perm->commandIsPermitted("app webhook show 'x' --json") && $perm->commandIsPermitted("app webhook auto 'x' off") && $perm->commandIsPermitted("app webhook rotate 'x'") && $perm->commandIsPermitted('preview list --json')
+        && $perm->commandIsPermitted("preview create 'shop' 'x'") && $perm->commandIsPermitted("preview delete 'p' --yes") && $perm->commandIsPermitted("preview keep 'p' on")
+        && ! $perm->commandIsPermitted('preview sweep') && ! $perm->commandIsPermitted('server domain remove') && ! $perm->commandIsPermitted('server domain'), 'the commands the API may run: those, spelled out — the sweep is the server\'s cron, and a remove is always --yes');
+    ok(CipiApi\Services\CipiJobAbilities::forType('preview-create') === 'apps-create' && CipiApi\Services\CipiJobAbilities::forType('preview-delete') === 'apps-delete'
+        && CipiApi\Services\CipiJobTimeout::forCommand("preview create 'shop' 'feature/x'") === CipiApi\Services\CipiJobTimeout::DEPLOY_SECONDS && CipiApi\Services\CipiJobTimeout::forCommand("preview delete 'p' --yes") === CipiApi\Services\CipiJobTimeout::SECONDS,
+        'a preview is created under apps-create and deleted under apps-delete; a create ends with a deploy, and may run as long as one');
+    $routes = (string) file_get_contents($root . '/routes/api.php');
+    $want = ["Route::get('/apps/{name}/webhook', [WebhookController::class, 'show'])->middleware('ability:apps-edit');", "Route::put('/apps/{name}/webhook/auto', [WebhookController::class, 'auto'])->middleware('ability:apps-edit');",
+        "Route::post('/apps/{name}/webhook/rotate', [WebhookController::class, 'rotate'])->middleware('ability:apps-edit');", "Route::get('/previews', [PreviewController::class, 'list'])->middleware('ability:apps-view');",
+        "Route::post('/apps/{name}/previews', [PreviewController::class, 'create'])->middleware('ability:apps-create');", "Route::delete('/previews/{name}', [PreviewController::class, 'delete'])->middleware('ability:apps-delete');",
+        "Route::get('/server/domain', [ServerDomainController::class, 'show'])->middleware('ability:apps-view');", "Route::put('/server/domain', [ServerDomainController::class, 'update'])->middleware('ability:nginx-manage');",
+        "Route::delete('/server/domain', [ServerDomainController::class, 'destroy'])->middleware('ability:nginx-manage');", "Route::get('/apps/{name}/run-commands', [AppRunController::class, 'commandsFor'])->middleware('ability:apps-run');"];
+    ok(array_filter($want, fn ($r) => ! str_contains($routes, $r)) === [], 'routes: the webhook under apps-edit (its answer has the secret), previews under the abilities of apps, the server domain read by whoever lists apps and changed under nginx-manage');
+    $actl = (string) file_get_contents($root . '/src/Http/Controllers/AppController.php');
+    ok(str_contains($actl, "\$args[] = '--public';") && str_contains($actl, "\$publicFlag = \$wanted ? '--public' : '--no-public';") && str_contains($actl, "'public_repository' => \$this->validator->isPublicRepository(\$name),")
+        && str_contains($actl, "\$app['preview_of'] = \$this->validator->getPreviewOf(\$name);") && str_contains($actl, "'kind' => \$this->validator->getAppKind(\$name),") && str_contains($actl, "\$app['webhook_auto'] = \$this->validator->isWebhookAuto(\$name);"),
+        'POST and PUT /api/apps take public (a public repository that is not yours); GET says kind, preview_of, public_repository and webhook_auto');
+    $art = (string) file_get_contents($root . '/src/Http/Controllers/ArtisanController.php');
+    ok(str_contains($art, '$this->validator->isCustomApp($name) && ! $this->validator->isRustApp($name)'), 'POST /api/apps/{name}/artisan: a Laravel Rust app has its commands compiled in, and is no longer refused as a custom app');
+    $GLOBALS['CFG']['cipi.apps_json'] = $prevApps;
+    $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    $paths = $spec['paths'] ?? [];
+    ok(version_compare($spec['info']['version'], '1.53.0', '>=') && isset($paths['/server/domain']['get'], $paths['/server/domain']['put'], $paths['/server/domain']['delete'], $paths['/server/domain/sync']['post'],
+        $paths['/apps/{name}/webhook']['get'], $paths['/apps/{name}/webhook/auto']['put'], $paths['/apps/{name}/webhook/rotate']['post'], $paths['/previews']['get'], $paths['/apps/{name}/previews']['get'], $paths['/apps/{name}/previews']['post'],
+        $paths['/previews/{name}']['delete'], $paths['/previews/{name}/keep']['put'], $paths['/apps/{name}/run-commands']['get'])
+        && in_array('app', $paths['/apps/{name}/logs']['get']['parameters'][1]['schema']['enum'], true)
+        && isset($spec['components']['schemas']['AppCreateRequest']['properties']['public'], $spec['components']['schemas']['AppEditRequest']['properties']['public']), 'OpenAPI 1.53.0: the thirteen new operations, public on create and edit, the log type app');
+    $mcp = (string) file_get_contents($root . '/src/Mcp/Servers/CipiServer.php');
+    $hookTool = (string) file_get_contents($root . '/src/Mcp/Tools/AppWebhookShowTool.php');
+    ok(str_contains($mcp, 'ServerDomainShowTool::class') && str_contains($mcp, 'PreviewListTool::class') && str_contains($mcp, 'PreviewCreateTool::class') && str_contains($mcp, 'PreviewDeleteTool::class')
+        && str_contains($mcp, 'AppWebhookShowTool::class') && str_contains($mcp, 'AppWebhookAutoTool::class') && ! str_contains($mcp, 'ServerDomainSetTool'), 'MCP: the server domain read-only, the webhook of an app, previews');
+    ok(str_contains($hookTool, "unset(\$hook['token'])") && str_contains($hookTool, '#[IsReadOnly]'), 'MCP: the webhook secret is never in an answer');
+    ok(str_contains((string) file_get_contents($root . '/src/Mcp/Tools/PreviewDeleteTool.php'), '#[IsDestructive]') && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/PreviewCreateTool.php'), '$this->previews->createCommand('), 'MCP: a preview is created and deleted with the checks of the routes');
+    $mcpCreate = (string) file_get_contents($root . '/src/Mcp/Tools/AppCreateTool.php');
+    ok(str_contains($mcpCreate, "\$args[] = '--public';") && str_contains($mcpCreate, "'public' => \$schema->boolean()") && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/AppRunCommandsTool.php'), '$this->runner->commandsFor($name)'), 'MCP: AppCreate takes public; AppRunCommands suggests by type');
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);

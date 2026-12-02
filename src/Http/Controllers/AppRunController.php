@@ -22,11 +22,24 @@ class AppRunController extends Controller
                 'commands' => $this->runner->allowedCommands(),
                 'notes' => [
                     'Non-interactive only: editors, pagers, shells, and REPLs are not allowed.',
-                    'Runs as the app user under current/ (Laravel), htdocs/ (custom), or home.',
-                    'Requires Cipi CLI >= 5.0.3.',
+                    'Runs as the app user in the live release (Laravel, WordPress, Symfony, Node, Laravel Rust), htdocs/ (custom), or home.',
+                    'wp is WP-CLI (cipi package install wp-cli); Symfony\'s console is `php bin/console …`; php is the app\'s own PHP.',
+                    'What is worth running in one app: GET /api/apps/{name}/run-commands.',
                 ],
+                // The commands worth a click for each kind of app (Cipi 5.24.0).
+                'suggested' => CipiAppRunService::SUGGESTED,
             ],
         ], 200);
+    }
+
+    /** The whitelist, and what is worth running in this app (its kind decides). */
+    public function commandsFor(string $name): JsonResponse
+    {
+        try {
+            return response()->json(['data' => $this->runner->commandsFor($name)], 200);
+        } catch (\RuntimeException $e) {
+            return response()->json(['error' => $e->getMessage()], 404);
+        }
     }
 
     public function run(Request $request, string $name): JsonResponse

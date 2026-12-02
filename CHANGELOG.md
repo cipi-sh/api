@@ -2,6 +2,38 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.53.0] - 2026-12-02
+
+For Cipi 5.24.0: the server's own domain, a Git webhook Cipi answers itself — so cipi/agent is optional — previews of a branch, public repositories that are not yours, and the `.env`, deploy options, commands and log of every type of app.
+
+### Added
+
+- **The server's domain** — `GET /api/server/domain` (`apps-view`), `PUT|DELETE /api/server/domain` and `POST /api/server/domain/sync` (`nginx-manage`), over `cipi server domain status --json|set|remove --yes|sync`. A wildcard record that points at the server (`*.example.com`, or `*.cipi.example.com`): `configured`, `domain`, `wildcard`, `webhooks` (`host`, `url`, `certificate`, `https`, the `apps` with their endpoint there), `api_suggestion` (`api.<domain>`), `api_domain`, `preview_pattern`, `previews`. `PUT` takes `domain` (with or without its `*.`), `ssl: false` and `skip_dns_check: true`. **Setting and removing are jobs** (`server-domain-set`, `server-domain-remove`): the DNS check, a certificate and each app's webhook on its Git provider outlast a request, and the pools of the server — the API's own included — are reloaded on the way. What is not a domain, another domain while previews live under the present one, removing with previews or with no domain set: `422` before anything is queued. A record that does not reach the server is the job's failure, with the CLI's words; the result of `server-domain-set` says `domain`, `webhooks` and `certificate`. `sync` is local and answers the domain at once.
+- **The webhook of an app, of every type** — `GET /api/apps/{name}/webhook`, `PUT /api/apps/{name}/webhook/auto`, `POST /api/apps/{name}/webhook/rotate` (`apps-edit`), over `cipi app webhook show --json|auto|rotate`.
+  - `mode` says who answers a push: `agent` (cipi/agent, on the app's domain — where the agent is in the release, it comes first), `server` (Cipi, on `https://webhooks.<domain>/<app>`: a Laravel app with no package), `app` (Cipi, on the app's own domain: WordPress, Symfony, Node, custom), `none`.
+  - `url`, `token`, `branch`, `auto`, `agent`, `ready` and `needs` (what is missing for a push to deploy), `provider`, `registered`, `hook_id`, `registered_url`, `in_sync` (the provider has the URL the app answers on), `public`; `available: false` with the `reason` for an app that has no webhook.
+  - `auto` (`{auto: bool}`): a push deploys by itself, or is ignored — on unless turned off. Deploys asked from the API, the panel or the server still run.
+  - `rotate`: a new secret for any type of app, registered on the provider when the server has its token; `registered` and `message` say whether the provider still has to be told. `POST …/webhook/recreate` stays what it was.
+- **Previews of a branch** — `GET /api/previews`, `GET /api/apps/{name}/previews` (`apps-view`), `POST /api/apps/{name}/previews` (`apps-create`, job `preview-create`), `PUT /api/previews/{name}/keep` (`apps-edit`), `DELETE /api/previews/{name}` (`apps-delete`, job `preview-delete`), over `cipi preview list --json|create|keep|delete --yes`. `POST` takes `branch`, `db` (`empty`, `copy`, `none`), `deploy`, `ssl`, `keep`. What cannot work is refused before a job is queued (`422`): a custom app, the app's own branch, a branch that already has a preview, a preview of a preview, `db: none` for a Laravel app. `DELETE` refuses what is not a preview. `preview-create` may take as long as a deploy: it ends with one.
+- `POST /api/apps` and `PUT /api/apps/{name}` take **`public`**: the repository is a public one that is not yours (`cipi app create --public`, `cipi app edit --public|--no-public`) — read over https, no deploy key, no webhook. `422` without a repository.
+- `GET /api/apps` and `GET /api/apps/{name}` say `kind` (`laravel`, `wordpress`, `symfony`, `laravel-rust`, `node`, `custom`), `preview_of`, `public_repository` and `webhook_auto`.
+- **`GET /api/apps/{name}/run-commands`** (`apps-run`): the whitelist with `type` and `suggested` — what is worth running in that app. `wp` is on the whitelist (WP-CLI; `--prompt`, `shell`, `db cli` and editing are refused as interactive), and `GET /api/run-commands` says `suggested` for each of the six kinds.
+- `GET /api/apps/{name}/logs` takes `type=app` — the application's own log, whatever the app is — and `symfony`, `wordpress`, `node`, `rust` next to `laravel`. `available_types` is the list for the app asked, `app_log` which one is its own; the log of another kind of app is a `422` that names the right one — except `laravel`, the name the app's own log had for every kind: it still answers with it, so a client that was not updated keeps reading a Symfony app's log.
+- MCP: `ServerDomainShow`, `AppWebhookShow` (never the secret), `AppWebhookAuto`, `PreviewList`, `PreviewCreate`, `PreviewDelete`; `AppCreate` takes `public`; `AppRunCommands` takes `name` and suggests by type.
+- OpenAPI 1.53.0. `tests/standalone.php`: 859 checks.
+
+### Fixed
+
+- **The `.env` of a WordPress, Symfony, Node or Laravel Rust app could not be read or written**: `GET|PUT /api/apps/{name}/env` answered *is a custom app and has no .env* for every app the server stores as `custom` — which these all are, and all have one (`shared/.env`). Only a plain custom app, which has none, is refused now.
+- **Deploy options the same**: `GET|PUT /api/apps/{name}/deploy-config` refused them as having *no deploy.php recipe*. A WordPress app takes `keep_releases`, `predeploy_snapshot`, `build_timeout`, `step_timeout` and `node_build`; a Symfony app also `migrate`; a Laravel Rust app the same as Symfony without `node_build` (its build is its own). Artisan hooks are Laravel's. An option the type does not have is a `422` that says which it has; `503` on a core older than 5.23.0.
+- `POST /api/apps/{name}/artisan` refused a Laravel Rust app, which has `artisan`.
+
+### Notes
+
+- Every new route answers `503`, with the version it needs, on a core older than 5.24.0 — before anything runs.
+- Rotating a secret and turning automatic deploys on or off are synchronous. The result of `preview-create` says `preview` (its name) and `url`.
+- The webhook secret is returned by `GET /api/apps/{name}/webhook`: it is what has to be pasted into a Git provider when the webhook is made by hand. That is why the route is under `apps-edit` and the MCP tool leaves it out.
+
 ## [1.52.0] - 2026-12-01
 
 For Cipi 5.23.0: WordPress and Symfony apps with zero-downtime releases, Laravel Rust apps and their toolchain, and the names Cipi holds under another app's wildcard.

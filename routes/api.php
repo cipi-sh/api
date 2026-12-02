@@ -31,14 +31,17 @@ use CipiApi\Http\Controllers\PhpController;
 use CipiApi\Http\Controllers\NginxController;
 use CipiApi\Http\Controllers\ObjectCacheController;
 use CipiApi\Http\Controllers\PageCacheController;
+use CipiApi\Http\Controllers\PreviewController;
 use CipiApi\Http\Controllers\ProxyController;
 use CipiApi\Http\Controllers\RedirectController;
 use CipiApi\Http\Controllers\SearchController;
+use CipiApi\Http\Controllers\ServerDomainController;
 use CipiApi\Http\Controllers\ServiceController;
 use CipiApi\Http\Controllers\SmtpController;
 use CipiApi\Http\Controllers\SshController;
 use CipiApi\Http\Controllers\SslController;
 use CipiApi\Http\Controllers\ValkeyController;
+use CipiApi\Http\Controllers\WebhookController;
 use CipiApi\Http\Controllers\StatusController;
 use CipiApi\Http\Controllers\WwwController;
 use CipiApi\Http\Controllers\YmlController;
@@ -55,6 +58,22 @@ Route::prefix('api')->middleware(['cipi.ip', 'auth:sanctum'])->group(function ()
     Route::post('/apps', [AppController::class, 'create'])->middleware('ability:apps-create');
     Route::put('/apps/{name}', [AppController::class, 'edit'])->middleware('ability:apps-edit');
     Route::post('/apps/{name}/webhook/recreate', [AppController::class, 'webhookRecreate'])->middleware('ability:apps-edit');
+    // The Git webhook of an app, for every type (Cipi CLI ≥ 5.24.0): where a push goes, whether
+    // it deploys by itself, a new secret. Synchronous; the answer holds the secret.
+    Route::get('/apps/{name}/webhook', [WebhookController::class, 'show'])->middleware('ability:apps-edit');
+    Route::put('/apps/{name}/webhook/auto', [WebhookController::class, 'auto'])->middleware('ability:apps-edit');
+    Route::post('/apps/{name}/webhook/rotate', [WebhookController::class, 'rotate'])->middleware('ability:apps-edit');
+    // Previews of a branch, under the server's domain (Cipi CLI ≥ 5.24.0). Creating and deleting are jobs.
+    Route::get('/previews', [PreviewController::class, 'list'])->middleware('ability:apps-view');
+    Route::get('/apps/{name}/previews', [PreviewController::class, 'listForApp'])->middleware('ability:apps-view');
+    Route::post('/apps/{name}/previews', [PreviewController::class, 'create'])->middleware('ability:apps-create');
+    Route::put('/previews/{name}/keep', [PreviewController::class, 'keep'])->middleware('ability:apps-edit');
+    Route::delete('/previews/{name}', [PreviewController::class, 'delete'])->middleware('ability:apps-delete');
+    // The server's own domain: a wildcard record that points here (Cipi CLI ≥ 5.24.0). Synchronous.
+    Route::get('/server/domain', [ServerDomainController::class, 'show'])->middleware('ability:apps-view');
+    Route::put('/server/domain', [ServerDomainController::class, 'update'])->middleware('ability:nginx-manage');
+    Route::delete('/server/domain', [ServerDomainController::class, 'destroy'])->middleware('ability:nginx-manage');
+    Route::post('/server/domain/sync', [ServerDomainController::class, 'sync'])->middleware('ability:nginx-manage');
     Route::delete('/apps/{name}', [AppController::class, 'delete'])->middleware('ability:apps-delete');
     Route::post('/apps/{name}/suspend', [AppController::class, 'suspend'])->middleware('ability:apps-suspend');
     Route::post('/apps/{name}/unsuspend', [AppController::class, 'unsuspend'])->middleware('ability:apps-suspend');
@@ -89,6 +108,8 @@ Route::prefix('api')->middleware(['cipi.ip', 'auth:sanctum'])->group(function ()
 
     // Whitelisted non-interactive app commands (async — requires Cipi CLI ≥ 5.0.3)
     Route::get('/run-commands', [AppRunController::class, 'commands'])->middleware('ability:apps-run');
+    // The whitelist with what is worth running in this app: WP-CLI, Symfony's console, npm… (Cipi CLI ≥ 5.24.0 for wp)
+    Route::get('/apps/{name}/run-commands', [AppRunController::class, 'commandsFor'])->middleware('ability:apps-run');
     Route::post('/apps/{name}/run', [AppRunController::class, 'run'])->middleware('ability:apps-run');
 
     // Structured deploy.php options (sync — not raw PHP upload; requires Cipi CLI ≥ 5.0.3)

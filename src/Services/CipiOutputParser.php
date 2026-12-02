@@ -53,6 +53,8 @@ class CipiOutputParser
             'package-install' => $this->parsePackageInstall($plain),
             'package-remove' => $this->parsePackageRemove($plain),
             'app-yml-apply' => $this->parseAppYmlApply($plain),
+            'preview-create' => $this->parsePreviewCreate($plain),
+            'server-domain-set' => $this->parseServerDomainSet($plain),
             'status' => $this->parseStatus($plain),
             default => null,
         };
@@ -329,6 +331,34 @@ class CipiOutputParser
         }
 
         return $restarted !== [] ? ['restarted' => array_values($restarted)] : null;
+    }
+
+    /** `cipi preview create`: the two lines it ends with, for whoever started it. */
+    protected function parsePreviewCreate(string $text): ?array
+    {
+        if (! preg_match('/^\s*PREVIEW_NAME:\s*(\S+)\s*$/m', $text, $name)) {
+            return null;
+        }
+        preg_match('/^\s*PREVIEW_URL:\s*(\S+)\s*$/m', $text, $url);
+
+        return array_filter([
+            'preview' => $name[1],
+            'url' => $url[1] ?? null,
+        ], fn ($v) => $v !== null);
+    }
+
+    /** `cipi server domain set`: the domain, where webhooks answer, and whether it has its certificate. */
+    protected function parseServerDomainSet(string $text): ?array
+    {
+        if (! preg_match('/Server domain:\s*\*\.(\S+)/', $text, $m)) {
+            return null;
+        }
+
+        return [
+            'domain' => $m[1],
+            'webhooks' => 'https://webhooks.' . $m[1] . '/<app>',
+            'certificate' => (bool) preg_match('/Certificate installed for \S+|Certificate for \S+ already installed/', $text),
+        ];
     }
 
     protected function parseAppDelete(string $text): ?array

@@ -254,6 +254,21 @@ class CipiCliService
         'sync trust ',
         'sync untrust ',
         'sync push ',
+        // Cipi CLI ≥ 5.24.0 (API sudoers ≥ 5.24.0): the server's own domain,
+        // the Git webhook of an app for every type, and the previews of a
+        // branch. Not `preview sweep`: that is the server's cron.
+        'server domain status --json',
+        'server domain set ',
+        'server domain remove --yes',
+        'server domain sync',
+        'app webhook show ',
+        'app webhook auto ',
+        'app webhook rotate ',
+        'preview list --json',
+        'preview list ',
+        'preview create ',
+        'preview keep ',
+        'preview delete ',
     ];
 
     /**

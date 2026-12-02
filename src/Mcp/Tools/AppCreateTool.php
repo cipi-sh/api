@@ -57,6 +57,8 @@ class AppCreateTool extends Tool
         $isRust = $this->validator->isRustFramework($framework);
         $isNode = $node !== null || ($framework !== null && $phpFw === null);
         $noDb = (bool) $request->get('no_db', false);
+        // A public repository that is not yours (Cipi 5.24.0+): read over https, no key, no webhook.
+        $publicRepo = $request->get('public') === true;
         $rustQueue = is_bool($request->get('queue')) ? $request->get('queue') : null;
         $rustScheduler = is_bool($request->get('scheduler')) ? $request->get('scheduler') : null;
         $ssr = $request->get('ssr') === true;
@@ -68,6 +70,12 @@ class AppCreateTool extends Tool
 
         if ($err = $this->validator->usernameError($user ?? '')) {
             return Response::text("Error: {$err}");
+        }
+        if ($publicRepo && ! $hasRepo) {
+            return Response::text("Error: public is for an app with a repository");
+        }
+        if ($publicRepo && $this->validator->coreOlderThan('5.24.0')) {
+            return Response::text('Error: A public repository that is not yours needs Cipi 5.24.0+ on the server (cipi self-update)');
         }
         if ($err = $this->validator->domainError($domain ?? '')) {
             return Response::text("Error: {$err}");
@@ -215,6 +223,9 @@ class AppCreateTool extends Tool
         if ($noDb) {
             $args[] = '--no-db';
         }
+        if ($publicRepo) {
+            $args[] = '--public';
+        }
         if ($isRust && $rustQueue === false) {
             $args[] = '--no-queue';
         }
@@ -256,6 +267,7 @@ class AppCreateTool extends Tool
             'engine' => $schema->string()->description('Database engine for Laravel apps: mariadb (default) or pgsql. Requires Cipi 4.8+ and installed engine. With db: the engine of that database.'),
             'db' => $schema->string()->description('Custom, Node, WordPress, Symfony and Laravel Rust apps (Cipi 5.18.0+): the name of a new database to create with the app and link to it — user of the same name, generated password in the job result. A Laravel app always gets its own database; a WordPress and a Laravel Rust app get one named like the app unless no_db.'),
             'no_db' => $schema->boolean()->description('No database with the app (WordPress, Symfony, Laravel Rust, custom, Node). Not with db.'),
+            'public' => $schema->boolean()->description('The repository is a public one that is not yours (Cipi 5.24.0+): read over https, no deploy key and no webhook on it, so the app deploys by hand (AppDeploy) and never on push.'),
             'queue' => $schema->boolean()->description('Laravel Rust apps: false for no queue worker (on by default)'),
             'scheduler' => $schema->boolean()->description('Laravel Rust apps: false for no scheduler (on by default). Symfony apps: true for a worker on the Scheduler transport, scheduler_default (off by default)'),
             'ssr' => $schema->boolean()->description('Laravel Rust apps: Inertia server-side rendering, a Node process beside the app. One app per server.'),
