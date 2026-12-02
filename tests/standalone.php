@@ -1716,9 +1716,11 @@ namespace {
         '…where each kind writes it: storage/logs, var/log, debug.log (Bedrock: web/app), the Node process');
     ok($logs->patterns('shop', 'all') === ['/home/shop/shared/storage/logs/*.log', '/home/shop/logs/*.log'] && $logs->patterns('web', 'all') === ['/home/web/logs/*.log'] && $logs->patterns('blog', 'all') === ['/home/blog/current/wp-content/debug.log', '/home/blog/logs/*.log'],
         '…all: the app\'s own log first, then ~/logs, nothing named twice');
-    ok($logs->typeError('api', 'symfony') === null && $logs->typeError('api', 'nginx') === null && $logs->typeError('site', 'laravel') === null && str_contains((string) $logs->typeError('api', 'laravel'), "is a symfony app: it has no laravel log. Its types: all, app, symfony, nginx, php, worker, deploy.")
-        && str_starts_with((string) thrown(fn () => $logs->readPaginated('api', 'laravel')), 'InvalidArgumentException') && str_starts_with((string) thrown(fn () => $logs->read('blog', 'node')), 'InvalidArgumentException'),
-        '…the log of another kind of app is a 422, with the types this one has (Symfony\'s was read under Laravel\'s name)');
+    ok($logs->typeError('api', 'symfony') === null && $logs->typeError('api', 'nginx') === null && $logs->typeError('site', 'laravel') === null && str_contains((string) $logs->typeError('api', 'wordpress'), "is a symfony app: it has no wordpress log. Its types: all, app, symfony, nginx, php, worker, deploy.")
+        && str_starts_with((string) thrown(fn () => $logs->readPaginated('api', 'wordpress')), 'InvalidArgumentException') && str_starts_with((string) thrown(fn () => $logs->read('blog', 'node')), 'InvalidArgumentException'),
+        '…the log of another kind of app is a 422, with the types this one has');
+    ok($logs->typeError('api', 'laravel') === null && $logs->typeError('blog', 'laravel') === null && $logs->typeError('web', 'laravel') === null && $logs->patterns('api', 'laravel') === $logs->patterns('api', 'app') && $logs->patterns('blog', 'laravel') === $logs->patterns('blog', 'app'),
+        '…but "laravel", the name the app\'s own log had for every kind, still answers with it: a client that was not updated keeps reading a Symfony app\'s var/log');
     $lcli = new FakeCli; $lcli->next = $txt("===CIPI_LOG_FILE:/home/api/shared/var/log/prod.log:2===\none\ntwo\n===CIPI_LOG_END===");
     $lr = (new CipiApi\Services\CipiAppLogsService(new CipiApi\Services\CipiLogReader, $v524, $lcli))->readPaginated('api', 'app', 1, 50);
     ok($lcli->ran === ["app logs read 'api' --type=app --page=1 --per-page=50"] && $lr['app_log'] === 'symfony' && $lr['available_types'][0] === 'symfony' && $lr['files'][0]['path'] === '/home/api/shared/var/log/prod.log', 'GET /api/apps/{name}/logs?type=app: read by the CLI, with the name of the app\'s own log');

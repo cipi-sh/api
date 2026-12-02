@@ -195,8 +195,11 @@ class CipiAppLogsService
         if (! in_array($type, self::OWN_TYPE, true)) {
             return null;
         }
+        // "laravel" was the name of the app's own log before each kind had one:
+        // a client that was not updated still asks for it on a Symfony app,
+        // and gets var/log as it did. Only the new names are strict.
         $own = $this->ownType($app);
-        if ($type === $own || ($type === 'laravel' && $own === null)) {
+        if ($type === $own || $type === 'laravel') {
             return null;
         }
 

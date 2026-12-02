@@ -1158,7 +1158,7 @@
                         "name": "type",
                         "in": "query",
                         "required": false,
-                        "description": "Log type. `app` is the application's own log, whatever the app is (Cipi 5.24.0+): Laravel's `storage/logs`, Symfony's `var/log`, WordPress's `debug.log`, a Node app's process. Each kind is also a type by its name; the log of another kind of app is a `422`. `available_types` lists the ones this app has.",
+                        "description": "Log type. `app` is the application's own log, whatever the app is (Cipi 5.24.0+): Laravel's `storage/logs`, Symfony's `var/log`, WordPress's `debug.log`, a Node app's process. Each kind is also a type by its name; the log of another kind of app is a `422` — except `laravel`, the name the app's own log had for every kind, which still answers with it. `available_types` lists the ones this app has.",
                         "schema": {
                             "type": "string",
                             "enum": [

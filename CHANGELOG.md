@@ -18,9 +18,9 @@ For Cipi 5.24.0: the server's own domain, a Git webhook Cipi answers itself — 
 - `POST /api/apps` and `PUT /api/apps/{name}` take **`public`**: the repository is a public one that is not yours (`cipi app create --public`, `cipi app edit --public|--no-public`) — read over https, no deploy key, no webhook. `422` without a repository.
 - `GET /api/apps` and `GET /api/apps/{name}` say `kind` (`laravel`, `wordpress`, `symfony`, `laravel-rust`, `node`, `custom`), `preview_of`, `public_repository` and `webhook_auto`.
 - **`GET /api/apps/{name}/run-commands`** (`apps-run`): the whitelist with `type` and `suggested` — what is worth running in that app. `wp` is on the whitelist (WP-CLI; `--prompt`, `shell`, `db cli` and editing are refused as interactive), and `GET /api/run-commands` says `suggested` for each of the six kinds.
-- `GET /api/apps/{name}/logs` takes `type=app` — the application's own log, whatever the app is — and `symfony`, `wordpress`, `node`, `rust` next to `laravel`. `available_types` is the list for the app asked, `app_log` which one is its own; the log of another kind of app is a `422` that names the right one.
+- `GET /api/apps/{name}/logs` takes `type=app` — the application's own log, whatever the app is — and `symfony`, `wordpress`, `node`, `rust` next to `laravel`. `available_types` is the list for the app asked, `app_log` which one is its own; the log of another kind of app is a `422` that names the right one — except `laravel`, the name the app's own log had for every kind: it still answers with it, so a client that was not updated keeps reading a Symfony app's log.
 - MCP: `ServerDomainShow`, `AppWebhookShow` (never the secret), `AppWebhookAuto`, `PreviewList`, `PreviewCreate`, `PreviewDelete`; `AppCreate` takes `public`; `AppRunCommands` takes `name` and suggests by type.
-- OpenAPI 1.53.0. `tests/standalone.php`: 858 checks.
+- OpenAPI 1.53.0. `tests/standalone.php`: 859 checks.
 
 ### Fixed
 
