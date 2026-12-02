@@ -141,7 +141,7 @@ Once connected, the following tools are available to the AI agent:
 
 | Tool                | Description                                           |
 | ------------------- | ----------------------------------------------------- |
-| `AppList`           | List all apps with type (laravel/custom/node), env label, domains, PHP versions, and aliases |
+| `AppList`           | List all apps with type (laravel/custom/node, and `framework`: wordpress/symfony/laravel-rust), env label, domains, PHP versions, and aliases |
 | `AppShow`           | Show details of a specific app (type, env, domain, PHP, branch, aliases, …) |
 | `AppArtisan`        | Run Artisan on a Laravel app (sync; REST uses async jobs) |
 | `AppRun`            | Whitelisted non-interactive cmd as app user (async job; Cipi ≥ 5.0.3) |
@@ -154,7 +154,7 @@ Once connected, the following tools are available to the AI agent:
 | `AppAuthJsonCreate` | Create shared `auth.json`                             |
 | `AppAuthJsonUpdate` | Replace shared `auth.json`                            |
 | `AppAuthJsonDelete` | Delete shared `auth.json`                             |
-| `AppCreate`         | Create a new app (`custom` for non-Laravel apps; optional Git for custom SFTP-only sites, Cipi 4.4.4+; optional `env` label, Cipi 5.8.0+) |
+| `AppCreate`         | Create a new app (`custom` for non-Laravel apps; optional Git for custom SFTP-only sites, Cipi 4.4.4+; optional `env` label, Cipi 5.8.0+; `framework` wordpress, symfony or laravel-rust, Cipi 5.23.0+) |
 | `AppEdit`           | Edit an existing app (PHP, branch, repository, domain, `env`, Node fields) |
 | `AppDelete`         | Delete an app                                         |
 | `AppDeploy`         | Deploy an app                                         |
@@ -200,6 +200,8 @@ Once connected, the following tools are available to the AI agent:
 | `ProxyAdd`          | Add/update a prefix proxy (loopback guard enforced)   |
 | `ProxyRemove`       | Remove a prefix proxy                                 |
 | `NodeRuntimes`      | List installed Node runtimes + server default (Cipi 5.4.0+) |
+| `RustStatus`        | The Rust toolchain, pinned toolchains and Laravel Rust apps with their options (Cipi 5.23.0+) |
+| `NginxWildcards`    | Names under another app's wildcard held until they have HTTPS of their own (Cipi 5.23.0+) |
 | `NodeStatus`        | Node status of an app (mode, framework, build/start)  |
 | `NodeRestart`       | Blue/green restart of an SSR Node app (async job)     |
 | `DeployAudit`       | Deploy audit ledger records for an app (Cipi 5.4.0+)  |
@@ -250,6 +252,16 @@ Token abilities for `cipi api token create` are defined in `config/cipi.php` (`t
 **Full access:** `php artisan cipi:token-create --name=<slug> --full-access` (or `--abilities=*`; from the Cipi CLI, `cipi api token create --full-access`, Cipi ≥ 5.9.0) creates a token with Sanctum's wildcard ability `*` instead of a list: it passes every `ability:` check — REST, jobs and `/mcp` — and keeps doing so for the abilities later versions add, which a token holding today's whole list does not get. `cipi:token-list` shows it as `* (full access)`. It is the token for an integration that is meant to do everything (the panel, your own automation); a CI pipeline that only deploys is still better served by `deploy-manage` alone.
 
 **Moving apps to another server** (`cipi sync`, Cipi 5.18.0+, ability **`sync-manage`**): `GET /api/sync/key` gives this server's sync key; `POST /api/sync/trust` (`{key}`) on the *target* lets the server it belongs to push there, and `DELETE /api/sync/trust` takes it back; `POST /api/sync/check` (`{host, port?, user?}`) says whether a target accepts the key and runs Cipi — `ok`, the target's version, or a `reason` (`not-trusted`, `unreachable`, `host-key-changed`, `no-cipi`); `POST /api/sync/push` (`{host, port?, apps?, with_db?, with_storage?}`) queues the transfer — export, send over SSH, import on the target, where apps that exist are updated and the others created — as a `sync-push` job of up to two hours. **The archive is encrypted with a passphrase the source makes for that one transfer and hands to the target's import over SSH: no route takes, returns or queues one.** `sync-manage` is as strong as `ssh-manage`: whoever holds it can have the server send every app — code, `.env`, databases — to a host of their choosing, and can let another server's `cipi` user sign in here. A token made with a list of abilities has it only once it is named there.
+
+**WordPress, Symfony and Laravel Rust apps (Cipi 5.23.0+):** `POST /api/apps` takes the type in `framework`, with a `repository` required as for a Laravel app:
+
+```json
+{ "user": "blog", "domain": "blog.example.com", "repository": "git@github.com:acme/blog.git", "framework": "wordpress" }
+{ "user": "api",  "domain": "api.example.com",  "repository": "git@github.com:acme/api.git",  "framework": "symfony", "db": "api", "engine": "pgsql" }
+{ "user": "fast", "domain": "fast.example.com", "repository": "git@github.com:acme/fast.git", "framework": "laravel-rust", "scheduler": false }
+```
+
+WordPress: `docroot: "web"` for Bedrock, a MySQL/MariaDB database named like the app unless `db` or `no_db`. Symfony: a database named like the app unless `db` or `no_db`; `worker` (`true`, or Messenger transports such as `"high,async"`) and `scheduler: true` make its workers with the app. Laravel Rust (experimental): a database unless `no_db`, a queue worker and the scheduler unless `queue` / `scheduler` are `false`, `ssr: true` for Inertia server-side rendering (one app per server). `GET /api/apps` reports `framework` for each app. An SFTP-only site with no repository stays a custom app (`custom: true`).
 
 **A database with a custom or a Node app:** `POST /api/apps` takes `db` — the name of a new database to create with the app and link to it (Cipi 5.18.0+, `cipi app create --db=NAME`), on `engine` or the server's default; its credentials come in the job result (`database`). A Laravel app is created with its own and refuses the field (`422`); an older core answers `503`.
 
@@ -319,6 +331,10 @@ The join key is validated (8–512 characters, no spaces or quotes), passed to t
 **Deploy history / last deploys:** `GET /api/apps/{name}/deploy/history?limit=30` runs `sudo cipi deploy --history <app> --json` and `GET /api/deploys/last` runs `sudo cipi deploy --last --json` (Cipi 5.9.0+, abilities `apps-view` or `deploy-manage`, synchronous). A run has the keys of `last` in the deploy status — `result`, `kind` (`deploy` / `rollback`), `release`, `duration` (seconds), `exit`, `trigger`, `branch`, `from_release`, `started_at`, `finished_at` — and comes from the deploy log *and its rotated files*: `deploy.log` is rotated every night, so a client that read it through `GET /api/apps/{name}/logs?type=deploy` had the duration of a deploy until the first rotation only. `/api/deploys/last` maps each app to its last run, `null` when it was never deployed. Both are sent with the flag first, a form an older core answers with "app not found" instead of deploying, and both answer `503` below Cipi 5.9.0.
 
 **Node runtimes:** `POST /api/node/install` (`major`), `POST /api/node/upgrade` (optional `major`, optional `restart` — SSR apps move to the new binary blue/green), `PUT /api/node/default` (`major` or `system`) and `DELETE /api/node/{major}` are async jobs (`node-install`, `node-upgrade`, `node-default`, `node-remove`) under the ability `node-runtimes-manage`. They need the panel sudoers of **Cipi 5.9.0** (migration 5.9.0) and answer `503` on an older core. The CLI refuses to remove a major an app uses or that is the server default: the job fails with its message.
+
+**Rust toolchain (Cipi 5.23.0+):** **`GET /api/rust`** (`node-view`) runs `sudo cipi rust status --json`: `installed`, `version` and `cargo` of the server's stable Rust, `min_version` and `meets_minimum` (what Laravel Rust asks for), `toolchains` — the ones an app's `rust-toolchain.toml` pins, each with the `apps` that build with it — and `apps`, every Laravel Rust app with `queue`, `scheduler`, `ssr`, `reverb` and its `toolchain`. With `node-runtimes-manage`: `POST /api/rust/install`, `POST /api/rust/update` (the latest stable, and a pinned `beta` or `nightly`; nothing restarts) and `POST /api/rust/prune` (toolchains no app builds with). With `node-manage`: `POST /api/apps/{name}/rust/clean` removes a Laravel Rust app's build cache (`409` for any other app). All four are jobs (`rust-install`, `rust-update`, `rust-prune`, `rust-clean`); `503` on an older core. Removing Rust is a command of the server only.
+
+**Names under a wildcard (Cipi 5.23.0+):** **`GET /api/nginx/wildcards`** (`nginx-view`) runs `sudo cipi nginx wildcards --json`: `names` lists each name under another app's wildcard that Cipi holds — `name`, `wildcard`, `app`, `wildcard_app`, `https` / `http3` (where it is held) and `sockets` — because nginx would otherwise answer it with the wildcard's app until it has a certificate of its own. Empty is the normal state. **`POST /api/nginx/wildcards/sync`** (`nginx-manage`) writes the guard again from what nginx loads, reloads, and answers the same report.
 
 **Backups:** `GET /api/backups` (`backups-view`) runs `sudo cipi backup status --json`: destinations without their keys, every profile with what its globs cover right now (`covers.apps`, `covers.databases`), its last run, `overdue`, `running`, and `uncovered` — the apps and databases no enabled profile takes. It writes nothing and sends no mail, so it can be polled. `GET /api/backups/runs[?profile=]` lists the runs each destination holds (it lists the buckets: allow a few seconds). Under `backups-manage`: `POST /api/backups/run` (optional `profile`) starts `cipi backup run --detach` and returns `202` at once — the run goes on by itself and shows as `running`, then in `last`; `POST /api/backups/verify` is an async job (`backup-verify`); `POST /api/backups/profiles`, `PUT|DELETE /api/backups/profiles/{name}`, `POST …/{name}/enable|disable` and `POST /api/backups/destinations/test` are synchronous, and a request the CLI refuses is a `422` with its message. Profile fields: `scope` (`all`, `files`, `db`), `apps`, `databases`, `exclude_databases`, `exclude_tables` (lists of names or globs), `exclude_paths` (folders and files left out of the app archives — tar patterns relative to the app such as `storage/app/uploads` or `*.mp4`, `<apps>:<pattern>` for some apps only; Cipi 5.13.0, refused below it), `every` (`30m`, `6h`, `1d`) or `cron`, `destinations` (`local`, `s3`, named ones), `keep`, `keep_days`, `keep_weeks`, `encrypt`. **Destinations are read-only**: `cipi backup configure` and `cipi backup destination add` take an S3 secret key and stay on the server, as do `fetch`, `key`, `prune` and `profile remove --purge`. All of it needs **Cipi 5.9.0** (`503` below).
 

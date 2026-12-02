@@ -553,6 +553,12 @@ class CipiValidationService
         return ($apps[$name]['runtime'] ?? '') === 'node';
     }
 
+    /** A Laravel Rust app: in the Node family, compiled with the server's Rust (Cipi CLI ≥ 5.23.0). */
+    public function isRustApp(string $name): bool
+    {
+        return $this->getAppFramework($name) === self::RUST_FRAMEWORK;
+    }
+
     /**
      * Node mode for a Node app (`spa`, `static`, `ssr`), or null.
      */
@@ -629,6 +635,135 @@ class CipiValidationService
     /**
      * Validate a Node framework preset.
      */
+    /** WordPress, Symfony and Laravel Rust apps: `cipi app create --framework=…` (Cipi CLI ≥ 5.23.0). */
+    public const APP_FRAMEWORKS_MIN_CIPI = '5.23.0';
+
+    /** PHP frameworks deployed in releases: a `framework` that is not a Node preset. */
+    public const PHP_FRAMEWORKS = ['wordpress', 'symfony'];
+
+    public const RUST_FRAMEWORK = 'laravel-rust';
+
+    /** `wordpress` or `symfony` when the request names one, null otherwise. */
+    public function phpFramework(mixed $framework): ?string
+    {
+        return is_string($framework) && in_array($framework, self::PHP_FRAMEWORKS, true) ? $framework : null;
+    }
+
+    public function isRustFramework(mixed $framework): bool
+    {
+        return $framework === self::RUST_FRAMEWORK;
+    }
+
+    public function frameworkLabel(string $framework): string
+    {
+        return ['wordpress' => 'WordPress', 'symfony' => 'Symfony', self::RUST_FRAMEWORK => 'Laravel Rust'][$framework] ?? $framework;
+    }
+
+    /**
+     * What a WordPress, a Symfony or a Laravel Rust app may be created with: the checks
+     * `cipi app create` makes, before a job is queued. $f holds the request's fields
+     * (`framework`, `custom`, `octane` normalized, `node`, `repository`, `docroot`, `engine`
+     * normalized, `db`, `no_db`, `php`, and the Node fields). Null for any other framework.
+     */
+    public function frameworkAppError(array $f): ?string
+    {
+        $framework = $f['framework'] ?? null;
+        $phpFw = $this->phpFramework($framework);
+        $rust = $this->isRustFramework($framework);
+        if ($phpFw === null && ! $rust) {
+            return null;
+        }
+        $label = $this->frameworkLabel((string) $framework);
+        if ($this->cipiVersion !== null && ! $this->cipiVersion->atLeast(self::APP_FRAMEWORKS_MIN_CIPI)) {
+            return "A {$label} app needs Cipi " . self::APP_FRAMEWORKS_MIN_CIPI . '+ on the server (cipi self-update).';
+        }
+        $filled = static fn (string $k): bool => isset($f[$k]) && $f[$k] !== '' && $f[$k] !== false;
+        if ($filled('custom') || $filled('octane')) {
+            return "A {$label} app cannot be combined with custom or octane";
+        }
+        if (! $filled('repository')) {
+            return "repository is required for {$label} apps: each deploy is a release of it. A site uploaded over SFTP, with no repository, is a custom app (custom: true).";
+        }
+        $noDb = $filled('no_db');
+        if ($noDb && $filled('db')) {
+            return "'db' and 'no_db' exclude each other";
+        }
+        if ($rust) {
+            if ($filled('node') && $f['node'] !== 'ssr') {
+                return "A Laravel Rust app is a server: 'node' does not apply (it is created as ssr)";
+            }
+            foreach (['start', 'output'] as $k) {
+                if ($filled($k)) {
+                    return "'{$k}' is not for Laravel Rust apps: the app starts the binary Cipi builds";
+                }
+            }
+            if ($filled('php')) {
+                return 'PHP version does not apply to Laravel Rust apps';
+            }
+            if ($noDb && $filled('engine')) {
+                return "'engine' names the engine of the app's database: not with 'no_db'";
+            }
+            if ($filled('worker')) {
+                return "'worker' is for Symfony apps (a Laravel Rust app has 'queue')";
+            }
+
+            return null;
+        }
+        if ($filled('node')) {
+            return "'node' is for Node apps: a {$label} app is served by PHP-FPM";
+        }
+        foreach (['node_version', 'build', 'start', 'output', 'health_path'] as $k) {
+            if ($filled($k)) {
+                return "'{$k}' requires a Node app (a {$label} app takes 'node_build' for its assets)";
+            }
+        }
+        if (array_key_exists('queue', $f) && $f['queue'] !== null) {
+            return "'queue' is for Laravel Rust apps (a Symfony app takes 'worker')";
+        }
+        if ($filled('ssr')) {
+            return "'ssr' is for Laravel Rust apps";
+        }
+        // Symfony: Messenger workers and the Scheduler's, made with the app.
+        if ($phpFw !== 'symfony') {
+            if ($filled('worker')) {
+                return "'worker' is for Symfony apps";
+            }
+            if (array_key_exists('scheduler', $f) && $f['scheduler'] !== null) {
+                return "'scheduler' is for Symfony and Laravel Rust apps: WordPress's cron already runs from the app's crontab";
+            }
+        } elseif ($filled('worker') && ! preg_match('/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}(,[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}){0,7}$/', (string) $f['worker'])) {
+            return "Invalid 'worker': Messenger transport names separated by commas, e.g. async or high,async";
+        }
+        if ($phpFw === 'wordpress') {
+            if ($filled('engine') && $f['engine'] !== 'mariadb') {
+                return 'WordPress runs on MySQL/MariaDB only: leave engine out, or send mariadb';
+            }
+            if ($filled('docroot') && trim((string) $f['docroot'], '/') !== 'web') {
+                return "A WordPress app is served from the root of its repository, or from web (Bedrock): docroot 'web'";
+            }
+        } elseif ($noDb && $filled('engine')) {
+            // A Symfony app has a database named after it unless no_db: engine alone names its engine.
+            return "'engine' names the engine of the app's database: not with 'no_db'";
+        }
+
+        return null;
+    }
+
+    /**
+     * The framework of an app made with one: `wordpress`, `symfony` or `laravel-rust`.
+     * Null for Laravel, custom and Node apps (a Node preset is `node_framework`, not a type).
+     */
+    public function getAppFramework(string $name): ?string
+    {
+        $app = $this->getApps()[$name] ?? [];
+        $fw = $app['framework'] ?? null;
+        if ($this->phpFramework($fw) !== null) {
+            return $fw;
+        }
+
+        return ($app['node_framework'] ?? null) === self::RUST_FRAMEWORK ? self::RUST_FRAMEWORK : null;
+    }
+
     public function nodeFrameworkError(?string $framework): ?string
     {
         if ($framework === null || $framework === '') {

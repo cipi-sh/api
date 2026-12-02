@@ -1151,11 +1151,11 @@ namespace {
     ok($badDb === 7, 'a name that is not a database name never reaches the command line');
     ok(str_contains((string) (new CipiApi\Services\CipiValidationService(new FakeVersion('5.17.0')))->appDbError('wpblog', 'custom'), "'db' needs Cipi 5.18.0+"), 'an older core is told so instead of creating an app without its database');
     $actl = (string) file_get_contents($root . '/src/Http/Controllers/AppController.php');
-    ok(str_contains($actl, "'db' => 'nullable|string|max:64',") && str_contains($actl, "\$this->validator->appDbError(\$validated['db'], \$isNodeRequest ? 'node' : (\$request->boolean('custom') ? 'custom' : 'laravel'))")
+    ok(str_contains($actl, "'db' => 'nullable|string|max:64',") && str_contains($actl, "\$this->validator->appDbError(\$validated['db'], \$phpFw ?? (\$isNodeRequest ? 'node' : (\$request->boolean('custom') ? 'custom' : 'laravel')))")
         && str_contains($actl, "str_contains(\$err, 'needs Cipi') ? 503 : 422") && (bool) preg_match('/if \(! \$withDb\) \{\s+unset\(\$validated\[\'engine\'\]\);/', $actl),
         'the controller: checked before the job; 503 for an older core, 422 otherwise; engine kept for a custom app only with db');
     $mcpCreate = (string) file_get_contents($root . '/src/Mcp/Tools/AppCreateTool.php');
-    ok(str_contains($mcpCreate, "\$this->validator->appDbError(\$db, \$isNode ? 'node' : (\$custom ? 'custom' : 'laravel'))") && str_contains($mcpCreate, "\$params['db'] = \$db;") && str_contains($mcpCreate, "'db' => \$schema->string()"), 'MCP AppCreate: the same field, the same checks');
+    ok(str_contains($mcpCreate, "\$this->validator->appDbError(\$db, \$phpFw ?? (\$isNode ? 'node' : (\$custom ? 'custom' : 'laravel')))") && str_contains($mcpCreate, "\$params['db'] = \$db;") && str_contains($mcpCreate, "'db' => \$schema->string()"), 'MCP AppCreate: the same field, the same checks');
     $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
     ok(($spec['components']['schemas']['AppCreateRequest']['properties']['db']['pattern'] ?? '') === '^[a-z][a-z0-9_]{1,63}$', 'OpenAPI: db on AppCreateRequest');
     $parser = (string) file_get_contents($root . '/src/Services/CipiOutputParser.php');
@@ -1533,6 +1533,104 @@ namespace {
     ok(count($r['files']) === 1 && ! isset($r['warnings']), '…and when the direct read finds the file: no warning');
     $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
     ok(version_compare($spec['info']['version'], '1.51.1', '>=') && str_contains($spec['paths']['/apps/{name}/logs']['get']['description'] ?? '', 'An empty `files` without `warnings`'), 'OpenAPI 1.51.1: what an empty file and an empty files mean');
+
+    // ── 1.52.0: WordPress, Symfony and Laravel Rust apps (Cipi 5.23.0) ──
+    echo "\n--- app types named by framework\n";
+    $v523 = new CipiApi\Services\CipiValidationService(new FakeVersion('5.23.0'));
+    $wp = ['framework' => 'wordpress', 'repository' => 'git@github.com:acme/blog.git'];
+    ok($v523->phpFramework('wordpress') === 'wordpress' && $v523->phpFramework('symfony') === 'symfony' && $v523->phpFramework('next') === null && $v523->phpFramework('laravel-rust') === null && $v523->phpFramework(null) === null
+        && $v523->isRustFramework('laravel-rust') && ! $v523->isRustFramework('wordpress'), 'wordpress and symfony are PHP frameworks; laravel-rust is its own; the Node presets are neither');
+    ok($v523->frameworkAppError(['framework' => 'next']) === null && $v523->frameworkAppError([]) === null, 'a Node preset, or no framework: not this check');
+    ok($v523->frameworkAppError($wp) === null && $v523->frameworkAppError($wp + ['docroot' => 'web', 'engine' => 'mariadb', 'db' => 'blog', 'node_build' => 'npm ci && npm run build', 'php' => '8.4']) === null, 'WordPress: a repository; Bedrock (docroot web), MariaDB, db, node_build, php');
+    ok(str_contains((string) $v523->frameworkAppError(['framework' => 'wordpress']), 'repository is required for WordPress apps') && str_contains((string) $v523->frameworkAppError(['framework' => 'wordpress']), 'is a custom app')
+        && str_contains((string) $v523->frameworkAppError(['framework' => 'symfony', 'repository' => '']), 'repository is required for Symfony apps')
+        && str_contains((string) $v523->frameworkAppError(['framework' => 'laravel-rust']), 'repository is required for Laravel Rust apps'), 'a repository is required for the three: an SFTP-only site is a custom app');
+    ok(str_contains((string) $v523->frameworkAppError($wp + ['engine' => 'pgsql']), 'MySQL/MariaDB only') && str_contains((string) $v523->frameworkAppError($wp + ['docroot' => 'public']), 'or from web (Bedrock)')
+        && $v523->frameworkAppError($wp + ['docroot' => '/web/']) === null, 'WordPress: PostgreSQL refused; a docroot is web or nothing');
+    ok(str_contains((string) $v523->frameworkAppError($wp + ['custom' => true]), 'cannot be combined with custom or octane') && str_contains((string) $v523->frameworkAppError($wp + ['octane' => 'frankenphp']), 'cannot be combined')
+        && str_contains((string) $v523->frameworkAppError($wp + ['node' => 'ssr']), "'node' is for Node apps") && str_contains((string) $v523->frameworkAppError($wp + ['start' => 'node x']), "'start' requires a Node app")
+        && str_contains((string) $v523->frameworkAppError($wp + ['queue' => false]), "'queue' is for Laravel Rust apps"), 'not with custom, octane, node, a Node field or a Laravel Rust one');
+    $sf = ['framework' => 'symfony', 'repository' => 'git@github.com:acme/api.git'];
+    ok($v523->frameworkAppError($sf) === null && $v523->frameworkAppError($sf + ['db' => 'api', 'engine' => 'pgsql', 'docroot' => 'public']) === null
+        && $v523->frameworkAppError($sf + ['engine' => 'pgsql']) === null && str_contains((string) $v523->frameworkAppError($sf + ['engine' => 'pgsql', 'no_db' => true]), "not with 'no_db'")
+        && str_contains((string) $v523->frameworkAppError($sf + ['db' => 'api', 'no_db' => true]), 'exclude each other'), 'Symfony: a database named after the app unless no_db (engine alone names its engine); db with no_db, or engine with no_db, refused');
+    ok($v523->frameworkAppError($sf + ['worker' => 'async', 'scheduler' => true]) === null && $v523->frameworkAppError($sf + ['worker' => 'high,async']) === null
+        && str_contains((string) $v523->frameworkAppError($sf + ['worker' => 'a b;c']), "Invalid 'worker'") && str_contains((string) $v523->frameworkAppError($sf + ['queue' => true]), "a Symfony app takes 'worker'")
+        && str_contains((string) $v523->frameworkAppError($sf + ['ssr' => true]), "'ssr' is for Laravel Rust apps")
+        && str_contains((string) $v523->frameworkAppError($wp + ['worker' => 'async']), "'worker' is for Symfony apps") && str_contains((string) $v523->frameworkAppError($wp + ['scheduler' => true]), "WordPress's cron already runs")
+        && $v523->frameworkAppError(['framework' => 'laravel-rust', 'repository' => 'git@github.com:acme/f.git', 'ssr' => true]) === null
+        && str_contains((string) $v523->frameworkAppError(['framework' => 'laravel-rust', 'repository' => 'git@github.com:acme/f.git', 'worker' => 'async']), "a Laravel Rust app has 'queue'"),
+        'Symfony: Messenger workers (transport names) and the scheduler with the app; WordPress has neither; ssr is a Laravel Rust app\'s, worker is not');
+    $rs = ['framework' => 'laravel-rust', 'repository' => 'git@github.com:acme/blog.git'];
+    ok($v523->frameworkAppError($rs) === null && $v523->frameworkAppError($rs + ['node' => 'ssr', 'engine' => 'pgsql', 'build' => 'npm run build', 'health_path' => '/healthz', 'node_version' => '24', 'queue' => false, 'scheduler' => false]) === null
+        && $v523->frameworkAppError($rs + ['no_db' => true]) === null, 'Laravel Rust: its options, an engine without db (it has a database unless no_db), no_db');
+    ok(str_contains((string) $v523->frameworkAppError($rs + ['node' => 'spa']), 'is a server') && str_contains((string) $v523->frameworkAppError($rs + ['start' => 'node x']), 'starts the binary Cipi builds')
+        && str_contains((string) $v523->frameworkAppError($rs + ['output' => 'dist']), "'output' is not for Laravel Rust apps") && str_contains((string) $v523->frameworkAppError($rs + ['php' => '8.4']), 'PHP version does not apply')
+        && str_contains((string) $v523->frameworkAppError($rs + ['no_db' => true, 'engine' => 'pgsql']), "not with 'no_db'"), '…not spa or static, no start, no output, no php, no engine with no_db');
+    $v522 = new CipiApi\Services\CipiValidationService(new FakeVersion('5.22.1'));
+    ok(str_contains((string) $v522->frameworkAppError($wp), 'A WordPress app needs Cipi 5.23.0+') && str_contains((string) $v522->frameworkAppError($rs), 'A Laravel Rust app needs Cipi 5.23.0+') && $v522->frameworkAppError(['framework' => 'next']) === null, 'an older core is told so, before a job is queued (a Node preset is not held back)');
+    $fwApps = $T . '/apps-frameworks.json';
+    file_put_contents($fwApps, json_encode(['blog' => ['custom' => true, 'framework' => 'wordpress'], 'api' => ['custom' => true, 'framework' => 'symfony'], 'fast' => ['custom' => true, 'runtime' => 'node', 'node_mode' => 'ssr', 'node_framework' => 'laravel-rust'], 'web' => ['custom' => true, 'runtime' => 'node', 'node_framework' => 'next'], 'shop' => [], 'old' => ['custom' => true]]));
+    $prevApps = $GLOBALS['CFG']['cipi.apps_json'] ?? null; $GLOBALS['CFG']['cipi.apps_json'] = $fwApps;
+    ok($v523->getAppFramework('blog') === 'wordpress' && $v523->getAppFramework('api') === 'symfony' && $v523->getAppFramework('fast') === 'laravel-rust' && $v523->getAppFramework('web') === null && $v523->getAppFramework('shop') === null && $v523->getAppFramework('old') === null && $v523->getAppFramework('nope') === null,
+        'framework of an app: wordpress, symfony, laravel-rust; null for Laravel, custom and Node apps (a Node preset is not a type)');
+    $GLOBALS['CFG']['cipi.apps_json'] = $prevApps;
+    $actl = (string) file_get_contents($root . '/src/Http/Controllers/AppController.php');
+    ok(str_contains($actl, "\$isNode = \$request->filled('node') || (\$request->filled('framework') && \$phpFw === null);") && str_contains($actl, '$this->validator->frameworkAppError([')
+        && str_contains($actl, "\$args[] = '--no-db';") && str_contains($actl, "\$args[] = '--no-queue';") && str_contains($actl, "\$args[] = '--no-scheduler';")
+        && str_contains($actl, "in_array(\$k, ['custom', 'octane', 'no_db', 'queue', 'scheduler', 'ssr', 'worker'], true)")
+        && str_contains($actl, "\$args[] = '--ssr';") && str_contains($actl, "\$args[] = '--worker=' . escapeshellarg(\$worker);") && str_contains($actl, "\$args[] = '--scheduler';"),
+        'the controller: WordPress and Symfony are not Node requests; the type is checked before the job; no_db, queue, scheduler, ssr and worker become their flags and nothing else');
+    ok(str_contains($actl, "'framework' => \$this->validator->getAppFramework(\$name),") && str_contains($actl, "\$app['framework'] = \$this->validator->getAppFramework(\$name);"), 'GET /api/apps and /api/apps/{name} say framework');
+    ok(str_contains($actl, "\$rustFields[\$key] = \$request->boolean(\$key) ? 'on' : 'off';") && str_contains($actl, "'queue', 'scheduler' and 'ssr' only apply to Laravel Rust apps") && str_contains($actl, "foreach (['queue', 'scheduler', 'ssr'] as \$key)") && str_contains($actl, "does not apply to a Laravel Rust app"), 'PUT /api/apps/{name}: queue, scheduler and ssr for a Laravel Rust app (--queue=on|off…); node, start, output refused for it');
+    $mcpCreate = (string) file_get_contents($root . '/src/Mcp/Tools/AppCreateTool.php');
+    ok(str_contains($mcpCreate, '$this->validator->frameworkAppError([') && str_contains($mcpCreate, "'no_db' => \$schema->boolean()") && str_contains($mcpCreate, "\$params['framework'] = \$phpFw;") && str_contains($mcpCreate, 'laravel-rust'), 'MCP AppCreate: the same types, the same checks');
+
+    echo "--- the Rust toolchain and the wildcard guard (Cipi 5.23.0)\n";
+    require_once $root . '/src/Services/CipiRustCliService.php';
+    $rcli = new FakeCli; $rust = new CipiApi\Services\CipiRustCliService($rcli, new FakeVersion('5.23.0'));
+    $rcli->next = ['output' => "\e[0m" . '{"installed":true,"version":"1.99.0","cargo":"1.99.0","channel":"stable","root":"/opt/cipi/rust","min_version":"1.99","meets_minimum":true,"apps":[{"app":"fast","queue":true,"scheduler":false,"ssr":true,"reverb":false,"toolchain":"1.99.0"},{"bad":1}],"toolchains":[{"name":"1.99.0","apps":["fast"]}],"toolchains_max":6}', 'exit_code' => 0, 'success' => true];
+    $st = $rust->status();
+    ok($rcli->ran === ['rust status --json'] && $st['installed'] === true && $st['version'] === '1.99.0' && $st['meets_minimum'] === true && $st['toolchains_max'] === 6
+        && $st['apps'] === [['app' => 'fast', 'queue' => true, 'scheduler' => false, 'ssr' => true, 'reverb' => false, 'toolchain' => '1.99.0']] && $st['toolchains'] === [['name' => '1.99.0', 'apps' => ['fast']]],
+        'GET /api/rust: the server\'s Rust, the pinned toolchains with their apps, each app with its options');
+    $rcli->next = ['output' => '{"installed":false,"version":null,"cargo":null,"apps":[],"toolchains":[]}', 'exit_code' => 0, 'success' => true];
+    ok($rust->status()['installed'] === false && $rust->status()['version'] === null && $rust->status()['channel'] === 'stable', '…not installed: said, with nothing invented');
+    $rcli->next = ['output' => 'Rust 1.99.0', 'exit_code' => 0, 'success' => true];
+    ok(str_contains((string) thrown(fn () => $rust->status()), 'invalid JSON'), '…an answer that is not JSON is an error, not an empty toolchain');
+    ok(str_contains((string) thrown(fn () => (new CipiApi\Services\CipiRustCliService(new FakeCli, new FakeVersion('5.22.0')))->status()), '5.23.0'), '…an older core is told so');
+    ok(CipiApi\Services\CipiRustCliService::command('install') === 'rust install' && CipiApi\Services\CipiRustCliService::command('prune') === 'rust prune'
+        && CipiApi\Services\CipiRustCliService::cleanCommand('fast') === "rust clean 'fast'" && thrown(fn () => CipiApi\Services\CipiRustCliService::command('remove')) !== null,
+        'the jobs: install, update, prune, an app\'s build cache — removing Rust is not one of them');
+    $perm = new FakeCli;
+    ok($perm->commandIsPermitted('rust status --json') && $perm->commandIsPermitted('rust update') && $perm->commandIsPermitted("rust clean 'fast'") && $perm->commandIsPermitted('nginx wildcards --json') && $perm->commandIsPermitted('nginx wildcards sync')
+        && ! $perm->commandIsPermitted('rust remove') && ! $perm->commandIsPermitted('nginx wildcards'), 'the commands the API may run: those, spelled out');
+    ok(CipiApi\Services\CipiJobAbilities::forType('rust-install') === 'node-runtimes-manage' && CipiApi\Services\CipiJobAbilities::forType('rust-prune') === 'node-runtimes-manage'
+        && CipiApi\Services\CipiJobAbilities::forType('rust-clean') === 'node-manage', 'their jobs are read with the abilities of the Node family');
+    $wcli = new FakeCli; $wng = new CipiApi\Services\CipiNginxCliService($wcli, new CipiApi\Services\CipiOutputParser);
+    $wcli->next = ['output' => '{"file":"/etc/nginx/sites-available/~cipi-wildcard-guard","active":true,"names":[{"name":"crm.example.com","wildcard":"*.example.com","vhost":"crm","wildcard_vhost":"shop","https":true,"http3":false,"sockets":["tcp4","tcp6"]}]}', 'exit_code' => 0, 'success' => true];
+    $w = $wng->wildcards();
+    ok($wcli->ran === ['nginx wildcards --json'] && $w['active'] === true && $w['names'] === [['name' => 'crm.example.com', 'wildcard' => '*.example.com', 'app' => 'crm', 'wildcard_app' => 'shop', 'https' => true, 'http3' => false, 'sockets' => ['tcp4', 'tcp6']]],
+        'GET /api/nginx/wildcards: each held name, the wildcard above it, the two apps, the sockets it is held on');
+    $wcli->ran = []; $wng->wildcardsSync();
+    ok($wcli->ran === ['nginx wildcards sync', 'nginx wildcards --json'], 'POST /api/nginx/wildcards/sync: the guard written again, then the report');
+    $wcli->next = ['output' => 'Use: cipi nginx show|edit|set|reset <app>', 'exit_code' => 1, 'success' => false];
+    ok(str_contains((string) thrown(fn () => $wng->wildcards()), 'Cipi 5.23.0+ is required'), '…a core that does not know the command is told what it needs');
+    $routes = (string) file_get_contents($root . '/routes/api.php');
+    ok(str_contains($routes, "Route::get('/rust', [RustController::class, 'status'])->middleware('ability:node-view');") && str_contains($routes, "Route::post('/rust/prune', [RustController::class, 'prune'])->middleware('ability:node-runtimes-manage');")
+        && str_contains($routes, "Route::post('/apps/{name}/rust/clean', [RustController::class, 'clean'])->middleware('ability:node-manage');")
+        && str_contains($routes, "Route::get('/nginx/wildcards', [NginxController::class, 'wildcards'])->middleware('ability:nginx-view');")
+        && str_contains($routes, "Route::post('/nginx/wildcards/sync', [NginxController::class, 'wildcardsSync'])->middleware('ability:nginx-manage');") && ! str_contains($routes, "'/rust/remove'") && ! preg_match("#Route::delete\\('/rust#", $routes),
+        'routes: reading under the view abilities, changes under the manage ones; no route removes Rust');
+    $rctl = (string) file_get_contents($root . '/src/Http/Controllers/RustController.php');
+    ok(str_contains($rctl, '$this->validator->isRustApp($name)') && str_contains($rctl, "is not a Laravel Rust app\"], 409") && str_contains($rctl, 'CipiRustCliService::MIN_CIPI'), 'the controller: an app that is not a Laravel Rust app is a 409, an older core a 503, before any job');
+    $GLOBALS['CFG']['cipi.apps_json'] = $fwApps;
+    ok($v523->isRustApp('fast') && ! $v523->isRustApp('web') && ! $v523->isRustApp('api') && ! $v523->isRustApp('nope'), 'a Laravel Rust app is told from a Node app and a Symfony one');
+    $GLOBALS['CFG']['cipi.apps_json'] = $prevApps;
+    $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    $acr = $spec['components']['schemas']['AppCreateRequest']['properties'];
+    ok(version_compare($spec['info']['version'], '1.52.0', '>=') && array_slice($acr['framework']['enum'], -3) === ['wordpress', 'symfony', 'laravel-rust'] && isset($acr['no_db'], $acr['queue'], $acr['scheduler'])
+        && isset($spec['components']['schemas']['AppEditRequest']['properties']['queue'], $spec['components']['schemas']['AppEditRequest']['properties']['scheduler']), 'OpenAPI 1.52.0: the three frameworks, no_db, queue and scheduler on create; queue and scheduler on edit');
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);

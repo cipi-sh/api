@@ -33,6 +33,8 @@ use CipiApi\Mcp\Tools\NotificationTriggersUpdateTool;
 use CipiApi\Mcp\Tools\MonitorListTool;
 use CipiApi\Mcp\Tools\NodeRestartTool;
 use CipiApi\Mcp\Tools\NodeRuntimesTool;
+use CipiApi\Mcp\Tools\NginxWildcardsTool;
+use CipiApi\Mcp\Tools\RustStatusTool;
 use CipiApi\Mcp\Tools\NodeStatusTool;
 use CipiApi\Mcp\Tools\PackageListTool;
 use CipiApi\Mcp\Tools\ProxyAddTool;
@@ -176,6 +178,8 @@ class CipiServer extends Server
         NodeRuntimesTool::class,
         NodeStatusTool::class,
         NodeRestartTool::class,
+        RustStatusTool::class,
+        NginxWildcardsTool::class,
         DeployAuditTool::class,
         DeployStatusTool::class,
         SearchStatusTool::class,

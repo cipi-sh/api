@@ -3,7 +3,7 @@
     "info": {
         "title": "Cipi API",
         "description": "REST API for Cipi Server Control Panel. Manage Laravel apps (PHP-FPM or optional Octane/FrankenPHP on Cipi 5.0+), domain aliases, www/apex redirects, SSL certificates, and MariaDB/PostgreSQL databases (Cipi 4.8+ multi-engine).\n\n**Authentication:** All endpoints require a Bearer token via the `Authorization` header.\nTokens are managed with `cipi api token create|list|revoke`. Each endpoint names the ability it requires; a token created with `--full-access` (ability `*`) passes all of them, including the ones later versions add.\n\n**Async Operations:** Most write operations (create, edit, delete, SSL, alias/www, database create/backup/restore/password) are dispatched as background jobs with `202 Accepted` and a `job_id`. Poll `GET /api/jobs/{id}` to check status: the token needs the ability the job was created under (`apps-create` for `app-create`, `dbs-manage` for `db-password`, `deploy-manage` for `app-deploy`, \u2026 \u2014 since 1.36.1), otherwise `404`. **Database listing** (`GET /api/dbs`) and **engines** (`GET /api/dbs/engines`) are synchronous. **Server status** (`GET /api/status`) is synchronous (requires `status-view`).\n\n**Sync Validation:** Domain and app existence checks are performed synchronously before job dispatch. Validation errors (409, 404, 422) are returned immediately.\n\n**Env / auth.json / Artisan (Cipi >= 5.0.3):** `GET|PUT /apps/{name}/env` (key/value, ability `apps-env`), `GET|POST|PUT|DELETE /apps/{name}/auth` (shared auth.json, ability `apps-auth` \u2014 not HTTP Basic Auth), `POST /apps/{name}/artisan` (async job, ability `apps-artisan`; poll `GET /jobs/{id}` for output).\n\n**App run (Cipi >= 5.0.3):** `GET /run-commands` and `POST /apps/{name}/run` (ability `apps-run`) dispatch whitelisted non-interactive binaries as the app user (composer, npm, ls, rm, git, \u2026 \u2014 no nano/vim/less/bash/tinker). Async job; poll `/jobs/{id}`.\n\n**Deploy config (Cipi >= 5.0.3):** `GET|PUT /apps/{name}/deploy-config` (ability `apps-deploy-config`) \u2014 structured recipe options (keep_releases, migrate/optimize hooks, node_build, extra_artisan). Regenerates deploy.php from template; not a raw PHP upload.\n\n**MCP Server:** Available at `/mcp` with `mcp-access` ability.\n\n**IP whitelist (Cipi >= 5.0.8):** `GET|PUT|POST|DELETE /ip-whitelist` and `POST /ip-whitelist/allow-all` (abilities `ip-whitelist-view` / `ip-whitelist-manage`). Default `*` allows all clients; otherwise only listed IPv4/IPv6/CIDR may call the API/MCP. Managed on the host with `cipi api ip-whitelist`.\n\n**App/path redirects & prefix proxies (Cipi >= 5.3.1, API sudoers >= 5.4.1):** `GET /apps/{name}/redirects`, `PUT|DELETE /apps/{name}/redirect`, `POST /apps/{name}/redirect/enable|disable`, `POST|DELETE /apps/{name}/redirects` (abilities `redirects-view` / `redirects-manage`); `GET|POST|DELETE /apps/{name}/proxies` (abilities `proxies-view` / `proxies-manage`). Synchronous: the CLI regenerates the vhost, runs `nginx -t` and reverts on failure.\n\n**Node apps & runtimes (Cipi >= 5.4.0):** app create/edit accept `node` (spa|static|ssr), `framework`, `node_version`, `build`, `start`, `output`, `health_path`. `GET /node` lists runtimes, `GET /apps/{name}/node` shows app Node status, `POST /apps/{name}/node/restart` does a blue/green restart (abilities `node-view` / `node-manage`).\n\n**Deploy audit (Cipi >= 5.4.0):** `GET /apps/{name}/deploy/audit` returns the root-only hash-chained ledger records (ability `deploy-manage`).\n\n**Deploy status (Cipi >= 5.8.4):** `GET /apps/{name}/deploy/status` says whether a deploy is running right now \u2014 whoever started it: Git webhook, CLI, panel, rollback \u2014 with its trigger, branch, start time and elapsed seconds, and how the last one ended; `tail` adds the last lines of the deploy log (ability `deploy-manage`). `503` on an older core: the flag is never sent to a Cipi that does not know it.\n\n**Search / Meilisearch (Cipi >= 5.2.2):** `GET /search` (ability `search-view`), `POST /apps/{name}/search/enable|disable` (ability `search-manage`). Engine install/upgrade/key-rotate stay on the host CLI.\n\n**Read-only host insights:** `GET /packages` (`packages-view`, Cipi >= 5.2.2; installing and removing below), `GET /monitor` (`monitor-view`, Cipi >= 5.3.0), `GET /zt` (`zt-view`, Cipi >= 5.3.0; from Cipi 5.16.0 with `details`: the tunnel and its connectors, Access paths and people, service tokens, TCP services, SSH certificates, previews), `GET /disk` and `GET /disk/dbs` (`disk-view`, Cipi >= 5.5.2 for the API sudoers) \u2014 the figures of `cipi disk --json` / `cipi disk db --json` (server filesystem, every app with files, database, total, share of the disk and soft limit; every database per engine), measured on request.\n\n**Fix permissions (Cipi >= 5.2.1):** `POST /apps/{name}/fix-permissions` (ability `apps-edit`) restores the app home permission model as an async job.\n\n**Wildcard domains (Cipi >= 5.1.1):** `*.example.com` is accepted as primary domain on app create/edit.\n\n**App type:** app list/show expose `type` (`laravel` | `custom` | `node`) and `custom` (true for custom and Node apps, as stored by Cipi). Use `type` to tell them apart.\n\n**Limits & soft disk limit (Cipi >= 5.5.0):** `GET|PUT /apps/{name}/limits` \u2014 PHP-FPM/Octane/worker limits and `disk_limit_gb` (files + database, alerts only; abilities `apps-view` / `apps-edit`). PUT is an async job (`app-limits`).\n\n**DNS-01 / wildcard certificates (Cipi >= 5.5.0):** `POST /apps/{name}/ssl` accepts `dns`, `account`, `wildcard`, `http`. `GET|PUT /ssl/dns` and `DELETE /ssl/dns/{account}` manage Cloudflare accounts (ability `ssl-manage`; tokens are never returned, PUT is synchronous so the token is never queued).\n\n**App create & repository access (Cipi >= 5.6.0):** `POST /apps` accepts `node_build` (Laravel asset build run inside every deploy). The `app-create` job result, and the `app-edit` result when the repository or branch changed, carry `repository_access` (`ok` | `nobranch` | `denied`, with git's error and the CLI fix as `hint`): Cipi tests the deploy key against the repository on the spot.\n\n**cipi.yml (Cipi >= 5.6.4):** `GET /apps/{name}/yml` (ability `yml-view`) returns the app's cipi.yml plan: file, auto-apply, validity, changes, blockers. `POST /apps/{name}/yml/apply` applies it as an async job (`app-yml-apply`); `POST /apps/{name}/yml/auto/enable|disable` turn on or off the apply after every successful deploy (ability `yml-manage`). With auto-apply on, whoever can commit to the repository controls the app's server configuration.\n\n**Environments (Cipi >= 5.8.0):** every app carries an `env` label (`production` unless set). `POST /apps` and `PUT /apps/{name}` accept `env` (lowercase letters, digits, `-`, `_`, max 32 chars; 422 otherwise), app list/show return it, and the cipi.yml plan/auto responses report the `env` Cipi read the file for (`cipi-<env>.yml` before `cipi.yml`).\n\n**Metrics & health history (Cipi >= 5.11.0):** `GET /metrics` (latest values, last-hour trend per app, uptime 24h/7d/30d, recent events), `GET /metrics/series`, `GET /apps/{name}/metrics`, `GET /metrics/uptime`, `GET /metrics/events`, `GET /metrics/settings` (ability `metrics-view`); `PUT /metrics/settings` (retention, probe, collector on/off), `PUT|DELETE /metrics/heartbeat`, `POST /metrics/heartbeat/test` (ability `metrics-manage`). Synchronous: the CLI reads the server's SQLite. The OpenMetrics endpoint, prune and reset stay on the host. `GET|PUT /apps/{name}/basicauth/agent` (ability `apps-basicauth`): whether the cipi/agent routes are left out of basic auth.\n\n**Notifications (Cipi >= 5.12.0):** `GET /notifications` and `GET /notifications/triggers` (ability `notifications-view`, or `smtp-view`); `POST /notifications/channels`, `PUT|DELETE /notifications/channels/{id}`, `POST /notifications/channels/{id}/enable|disable|test`, `PUT /notifications/triggers`, `POST /notifications/triggers/reset` (ability `notifications-manage`, or `smtp-manage`). Every channel type \u2014 SMTP, Resend, SES, Slack, Discord, Mattermost, Google Chat, Telegram, ntfy, Pushover, webhook \u2014 and every trigger. Synchronous: secrets go straight to the server's vault, never to the jobs table, and never come back (`*_set` flags). The `/smtp` routes are unchanged. From Cipi 5.15.0 a channel takes `events` (categories, triggers, `urgent`; null for everything) and `GET /notifications` lists the `categories`.\n\n**Cipi 5.13.0:** `PUT /apps/{name}/env` takes `order` \u2014 every key once, applied after `set`/`unset` (the panel's drag and drop); an older core is refused with `422`. Backup profiles take `exclude_paths` (folders and files left out of the app archives; `422` on an older core, which would ignore it). `GET /apps/{name}/deploy/status` reports `paused_commit`: the commit whose automatic deploy failed, which the webhook no longer deploys until a new push, a deploy from the panel, or `POST /apps/{name}/deploy/unlock`, which also resumes it. `GET /dbs/engines` says which server runs on each engine (`server`: `mariadb` or `mysql` for the engine `mariadb`, `label`); replacing MariaDB with MySQL is a CLI-only action (`cipi db switch`). `GET /apps/{name}/basicauth` reads `cipi basicauth status --json` (and the agent mode), and no longer fails on Cipi 5.11\u20135.12, which exited 1 after printing the status.\n\n**Firewall (Cipi >= 5.14.0):** `GET /firewall` (ability `firewall-view`) reads UFW, fail2ban and CrowdSec in one call; with `firewall-manage`: `POST|DELETE /firewall/rules` (open a port, remove what allow made), `POST|DELETE /firewall/blocks` (every port refused to an address, ahead of every allow), `PUT /firewall/attempts` (fail2ban threshold), `DELETE /firewall/bans` (fail2ban and CrowdSec), `POST|DELETE /firewall/crowdsec/allowlist`, and `POST /firewall/crowdsec/enable|disable` (async jobs `crowdsec-enable`, `crowdsec-disable`). Synchronous changes answer with the firewall after them. From Cipi 5.15.0 `GET /firewall` has `real_ip` (the visitor's address behind Cloudflare), changed with `PUT|DELETE /firewall/real-ip` and `POST /firewall/real-ip/refresh`. Never from the API: denying or removing the SSH port, 80 or 443 for everyone, reopening what a Zero Trust lock keeps closed, blocking the address of the caller; the CLI ignores `--force` from the panel.\n\n**Optional packages (Cipi >= 5.14.0):** `POST /packages/{package}` installs and `DELETE /packages/{package}` removes one entry of the server's closed catalog (`browsershot`, `fonts-cjk`, `avif`, `ffmpeg`, `imagemagick`, `image-optimizers`, `poppler-utils`, `pdftk`, `libreoffice`, `pandoc`, `tesseract`, and the security scanners Hackly runs: `sec-recon`, `sec-gitleaks`, `sec-nuclei`, `sec-zap`, `sec-nikto`, `sec-wpscan`, `sec-trivy`, `sec-semgrep`, `sec-checkov`) as async jobs (`package-install`, `package-remove`; ability `packages-manage`). A removal takes nothing another package needs. `GET /packages` adds `kind` (`tools` | `libraries`), `binaries`, `missing`, `source` (`ubuntu` | `upstream`), `version`, `installed_version` and `outdated`: upstream entries are releases pinned in Cipi by version and SHA-256, and installing an outdated one updates it.\n\n**Page cache in memory, WordPress object cache (Cipi >= 5.20.0):** `PUT /apps/{name}/cache` takes `storage` (`disk`, the default, or `memory` — a tmpfs of the app's own on the same folder, for a slow or shared disk), and `GET` says `storage`, `in_memory` and `memory` (the tmpfs, the server's RAM, the share every cache in memory may take together — a quarter — and what the others take). A link with tracking parameters only (`?fbclid=…`, `?gclid=…`, `?utm_…`) is one cached copy for all of them, apart from the page without parameters; a clear is immediate (the old pages are deleted afterwards, at the lowest priority). `GET|PUT /apps/{name}/cache/object` and `POST /apps/{name}/cache/object/flush` (abilities `services-view` / `services-manage`): the WordPress object cache of a custom app — a Valkey of its own and Cipi's `WP_REDIS_*` lines in wp-config.php, written as the app's user. Synchronous; no password is ever in an answer.\n\n**HTTP/2 and HTTP/3 (Cipi >= 5.22.0):** off until turned on, each one setting for the whole server. `GET /firewall` says `protocols`: `http2` and `http3` (`enabled`, `available` and the `reason` when this nginx cannot do it, `elsewhere`: config files Cipi did not write that turn it on), for HTTP/3 also the app vhosts that answer it, `udp` (443/udp in the firewall) and `held_by` (the Zero Trust lock that keeps it closed with 80/443), and `nginx` (version, `security`, `floor`, `autoupdate`). `PUT|DELETE /firewall/http2` — `http2 on;` for every HTTPS vhost, the panel and this API included. `PUT|DELETE /firewall/http3` — QUIC on 443/udp for every app with a certificate, `Alt-Svc`, the port opened in the firewall. Ability `firewall-manage`; synchronous, tested with `nginx -t` before nginx reloads, and refused (`422`, the CLI's words) on an nginx that cannot do it or is below its security floor.",
-        "version": "1.51.1",
+        "version": "1.52.0",
         "contact": {
             "name": "Cipi",
             "url": "https://cipi.sh"
@@ -2073,6 +2073,82 @@
                 }
             }
         },
+        "/nginx/wildcards": {
+            "get": {
+                "tags": [
+                    "Nginx"
+                ],
+                "summary": "Names held under another app's wildcard",
+                "description": "`cipi nginx wildcards --json`. A name such as `crm.example.com` under another app's `*.example.com` is answered by the wildcard's app on every socket its own vhost is missing from — HTTPS before it has a certificate, HTTP/3 where its vhost has none. Cipi refuses those requests instead, until the name has its own (`POST /api/ssl/{name}`). An empty `names` is the normal state. Requires `nginx-view` and Cipi 5.23.0+.",
+                "operationId": "nginxWildcards",
+                "responses": {
+                    "200": {
+                        "description": "Report",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/NginxWildcardsResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "503": {
+                        "description": "Cipi older than 5.23.0, or a CLI error (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/nginx/wildcards/sync": {
+            "post": {
+                "tags": [
+                    "Nginx"
+                ],
+                "summary": "Write the wildcard guard again",
+                "description": "`cipi nginx wildcards sync`: the guard is written again from what nginx loads and nginx is reloaded — for a vhost changed by hand; Cipi does it itself before every reload it makes. Answers the report. Requires `nginx-manage` and Cipi 5.23.0+.",
+                "operationId": "nginxWildcardsSync",
+                "responses": {
+                    "200": {
+                        "description": "Report",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/NginxWildcardsResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "503": {
+                        "description": "Cipi older than 5.23.0, nginx refusing the reload, or a CLI error (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/apps/{name}/nginx": {
             "get": {
                 "tags": [
@@ -4036,6 +4112,214 @@
                     },
                     "503": {
                         "description": "Cipi older than 5.17.0 (the message names the version), or a failure of the CLI",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/rust": {
+            "get": {
+                "tags": [
+                    "Node"
+                ],
+                "summary": "The Rust toolchain",
+                "description": "The server's stable Rust, the toolchains pinned beside it by an app's `rust-toolchain.toml`, and the Laravel Rust apps with their options (`cipi rust status --json`). Requires `node-view` and Cipi 5.23.0+ (`503` on an older core).",
+                "operationId": "rustStatus",
+                "responses": {
+                    "200": {
+                        "description": "Toolchain",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/RustStatusResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "503": {
+                        "description": "Cipi older than 5.23.0, or a CLI error (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/rust/install": {
+            "post": {
+                "tags": [
+                    "Node"
+                ],
+                "summary": "Install Rust",
+                "description": "`cipi rust install`: stable Rust through rustup (checked against its published checksum), with the build tools. It also comes with the first Laravel Rust app. Async job (`rust-install`). Requires `node-runtimes-manage` and Cipi 5.23.0+.",
+                "operationId": "rustInstall",
+                "responses": {
+                    "202": {
+                        "description": "Job dispatched",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobAcceptedResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "503": {
+                        "description": "Cipi older than 5.23.0, or a CLI error (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/rust/update": {
+            "post": {
+                "tags": [
+                    "Node"
+                ],
+                "summary": "Update Rust",
+                "description": "`cipi rust update`: the latest stable, and a `beta` or `nightly` an app pins. Nothing restarts: each app is rebuilt by its next deploy. Async job (`rust-update`). Requires `node-runtimes-manage` and Cipi 5.23.0+.",
+                "operationId": "rustUpdate",
+                "responses": {
+                    "202": {
+                        "description": "Job dispatched",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobAcceptedResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "503": {
+                        "description": "Cipi older than 5.23.0, or a CLI error (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/rust/prune": {
+            "post": {
+                "tags": [
+                    "Node"
+                ],
+                "summary": "Remove unused toolchains",
+                "description": "`cipi rust prune`: the pinned toolchains no app builds with any more are removed; stable stays. Async job (`rust-prune`). Requires `node-runtimes-manage` and Cipi 5.23.0+. Removing Rust itself is not offered by the API.",
+                "operationId": "rustPrune",
+                "responses": {
+                    "202": {
+                        "description": "Job dispatched",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobAcceptedResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "503": {
+                        "description": "Cipi older than 5.23.0, or a CLI error (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/apps/{name}/rust/clean": {
+            "post": {
+                "tags": [
+                    "Node"
+                ],
+                "summary": "Remove a Laravel Rust app's build cache",
+                "description": "`cipi rust clean <app>`: cargo's target directory and registry cache of the app. The next deploy compiles every crate again. `409` for an app that is not a Laravel Rust app. Async job (`rust-clean`). Requires `node-manage` and Cipi 5.23.0+.",
+                "operationId": "rustClean",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/AppName"
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Job dispatched",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobAcceptedResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "description": "Not a Laravel Rust app",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Cipi older than 5.23.0, or a CLI error (message in `error`)",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -11880,7 +12164,7 @@
                     },
                     "repository": {
                         "type": "string",
-                        "description": "Git repository URL (SSH). Required for Laravel apps; optional for custom apps when using SFTP-only hosting without Git (Cipi 4.4.4+).",
+                        "description": "Git repository URL (SSH). Required for Laravel, Node, WordPress, Symfony and Laravel Rust apps; optional for custom apps, which may be SFTP-only with no Git (Cipi 4.4.4+).",
                         "example": "git@github.com:user/repo.git"
                     },
                     "branch": {
@@ -11966,10 +12250,45 @@
                             "sveltekit",
                             "astro",
                             "remix",
-                            "vite"
+                            "vite",
+                            "wordpress",
+                            "symfony",
+                            "laravel-rust"
                         ],
-                        "description": "Node framework preset (fills mode/build/start/output defaults; explicit fields win)",
+                        "description": "A Node framework preset (next, nuxt, sveltekit, astro, remix, vite: fills mode/build/start/output defaults; explicit fields win) — or, on Cipi 5.23.0+, an app type of its own, with a repository required: `wordpress` (zero-downtime releases from Git; `docroot` `web` for Bedrock; a MySQL/MariaDB database named like the app unless `db` or `no_db`; `node_build` for its assets), `symfony` (releases, Composer, AssetMapper, Doctrine migrations; a database named like the app unless `db` or `no_db`; `worker` and `scheduler` for Messenger), `laravel-rust` (Laravel for Rust, compiled on deploy and switched blue/green, experimental; a database named like the app unless `db` or `no_db`; takes `build`, `health_path`, `node_version`, `queue`, `scheduler`, `ssr`). `503` on an older core.",
                         "example": "next"
+                    },
+                    "no_db": {
+                        "type": "boolean",
+                        "description": "No database with the app (WordPress, Symfony, Laravel Rust, custom and Node apps). Not with `db`; refused for a Laravel app, which always has its own.",
+                        "example": false
+                    },
+                    "queue": {
+                        "type": "boolean",
+                        "description": "Laravel Rust apps: `false` for no queue worker. On by default.",
+                        "example": true
+                    },
+                    "scheduler": {
+                        "type": "boolean",
+                        "description": "Laravel Rust apps: `false` for no scheduler (on by default). Symfony apps: `true` for a worker on the Scheduler's transport, `scheduler_default` (off by default).",
+                        "example": true
+                    },
+                    "ssr": {
+                        "type": "boolean",
+                        "description": "Laravel Rust apps: Inertia server-side rendering, a Node process beside the app (`npm run build:ssr`, `INERTIA_SSR=true`). One app per server: a second one is refused by the job.",
+                        "example": false
+                    },
+                    "worker": {
+                        "description": "Symfony apps: Messenger workers made with the app. `true` for the `async` transport, or transport names separated by commas (`high,async`). Off by default.",
+                        "oneOf": [
+                            {
+                                "type": "boolean"
+                            },
+                            {
+                                "type": "string"
+                            }
+                        ],
+                        "example": "async"
                     },
                     "node_version": {
                         "type": "string",
@@ -12067,6 +12386,18 @@
                     "health_path": {
                         "type": "string",
                         "description": "Health path (ssr Node apps only)"
+                    },
+                    "queue": {
+                        "type": "boolean",
+                        "description": "Laravel Rust apps (Cipi 5.23.0+): the queue worker, on or off"
+                    },
+                    "scheduler": {
+                        "type": "boolean",
+                        "description": "Laravel Rust apps (Cipi 5.23.0+): the scheduler, on or off"
+                    },
+                    "ssr": {
+                        "type": "boolean",
+                        "description": "Laravel Rust apps (Cipi 5.23.0+): Inertia server-side rendering, on or off. Takes effect on the next deploy."
                     }
                 }
             },
@@ -12190,6 +12521,17 @@
                                     "type": "boolean",
                                     "description": "Whether the app is a Node frontend app (Cipi 5.4.0+)",
                                     "example": false
+                                },
+                                "framework": {
+                                    "type": "string",
+                                    "nullable": true,
+                                    "enum": [
+                                        "wordpress",
+                                        "symfony",
+                                        "laravel-rust"
+                                    ],
+                                    "description": "The framework of an app created with one (Cipi 5.23.0+); null for Laravel, custom and Node apps",
+                                    "example": null
                                 },
                                 "node_mode": {
                                     "type": "string",
@@ -12335,6 +12677,17 @@
                                 "type": "boolean",
                                 "description": "Whether the app is a Node frontend app (Cipi 5.4.0+)",
                                 "example": false
+                            },
+                            "framework": {
+                                "type": "string",
+                                "nullable": true,
+                                "enum": [
+                                    "wordpress",
+                                    "symfony",
+                                    "laravel-rust"
+                                ],
+                                "description": "The framework of an app created with one (Cipi 5.23.0+); null for Laravel, custom and Node apps",
+                                "example": null
                             },
                             "node_mode": {
                                 "type": "string",
@@ -14783,6 +15136,173 @@
                     "prefix": {
                         "type": "string",
                         "example": "/api/"
+                    }
+                }
+            },
+            "RustStatusResponse": {
+                "type": "object",
+                "properties": {
+                    "data": {
+                        "type": "object",
+                        "properties": {
+                            "installed": {
+                                "type": "boolean",
+                                "example": true
+                            },
+                            "version": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "The server's stable Rust",
+                                "example": "1.99.0"
+                            },
+                            "cargo": {
+                                "type": "string",
+                                "nullable": true,
+                                "example": "1.99.0"
+                            },
+                            "channel": {
+                                "type": "string",
+                                "example": "stable"
+                            },
+                            "root": {
+                                "type": "string",
+                                "nullable": true,
+                                "example": "/opt/cipi/rust"
+                            },
+                            "min_version": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "What Laravel Rust asks for",
+                                "example": "1.99"
+                            },
+                            "meets_minimum": {
+                                "type": "boolean",
+                                "example": true
+                            },
+                            "apps": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "app": {
+                                            "type": "string",
+                                            "example": "fast"
+                                        },
+                                        "queue": {
+                                            "type": "boolean"
+                                        },
+                                        "scheduler": {
+                                            "type": "boolean"
+                                        },
+                                        "ssr": {
+                                            "type": "boolean",
+                                            "description": "Inertia server-side rendering: one app per server"
+                                        },
+                                        "reverb": {
+                                            "type": "boolean"
+                                        },
+                                        "toolchain": {
+                                            "type": "string",
+                                            "description": "`stable`, or the channel its `rust-toolchain.toml` pins, as of its last deploy",
+                                            "example": "stable"
+                                        }
+                                    }
+                                }
+                            },
+                            "toolchains": {
+                                "type": "array",
+                                "description": "Toolchains installed beside stable",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "name": {
+                                            "type": "string",
+                                            "example": "1.99.0"
+                                        },
+                                        "apps": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "string"
+                                            },
+                                            "description": "Empty: no app builds with it (`POST /api/rust/prune`)"
+                                        }
+                                    }
+                                }
+                            },
+                            "toolchains_max": {
+                                "type": "integer",
+                                "nullable": true,
+                                "example": 6
+                            }
+                        }
+                    }
+                }
+            },
+            "NginxWildcardsResponse": {
+                "type": "object",
+                "properties": {
+                    "data": {
+                        "type": "object",
+                        "properties": {
+                            "active": {
+                                "type": "boolean",
+                                "description": "Whether the guard file is loaded by nginx",
+                                "example": true
+                            },
+                            "file": {
+                                "type": "string",
+                                "nullable": true,
+                                "example": "/etc/nginx/sites-available/~cipi-wildcard-guard"
+                            },
+                            "names": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "name": {
+                                            "type": "string",
+                                            "example": "crm.example.com"
+                                        },
+                                        "wildcard": {
+                                            "type": "string",
+                                            "example": "*.example.com"
+                                        },
+                                        "app": {
+                                            "type": "string",
+                                            "nullable": true,
+                                            "description": "The app (vhost) the name belongs to",
+                                            "example": "crm"
+                                        },
+                                        "wildcard_app": {
+                                            "type": "string",
+                                            "nullable": true,
+                                            "description": "The app (vhost) of the wildcard",
+                                            "example": "shop"
+                                        },
+                                        "https": {
+                                            "type": "boolean",
+                                            "description": "Held on HTTPS: the name has no certificate of its own"
+                                        },
+                                        "http3": {
+                                            "type": "boolean",
+                                            "description": "Held on HTTP/3"
+                                        },
+                                        "sockets": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "string",
+                                                "enum": [
+                                                    "tcp4",
+                                                    "tcp6",
+                                                    "quic4",
+                                                    "quic6"
+                                                ]
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             },

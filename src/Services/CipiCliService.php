@@ -202,6 +202,17 @@ class CipiCliService
         'nginx http3 status --json',
         'nginx http3 on',
         'nginx http3 off',
+        // Cipi CLI ≥ 5.23.0: the names held under another app's wildcard, and
+        // the guard written again; the Rust toolchain of Laravel Rust apps —
+        // read, installed, updated, pruned, an app's build cache removed.
+        // Not `rust remove` (the sudoers have none).
+        'nginx wildcards --json',
+        'nginx wildcards sync',
+        'rust status --json',
+        'rust install',
+        'rust update',
+        'rust prune',
+        'rust clean ',
         // Cipi CLI ≥ 5.17.0 (API sudoers ≥ 5.17.0): the nginx page cache of an
         // app; an Octane app's PHP by its number and its restart; how
         // notifications read; Valkey per app. `valkey flush-shared` is spelled

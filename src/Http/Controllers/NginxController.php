@@ -67,6 +67,21 @@ class NginxController extends Controller
         return $this->apply(fn () => $this->nginx->reset($name));
     }
 
+    /**
+     * Names under another app's wildcard that Cipi holds until they have
+     * HTTPS (or HTTP/3) of their own (`cipi nginx wildcards --json`).
+     */
+    public function wildcards(): JsonResponse
+    {
+        return $this->apply(fn () => $this->nginx->wildcards());
+    }
+
+    /** Write the guard again from what nginx loads and reload (`cipi nginx wildcards sync`). */
+    public function wildcardsSync(): JsonResponse
+    {
+        return $this->apply(fn () => $this->nginx->wildcardsSync());
+    }
+
     /** @param  callable(): array  $change */
     protected function apply(callable $change): JsonResponse
     {

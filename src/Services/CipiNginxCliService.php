@@ -76,6 +76,79 @@ class CipiNginxCliService
         return $this->show($app);
     }
 
+    /**
+     * The names nginx would have sent to another app (`cipi nginx wildcards
+     * --json`, Cipi CLI ≥ 5.23.0): each is under another app's wildcard and
+     * its own vhost is missing from a socket the wildcard's is on — no
+     * certificate yet, or no HTTP/3. Cipi refuses them there until they are.
+     *
+     * @return array{active: bool, file: ?string, names: list<array{name: string, wildcard: string, app: ?string, wildcard_app: ?string, https: bool, http3: bool, sockets: list<string>}>}
+     */
+    public function wildcards(): array
+    {
+        return $this->wildcardReport($this->cli->run('nginx wildcards --json'));
+    }
+
+    /**
+     * The guard written again from what nginx loads, and nginx reloaded
+     * (`cipi nginx wildcards sync`) — for a vhost changed by hand. Then the report.
+     */
+    public function wildcardsSync(): array
+    {
+        $result = $this->cli->run('nginx wildcards sync');
+        if (($result['exit_code'] ?? 1) !== 0) {
+            $detail = $this->plain($result);
+            throw new \RuntimeException($this->wildcardsUnsupported($detail) ?? ($detail !== '' ? $detail : 'cipi nginx wildcards sync failed'));
+        }
+
+        return $this->wildcards();
+    }
+
+    /** @param  array{output?: string, exit_code: int}  $result */
+    protected function wildcardReport(array $result): array
+    {
+        $plain = $this->plain($result);
+        if (($result['exit_code'] ?? 1) !== 0) {
+            throw new \RuntimeException($this->wildcardsUnsupported($plain) ?? ($plain !== '' ? $plain : 'cipi nginx wildcards failed'));
+        }
+        $decoded = json_decode($plain, true);
+        if (! is_array($decoded) || ! is_array($decoded['names'] ?? null)) {
+            throw new \RuntimeException(self::WILDCARDS_UNSUPPORTED);
+        }
+        $names = [];
+        foreach ($decoded['names'] as $row) {
+            if (! is_array($row) || ! is_string($row['name'] ?? null) || ! is_string($row['wildcard'] ?? null)) {
+                continue;
+            }
+            $names[] = [
+                'name' => $row['name'],
+                'wildcard' => $row['wildcard'],
+                // The vhost file is the app's name for an app of Cipi's.
+                'app' => is_string($row['vhost'] ?? null) && $row['vhost'] !== '' ? $row['vhost'] : null,
+                'wildcard_app' => is_string($row['wildcard_vhost'] ?? null) && $row['wildcard_vhost'] !== '' ? $row['wildcard_vhost'] : null,
+                'https' => (bool) ($row['https'] ?? false),
+                'http3' => (bool) ($row['http3'] ?? false),
+                'sockets' => array_values(array_filter((array) ($row['sockets'] ?? []), 'is_string')),
+            ];
+        }
+
+        return [
+            'active' => (bool) ($decoded['active'] ?? false),
+            'file' => is_string($decoded['file'] ?? null) ? $decoded['file'] : null,
+            'names' => $names,
+        ];
+    }
+
+    public const WILDCARDS_UNSUPPORTED = 'This server cannot report names under a wildcard yet: Cipi 5.23.0+ is required (cipi self-update, then cipi api update).';
+
+    /** A CLI before 5.23.0 does not know the command, and its sudoers refuse it. */
+    protected function wildcardsUnsupported(string $detail): ?string
+    {
+        return preg_match('/Use: cipi nginx |sudo: .*(not allowed|a password is required|a terminal is required)/i', $detail)
+            ? self::WILDCARDS_UNSUPPORTED
+            : null;
+    }
+
     /** @param  array{output?: string, exit_code: int}  $result */
     protected function assertApplied(array $result, string $fallback): void
     {

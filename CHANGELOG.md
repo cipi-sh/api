@@ -2,6 +2,31 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.52.0] - 2026-12-01
+
+For Cipi 5.23.0: WordPress and Symfony apps with zero-downtime releases, Laravel Rust apps and their toolchain, and the names Cipi holds under another app's wildcard.
+
+### Added
+
+- `POST /api/apps` creates the three new app types. `framework` names the type, as `cipi app create --framework=` does: `wordpress`, `symfony`, `laravel-rust` — next to the Node presets it already took, which stay what they were.
+  - **A repository is required** for the three, as for a Laravel app: each deploy is a release of it. The refusal says where an SFTP-only site goes (a custom app).
+  - **WordPress**: `docroot` is `web` (Bedrock) or nothing; `engine` is `mariadb` or nothing (WordPress has no other); a database named like the app unless `db` names another or `no_db` says none; `node_build` for its assets.
+  - **Symfony**: a database named like the app unless `db` names another or `no_db` says none, on `engine`; `docroot` when the front controller is not in `public`; `node_build` for Encore or Vite; `worker` (`true` for the `async` transport, or transport names separated by commas) and `scheduler: true` make its Messenger workers with the app — off unless sent.
+  - **Laravel Rust**: a server of the Node family (`node` is `ssr` or left out); it takes `build`, `health_path` and `node_version`, not `start`, `output` or `php`; a database named like the app unless `db` or `no_db`, on `engine`; `queue` and `scheduler`, both on unless `false`; `ssr: true` for Inertia server-side rendering (one app per server: the job refuses a second).
+  - `no_db` (boolean) is new, and also valid for custom and Node apps, where it is what sending no `db` already meant. Refused for a Laravel app, which always has its own database.
+  - Everything is checked before a job is queued, with the CLI's own rules (`CipiValidationService::frameworkAppError`): `422` with the reason, `503` on a core older than 5.23.0.
+- `PUT /api/apps/{name}` takes `queue`, `scheduler` and `ssr` (booleans) for a Laravel Rust app — `cipi app edit --queue=on|off --scheduler=on|off --ssr=on|off` — and refuses `node`, `start` and `output` for one: it starts the binary Cipi builds.
+- `GET /api/apps` and `GET /api/apps/{name}` say `framework`: `wordpress`, `symfony`, `laravel-rust`, or `null` for Laravel, custom and Node apps (a Node preset is not a type). A WordPress or Symfony app is `custom: true` as on the server; a Laravel Rust app is `node: true`, `node_mode: "ssr"`.
+- **`GET /api/rust`** (`node-view`): the Rust toolchain of the server (`cipi rust status --json`) — the stable Rust, the toolchains an app's `rust-toolchain.toml` pins with the apps that build with each, and every Laravel Rust app with `queue`, `scheduler`, `ssr`, `reverb` and its toolchain. **`POST /api/rust/install`**, **`/rust/update`** and **`/rust/prune`** (`node-runtimes-manage`) and **`POST /api/apps/{name}/rust/clean`** (`node-manage`, `409` for an app that is not a Laravel Rust app) are jobs: `rust-install`, `rust-update`, `rust-prune`, `rust-clean`. No route removes Rust.
+- **`GET /api/nginx/wildcards`** (`nginx-view`) and **`POST /api/nginx/wildcards/sync`** (`nginx-manage`): the names under another app's wildcard that Cipi holds until they have HTTPS (or HTTP/3) of their own — `name`, `wildcard`, `app`, `wildcard_app`, `https`, `http3`, `sockets` — and the guard written again for a vhost changed by hand. Both answer the report at once; `503`, with what is needed, on a core that does not know the command.
+- MCP: `AppCreate` takes the same types and fields, with the same checks; `RustStatus` and `NginxWildcards` read the two reports.
+- OpenAPI 1.52.0. `tests/standalone.php`: 800 checks.
+
+### Notes
+
+- The other routes of an app need nothing new: deploys, rollback, the `.env`, deploy-config (`migrate` for Symfony and Laravel Rust), logs, SSL, aliases, backups and the Node routes (`/apps/{name}/node`: status, restart, logs — a Laravel Rust app is one of theirs) already go through commands that know the types.
+- Still commands of the server, with no route: Reverb (`cipi app reverb`, for Laravel and Laravel Rust apps) and Symfony's workers after the app is created (`cipi worker add|remove`).
+
 ## [1.51.1] - 2026-11-29
 
 ### Fixed
