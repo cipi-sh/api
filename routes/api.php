@@ -204,6 +204,9 @@ Route::prefix('api')->middleware(['cipi.ip', 'auth:sanctum'])->group(function ()
     // SSL
     Route::post('/apps/{name}/ssl', [SslController::class, 'install'])->middleware('ability:ssl-manage');
     Route::post('/apps/{name}/ssl/force', [SslController::class, 'force'])->middleware('ability:ssl-manage');
+    Route::get('/apps/{name}/ssl/custom', [SslController::class, 'customShow'])->middleware('ability:ssl-manage');
+    Route::put('/apps/{name}/ssl/custom', [SslController::class, 'customInstall'])->middleware('ability:ssl-manage');
+    Route::delete('/apps/{name}/ssl/custom', [SslController::class, 'customRemove'])->middleware('ability:ssl-manage');
     Route::get('/ssl/dns', [SslController::class, 'dnsList'])->middleware('ability:ssl-manage');
     Route::put('/ssl/dns', [SslController::class, 'dnsSet'])->middleware('ability:ssl-manage');
     Route::delete('/ssl/dns/{account}', [SslController::class, 'dnsRemove'])->middleware('ability:ssl-manage');

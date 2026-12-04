@@ -44,8 +44,10 @@ class CipiSslDnsCliService
 
     /**
      * `cipi ssl install` command. `wildcard` null keeps what the certificate had last time.
+     * `replaceCustom` (Cipi CLI ≥ 5.25.0): the app is served with a certificate of the
+     * operator's own, and Let's Encrypt's takes its place once issued.
      */
-    public function installCommand(string $app, ?string $dns, ?string $account, ?bool $wildcard, bool $http): string
+    public function installCommand(string $app, ?string $dns, ?string $account, ?bool $wildcard, bool $http, bool $replaceCustom = false): string
     {
         $command = 'ssl install ' . escapeshellarg($app);
         if ($dns !== null) {
@@ -59,6 +61,9 @@ class CipiSslDnsCliService
         }
         if ($http) {
             $command .= ' --http';
+        }
+        if ($replaceCustom) {
+            $command .= ' --replace-custom';
         }
 
         return $command;

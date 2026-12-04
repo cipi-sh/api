@@ -12,7 +12,7 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Tool;
 
-#[Description('Install (or reissue) the Let\'s Encrypt certificate for an app. Optional DNS-01 via Cloudflare (dns=cloudflare, account from SslDnsList) with wildcard=true for *.<apex>; http=true goes back to HTTP-01. Without options a DNS-01 certificate is reissued over DNS-01 (Cipi ≥ 5.5.1). Dispatches an async job; poll JobShow.')]
+#[Description('Install (or reissue) the Let\'s Encrypt certificate for an app. Optional DNS-01 via Cloudflare (dns=cloudflare, account from SslDnsList) with wildcard=true for *.<apex>; http=true goes back to HTTP-01. Without options a DNS-01 certificate is reissued over DNS-01 (Cipi ≥ 5.5.1). An app served with a certificate of its own (SslCustomShow) is refused unless replace_custom=true (Cipi ≥ 5.25.0). Dispatches an async job; poll JobShow.')]
 class SslInstallTool extends Tool
 {
     public function __construct(
@@ -40,9 +40,10 @@ class SslInstallTool extends Tool
             return Response::text("Error: {$err}");
         }
 
-        $command = $this->dns->installCommand($name, $dns, $account, $wildcard, $http);
+        $replaceCustom = $request->get('replace_custom') === true;
+        $command = $this->dns->installCommand($name, $dns, $account, $wildcard, $http, $replaceCustom);
         $params = array_filter(
-            ['app' => $name, 'dns' => $dns, 'account' => $account, 'wildcard' => $wildcard, 'http' => $http ?: null],
+            ['app' => $name, 'dns' => $dns, 'account' => $account, 'wildcard' => $wildcard, 'http' => $http ?: null, 'replace_custom' => $replaceCustom ?: null],
             fn ($v) => $v !== null,
         );
         $job = $this->jobs->dispatch('ssl-install', $command, $params);
@@ -57,6 +58,7 @@ class SslInstallTool extends Tool
             'account' => $schema->string()->description('Cloudflare account name from SslDnsList (default: the account the certificate was issued with, else "default")'),
             'wildcard' => $schema->boolean()->description('true adds *.<apex> (needs DNS-01), false drops it; omit to keep the previous choice'),
             'http' => $schema->boolean()->description('Force HTTP-01 (e.g. move a DNS-01 certificate back to HTTP-01)'),
+            'replace_custom' => $schema->boolean()->description('The app is served with a certificate of its own: put Let\'s Encrypt\'s in its place (Cipi ≥ 5.25.0)'),
         ];
     }
 }

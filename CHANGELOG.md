@@ -2,6 +2,28 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.54.0] - 2026-12-04
+
+For Cipi 5.25.0: a certificate of your own for an app, next to the Let's Encrypt one.
+
+### Added
+
+- **`GET /api/apps/{name}/ssl/custom`** (`ssl-manage`), over `cipi ssl custom <app> --json`: `installed`, `active` (the app is served with it), `names`, `subject`, `issuer`, `self_signed`, `not_before`, `not_after`, `expires_at` (the same instant in ISO 8601), `days_left`, `chain_length`, `fingerprint_sha256`. Never the certificate, never the key.
+- **`PUT /api/apps/{name}/ssl/custom`** (`ssl-manage`): `certificate` and `private_key` in PEM, `chain` when the CA's certificates are not after the certificate. Installs it, or the next one over the one installed. **Synchronous**: the text goes to `cipi ssl custom <app> --pem-stdin` on standard input in the request that carries it — never on a command line, never in a job or the jobs table, never in an answer.
+  - What can be told from the text is a `422` before the CLI runs: not a PEM certificate, not a PEM key, a key in `certificate` or in `chain`, more than one key, a key with a passphrase, more than 256 KB.
+  - What only the CLI can tell is a `422` in its words: a key that is not the certificate's, an expired certificate or one not valid yet, one that is not valid for the app's domain, one nginx refuses (what was served before is back).
+  - `notes` is what the CLI warned about and did anyway: an alias the certificate does not cover, an expiry within 30 days, a certificate without its chain.
+- **`DELETE /api/apps/{name}/ssl/custom`** (`ssl-manage`), over `cipi ssl custom <app> --remove`: the app is served with its Let's Encrypt (or Cloudflare Origin CA) certificate again, or over `http://` when it has none — `notes` says which. `404` for an app that has none.
+- `POST /api/apps/{name}/ssl` takes **`replace_custom`**: Let's Encrypt's certificate takes the place of the one of your own, once issued (`cipi ssl install --replace-custom`). Without it, an app served with a certificate of its own is a `409` before a job is queued.
+- MCP: `SslCustomShow` (read-only); `SslInstall` takes `replace_custom`. No MCP tool installs a certificate: a private key does not go through a conversation.
+- OpenAPI 1.54.0. `tests/standalone.php`: 900 checks.
+
+### Notes
+
+- The three routes answer `503`, with the version they need, on a core older than 5.25.0 — before anything runs.
+- Nothing renews a certificate of your own: `days_left` and `expires_at` are what a panel shows, `cipi monitor` warns ahead on the server, and the next one is installed with the same `PUT`.
+- The certificates of the panels themselves (`cipi api ssl --cert= --key=`, `cipi gui ssl --cert= --key=`) are commands of the server, with no route: a request that replaces the certificate of the API it is made to cannot be answered over it.
+
 ## [1.53.0] - 2026-12-02
 
 For Cipi 5.24.0: the server's own domain, a Git webhook Cipi answers itself — so cipi/agent is optional — previews of a branch, public repositories that are not yours, and the `.env`, deploy options, commands and log of every type of app.

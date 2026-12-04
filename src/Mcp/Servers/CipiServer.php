@@ -103,6 +103,7 @@ use CipiApi\Mcp\Tools\ValkeyListTool;
 use CipiApi\Mcp\Tools\PhpListTool;
 use CipiApi\Mcp\Tools\ServerStatusTool;
 use CipiApi\Mcp\Tools\ServiceListTool;
+use CipiApi\Mcp\Tools\SslCustomShowTool;
 use CipiApi\Mcp\Tools\SslDnsListTool;
 use CipiApi\Mcp\Tools\SslForceTool;
 use CipiApi\Mcp\Tools\SslInstallTool;
@@ -223,6 +224,7 @@ class CipiServer extends Server
         SslInstallTool::class,
         SslForceTool::class,
         SslDnsListTool::class,
+        SslCustomShowTool::class,
         JobShowTool::class,
         AppLogsTool::class,
         ApiLogShowTool::class,

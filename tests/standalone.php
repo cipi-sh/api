@@ -1844,6 +1844,123 @@ namespace {
     $mcpCreate = (string) file_get_contents($root . '/src/Mcp/Tools/AppCreateTool.php');
     ok(str_contains($mcpCreate, "\$args[] = '--public';") && str_contains($mcpCreate, "'public' => \$schema->boolean()") && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/AppRunCommandsTool.php'), '$this->runner->commandsFor($name)'), 'MCP: AppCreate takes public; AppRunCommands suggests by type');
 
+    echo "--- 1.54.0 (Cipi 5.25.0): a certificate of your own for an app\n";
+    foreach (['CipiCustomCertService', 'CustomCertRefusedException', 'CipiSslDnsCliService'] as $c) {
+        require_once $root . '/src/Services/' . $c . '.php';
+    }
+    $CC = CipiApi\Services\CipiCustomCertService::class;
+    $certPem = "-----BEGIN CERTIFICATE-----\r\nMIIBleaf\r\n-----END CERTIFICATE-----\r\n";
+    $chainPem = "-----BEGIN CERTIFICATE-----\nMIIBintermediate\n-----END CERTIFICATE-----";
+    $keyPem = "-----BEGIN PRIVATE KEY-----\nMIIEsecret\n-----END PRIVATE KEY-----\n\n\n";
+    $rsaKey = "-----BEGIN RSA PRIVATE KEY-----\nMIIEold\n-----END RSA PRIVATE KEY-----\n";
+    $ver525 = new FakeVersion('5.25.0');
+    $info = ['app' => 'shop', 'active' => true, 'installed' => true, 'names' => ['shop.example.com', 'www.shop.example.com'], 'subject' => 'CN=shop.example.com', 'issuer' => 'CN=Example CA,O=Example',
+        'self_signed' => false, 'not_before' => 'Dec  4 00:00:00 2026 GMT', 'not_after' => 'Dec  4 23:59:59 2027 GMT', 'days_left' => 365, 'chain_length' => 2, 'fingerprint_sha256' => 'AB:CD'];
+
+    $cli = new SeqCli; $old = new $CC($cli, new FakeVersion('5.24.0'));
+    ok(str_starts_with((string) thrown(fn () => $old->show('shop')), 'RuntimeException: A certificate of your own needs Cipi 5.25.0+') && thrown(fn () => $old->install('shop', $certPem, $keyPem)) !== null
+        && thrown(fn () => $old->remove('shop')) !== null && $cli->ran === [] && $cli->texts === [], 'a core older than 5.25.0: refused with the version it needs, and nothing runs — no key is handed to a CLI that would not know what to do with it');
+    ok(thrown(fn () => (new $CC(new SeqCli, new FakeVersion(null)))->show('shop')) !== null, 'an unknown version counts as too old');
+
+    $cli = new SeqCli; $cc = new $CC($cli, $ver525);
+    $cli->queue = [$j($info)];
+    $got = $cc->show('shop');
+    ok($cli->ran === ["ssl custom 'shop' --json"], 'show: cipi ssl custom <app> --json');
+    ok($got['installed'] && $got['active'] && $got['names'] === ['shop.example.com', 'www.shop.example.com'] && $got['issuer'] === 'CN=Example CA,O=Example' && $got['days_left'] === 365 && $got['chain_length'] === 2
+        && $got['not_after'] === 'Dec  4 23:59:59 2027 GMT' && $got['expires_at'] === '2027-12-04T23:59:59Z' && $got['fingerprint_sha256'] === 'AB:CD' && $got['self_signed'] === false,
+        'show: names, issuer, dates as openssl prints them and the expiry in ISO 8601, days left, the length of the chain');
+    ok(! array_key_exists('certificate', $got) && ! array_key_exists('private_key', $got) && ! str_contains(json_encode($got), 'BEGIN'), 'show: never the certificate, never the key');
+    $cli->queue = [$j(['app' => 'shop', 'active' => false, 'installed' => false])];
+    $none = $cc->show('shop');
+    ok($none === ['app' => 'shop', 'installed' => false, 'active' => false, 'names' => [], 'subject' => null, 'issuer' => null, 'self_signed' => false, 'not_before' => null, 'not_after' => null, 'expires_at' => null, 'days_left' => null, 'chain_length' => 0, 'fingerprint_sha256' => null],
+        'show: an app with none says so with every field there');
+    $cli->queue = [$j(['app' => 'shop', 'active' => true, 'installed' => false])];
+    ok($cc->show('shop')['active'] === false, 'show: a flag without the files is not a certificate the app is served with');
+    $cli->queue = [$j(['installed' => true, 'active' => false] + $info)];
+    ok($cc->show('shop')['active'] === false, 'show: installed and not served (an entry that came with cipi sync) is told apart');
+    $cli->queue = [$txt("\e[0;31m[ERROR]\e[0m App 'nope' not found", 1)];
+    ok(thrown(fn () => $cc->show('nope')) === "RuntimeException: App 'nope' not found", 'show: the CLI\'s error is the message, without its colours');
+    $cli->queue = [$txt('Usage: cipi ssl {install|force|status|…}')];
+    ok(str_contains((string) thrown(fn () => $cc->show('shop')), 'invalid JSON'), 'show: what is not the report is not passed on as one');
+
+    echo "--- the text of a certificate, checked before the CLI is given a key\n";
+    ok($CC::pemError($certPem, $keyPem) === null && $CC::pemError($certPem . $chainPem, $rsaKey) === null && $CC::pemError($certPem, $keyPem, $chainPem) === null && $CC::pemError($certPem, $keyPem, '   ') === null,
+        'a certificate and its key; a full chain; an RSA key in the old format; the chain apart; an empty chain');
+    ok(str_contains((string) $CC::pemError('MIIBnotpem', $keyPem), "'certificate' is not a PEM certificate") && str_contains((string) $CC::pemError($keyPem, $keyPem), "'certificate' is not a PEM certificate"), 'what is not a PEM certificate is refused, and a .p12 is said to be converted first');
+    ok(str_contains((string) $CC::pemError($certPem . $keyPem, $keyPem), "'certificate' holds a private key"), 'a key pasted with the certificate is refused: it would be read from the wrong field');
+    ok(str_contains((string) $CC::pemError($certPem, $certPem), "'private_key' is not a PEM private key") && str_contains((string) $CC::pemError($certPem, 'secret'), "'private_key' is not a PEM private key"), 'what is not a PEM key is refused');
+    ok(str_contains((string) $CC::pemError($certPem, $keyPem . $rsaKey), 'more than one key'), 'two keys are refused');
+    ok(str_contains((string) $CC::pemError($certPem, "-----BEGIN ENCRYPTED PRIVATE KEY-----\nx\n-----END ENCRYPTED PRIVATE KEY-----\n"), 'passphrase')
+        && str_contains((string) $CC::pemError($certPem, "-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,00\n\nx\n-----END RSA PRIVATE KEY-----\n"), 'passphrase'), 'a key with a passphrase is refused in both formats, with the command that removes it');
+    ok(str_contains((string) $CC::pemError($certPem, $keyPem, $keyPem), "'chain' holds a private key") && str_contains((string) $CC::pemError($certPem, $keyPem, 'hello'), "'chain' is not a PEM certificate"), 'the chain takes certificates only');
+    ok(str_contains((string) $CC::pemError($certPem . str_repeat('A', $CC::MAX_BYTES), $keyPem), 'More than 256 KB'), 'more than the CLI reads is refused here');
+    ok(! str_contains((string) $CC::pemError($certPem, $keyPem . $rsaKey), 'MIIEsecret') && ! str_contains((string) $CC::pemError($certPem . $keyPem, $keyPem), 'MIIEsecret'), 'a refusal never quotes the key');
+    $pem = $CC::pem($certPem, $keyPem, $chainPem);
+    ok($pem === "-----BEGIN CERTIFICATE-----\nMIIBleaf\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\nMIIBintermediate\n-----END CERTIFICATE-----\n-----BEGIN PRIVATE KEY-----\nMIIEsecret\n-----END PRIVATE KEY-----\n",
+        'what the CLI reads: the certificate, its chain, the key — Windows line ends gone, each block ending with one newline');
+    ok($CC::blocks($pem) === ['CERTIFICATE', 'CERTIFICATE', 'PRIVATE KEY'], 'the blocks of a text, in order');
+
+    echo "--- installing and removing it\n";
+    $cli = new SeqCli; $cc = new $CC($cli, $ver525);
+    $out = "\e[0;36m→\e[0m Checking the certificate for shop.example.com...\n\e[0;32m✓\e[0m Certificate of your own installed for shop.example.com\n"
+        . "\e[1;33m[WARN]\e[0m The certificate is not valid for the alias old.example.com: browsers will warn there\n\e[1;33m[WARN]\e[0m It expires in 12 days\n  Nothing renews it";
+    $cli->queue = [$txt($out), $j($info)];
+    $done = $cc->install('shop', $certPem, $keyPem, $chainPem);
+    ok($cli->ran === ["ssl custom 'shop' --pem-stdin", "ssl custom 'shop' --json"], 'install: cipi ssl custom <app> --pem-stdin, then the certificate read back');
+    ok($cli->texts === [$pem], 'install: the certificate, the chain and the key on standard input, as one text');
+    ok(! str_contains(implode(' ', $cli->ran), 'PRIVATE') && ! str_contains(implode(' ', $cli->ran), 'MIIE'), 'install: nothing of the key on a command line');
+    ok($done['certificate']['active'] === true && $done['notes'] === ['The certificate is not valid for the alias old.example.com: browsers will warn there', 'It expires in 12 days'], 'install: the certificate, and what the CLI warned about and did anyway');
+    ok(! str_contains(json_encode($done), 'MIIE') && ! str_contains(json_encode($done), 'BEGIN'), 'install: the answer has neither the key nor the certificate');
+    $cli->ran = []; $cli->texts = [];
+    $cli->queue = [$txt("\e[0;36m→\e[0m Checking the certificate for shop.example.com...\n\e[0;31m[ERROR]\e[0m The private key is not the key of this certificate\n  Send the key the certificate was requested with.", 1)];
+    $refused = thrown(fn () => $cc->install('shop', $certPem, $keyPem));
+    ok($refused === 'CipiApi\Services\CustomCertRefusedException: The private key is not the key of this certificate Send the key the certificate was requested with.' && $cli->ran === ["ssl custom 'shop' --pem-stdin"],
+        'install: the CLI\'s refusal is the error, in its words with the hint under it — and nothing is read back as if it had worked');
+    $cli->ran = []; $cli->texts = [];
+    ok(str_starts_with((string) thrown(fn () => $cc->install('shop', $certPem, 'not a key')), 'CipiApi\Services\CustomCertRefusedException') && $cli->ran === [] && $cli->texts === [], 'install: what the text already says is wrong never reaches the CLI');
+    $cli->ran = []; $cli->texts = []; $cli->queue = [$txt('ok'), $j($info)];
+    $cc->install("a'b", $certPem, $keyPem);
+    ok($cli->ran[0] === "ssl custom 'a'\\''b' --pem-stdin", 'install: the app name is quoted for the shell');
+    $cli->ran = []; $cli->queue = [$txt("\e[0;32m✓\e[0m Certificate of your own removed from 'shop'\n\e[0;32m[INFO]\e[0m 'shop' is served with its Let's Encrypt certificate again"), $j(['app' => 'shop', 'active' => false, 'installed' => false])];
+    $gone = $cc->remove('shop');
+    ok($cli->ran === ["ssl custom 'shop' --remove", "ssl custom 'shop' --json"] && $gone['certificate']['installed'] === false && $gone['notes'] === [], 'remove: cipi ssl custom <app> --remove, then what is left');
+    $cli->ran = []; $cli->queue = [$txt("\e[0;32m✓\e[0m removed\n\e[1;33m[WARN]\e[0m 'shop' has no certificate now: it answers on http:// only"), $j(['app' => 'shop', 'active' => false, 'installed' => false])];
+    ok($cc->remove('shop')['notes'] === ["'shop' has no certificate now: it answers on http:// only"], 'remove: an app left without a certificate is told in the notes');
+    $cli->queue = [$txt('[ERROR] nginx refused the vhost', 1)];
+    ok(thrown(fn () => $cc->remove('shop')) === 'CipiApi\Services\CustomCertRefusedException: nginx refused the vhost', 'remove: a refusal is the error');
+
+    $plainCli = new CipiApi\Services\CipiCliService;
+    ok($plainCli->commandIsPermitted("ssl custom 'shop' --pem-stdin") && $plainCli->commandIsPermitted("ssl custom 'shop' --json") && $plainCli->commandIsPermitted("ssl custom 'shop' --remove"), 'the three commands are on the allow-list');
+    $dns = new CipiApi\Services\CipiSslDnsCliService(new SeqCli);
+    ok($dns->installCommand('shop', null, null, null, false) === "ssl install 'shop'" && $dns->installCommand('shop', null, null, null, false, true) === "ssl install 'shop' --replace-custom"
+        && $dns->installCommand('shop', 'cloudflare', 'main', true, false, true) === "ssl install 'shop' --dns='cloudflare' --account='main' --wildcard --replace-custom", 'ssl install: --replace-custom only when asked, after the other options');
+
+    $routes = (string) file_get_contents($root . '/routes/api.php');
+    $want = ["Route::get('/apps/{name}/ssl/custom', [SslController::class, 'customShow'])->middleware('ability:ssl-manage');", "Route::put('/apps/{name}/ssl/custom', [SslController::class, 'customInstall'])->middleware('ability:ssl-manage');",
+        "Route::delete('/apps/{name}/ssl/custom', [SslController::class, 'customRemove'])->middleware('ability:ssl-manage');"];
+    ok(array_filter($want, fn ($r) => ! str_contains($routes, $r)) === [], 'routes: GET, PUT and DELETE /apps/{name}/ssl/custom under ssl-manage');
+    $sctl = (string) file_get_contents($root . '/src/Http/Controllers/SslController.php');
+    $from = strpos($sctl, 'public function customInstall'); $to = strpos($sctl, 'protected function servedWithCustom');
+    $customPart = substr($sctl, $from, $to - $from);
+    ok($from !== false && $to !== false && ! str_contains($customPart, 'dispatch(') && str_contains($customPart, '$this->custom->install(') && str_contains($customPart, '$this->custom->remove('),
+        'the controller installs and removes in the request: a private key is never given to a job');
+    ok(str_contains($sctl, "'replace_custom' => 'nullable|boolean'") && str_contains($sctl, '! $replaceCustom && $this->servedWithCustom($name)') && str_contains($sctl, '], 409);')
+        && str_contains($sctl, '$this->version->atLeast(CipiCustomCertService::MIN_CIPI)'), 'POST /apps/{name}/ssl: an app served with a certificate of its own is a 409 unless replace_custom — asked only of a core that knows them');
+    ok(str_contains($customPart, 'CustomCertRefusedException $e') && str_contains($customPart, '], 422);') && str_contains($customPart, '], 503);') && str_contains($customPart, "has no certificate of its own\"], 404);"),
+        'the answers: 422 for a refusal, 503 for a core that is too old, 404 for a removal with nothing to remove');
+    $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    $op = $spec['paths']['/apps/{name}/ssl/custom'] ?? [];
+    ok(version_compare($spec['info']['version'], '1.54.0', '>=') && isset($op['get'], $op['put'], $op['delete']) && ($op['put']['requestBody']['content']['application/json']['schema']['$ref'] ?? '') === '#/components/schemas/SslCustomInstallRequest'
+        && ($spec['components']['schemas']['SslCustomInstallRequest']['required'] ?? []) === ['certificate', 'private_key'] && isset($spec['components']['schemas']['SslCustomCertificate']['properties']['expires_at'])
+        && isset($spec['components']['schemas']['SslInstallRequest']['properties']['replace_custom'], $spec['paths']['/apps/{name}/ssl']['post']['responses']['409']), 'OpenAPI 1.54.0: the three operations, their schemas, replace_custom and the 409 of the Let\'s Encrypt install');
+    $refs = []; array_walk_recursive($spec, function ($v, $k) use (&$refs) { if ($k === '$ref') { $refs[$v] = true; } });
+    $missing = array_filter(array_keys($refs), function ($r) use ($spec) { $n = $spec; foreach (array_slice(explode('/', $r), 1) as $part) { if (! isset($n[$part])) { return true; } $n = $n[$part]; } return false; });
+    ok($missing === [], 'OpenAPI: every $ref points at something' . ($missing ? ': ' . implode(', ', $missing) : ''));
+    $mcp = (string) file_get_contents($root . '/src/Mcp/Servers/CipiServer.php');
+    $tool = (string) file_get_contents($root . '/src/Mcp/Tools/SslCustomShowTool.php');
+    ok(str_contains($mcp, 'SslCustomShowTool::class') && str_contains($tool, '#[IsReadOnly]') && ! str_contains($mcp, 'SslCustomInstall') && ! is_file($root . '/src/Mcp/Tools/SslCustomInstallTool.php')
+        && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/SslInstallTool.php'), "\$request->get('replace_custom') === true"), 'MCP: the certificate is read, never installed — a private key does not go through a conversation; SslInstall takes replace_custom');
+
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);
 }
