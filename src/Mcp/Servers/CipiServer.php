@@ -40,6 +40,7 @@ use CipiApi\Mcp\Tools\PreviewCreateTool;
 use CipiApi\Mcp\Tools\PreviewDeleteTool;
 use CipiApi\Mcp\Tools\PreviewListTool;
 use CipiApi\Mcp\Tools\ServerDomainShowTool;
+use CipiApi\Mcp\Tools\GoStatusTool;
 use CipiApi\Mcp\Tools\RustStatusTool;
 use CipiApi\Mcp\Tools\NodeStatusTool;
 use CipiApi\Mcp\Tools\PackageListTool;
@@ -103,6 +104,7 @@ use CipiApi\Mcp\Tools\ValkeyListTool;
 use CipiApi\Mcp\Tools\PhpListTool;
 use CipiApi\Mcp\Tools\ServerStatusTool;
 use CipiApi\Mcp\Tools\ServiceListTool;
+use CipiApi\Mcp\Tools\SslCustomShowTool;
 use CipiApi\Mcp\Tools\SslDnsListTool;
 use CipiApi\Mcp\Tools\SslForceTool;
 use CipiApi\Mcp\Tools\SslInstallTool;
@@ -185,6 +187,7 @@ class CipiServer extends Server
         NodeStatusTool::class,
         NodeRestartTool::class,
         RustStatusTool::class,
+        GoStatusTool::class,
         NginxWildcardsTool::class,
         ServerDomainShowTool::class,
         AppWebhookShowTool::class,
@@ -223,6 +226,7 @@ class CipiServer extends Server
         SslInstallTool::class,
         SslForceTool::class,
         SslDnsListTool::class,
+        SslCustomShowTool::class,
         JobShowTool::class,
         AppLogsTool::class,
         ApiLogShowTool::class,

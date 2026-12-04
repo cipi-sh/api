@@ -22,7 +22,7 @@ class AppRunController extends Controller
                 'commands' => $this->runner->allowedCommands(),
                 'notes' => [
                     'Non-interactive only: editors, pagers, shells, and REPLs are not allowed.',
-                    'Runs as the app user in the live release (Laravel, WordPress, Symfony, Node, Laravel Rust), htdocs/ (custom), or home.',
+                    'Runs as the app user in the live release (Laravel, WordPress, Symfony, Node, Laravel Rust, Laravel Go), htdocs/ (custom), or home.',
                     'wp is WP-CLI (cipi package install wp-cli); Symfony\'s console is `php bin/console …`; php is the app\'s own PHP.',
                     'What is worth running in one app: GET /api/apps/{name}/run-commands.',
                 ],

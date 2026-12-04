@@ -11,7 +11,7 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Tool;
 
-#[Description('Create a new app: Laravel (default), custom (SFTP/classic deploy), Node frontend (spa/static/ssr via node/framework, Cipi 5.4.0+), or — with framework, Cipi 5.23.0+ — WordPress (wordpress), Symfony (symfony) with zero-downtime releases from Git, or Laravel Rust (laravel-rust, experimental). Optional env label (production by default, e.g. staging; Cipi 5.8.0+ reads cipi-<env>.yml before cipi.yml). Validates domain/username/PHP/env synchronously and dispatches async job. Returns job_id for polling. The job result reports repository_access: whether the deploy key can read the repository (Cipi 5.6.0+).')]
+#[Description('Create a new app: Laravel (default), custom (SFTP/classic deploy), Node frontend (spa/static/ssr via node/framework, Cipi 5.4.0+), or — with framework, Cipi 5.23.0+ — WordPress (wordpress), Symfony (symfony) with zero-downtime releases from Git, Laravel Rust (laravel-rust, experimental) or, with Cipi 5.25.0+, Laravel Go (laravel-go, experimental). Optional env label (production by default, e.g. staging; Cipi 5.8.0+ reads cipi-<env>.yml before cipi.yml). Validates domain/username/PHP/env synchronously and dispatches async job. Returns job_id for polling. The job result reports repository_access: whether the deploy key can read the repository (Cipi 5.6.0+).')]
 class AppCreateTool extends Tool
 {
     public function __construct(
@@ -54,7 +54,8 @@ class AppCreateTool extends Tool
         $framework = is_string($request->get('framework')) && $request->get('framework') !== '' ? $request->get('framework') : null;
         // A framework that is WordPress or Symfony is a PHP app; laravel-rust is a Node-family server (Cipi 5.23.0+).
         $phpFw = $this->validator->phpFramework($framework);
-        $isRust = $this->validator->isRustFramework($framework);
+        $isRust = $this->validator->isCompiledFramework($framework);   // Laravel Rust or Laravel Go
+        $goMain = is_string($request->get('go_main')) && trim($request->get('go_main')) !== '' ? trim($request->get('go_main')) : null;
         $isNode = $node !== null || ($framework !== null && $phpFw === null);
         $noDb = (bool) $request->get('no_db', false);
         // A public repository that is not yours (Cipi 5.24.0+): read over https, no key, no webhook.
@@ -106,7 +107,7 @@ class AppCreateTool extends Tool
                 'framework' => $framework, 'custom' => $custom, 'octane' => $octane, 'node' => $node,
                 'repository' => $repository, 'docroot' => $docroot, 'engine' => $engine, 'db' => $db, 'no_db' => $noDb,
                 'php' => $isRust ? $request->get('php') : null, 'queue' => $rustQueue, 'scheduler' => $rustScheduler,
-                'ssr' => $ssr, 'worker' => $worker,
+                'ssr' => $ssr, 'worker' => $worker, 'go_main' => $goMain,
                 'node_version' => $request->get('node_version'), 'build' => $request->get('build'), 'start' => $request->get('start'),
                 'output' => $request->get('output'), 'health_path' => $request->get('health_path'),
             ]);
@@ -114,7 +115,9 @@ class AppCreateTool extends Tool
                 return Response::text("Error: {$err}");
             }
         } elseif ($rustQueue !== null || $rustScheduler !== null || $ssr) {
-            return Response::text('Error: queue, scheduler and ssr are for Laravel Rust apps (framework: laravel-rust); a Symfony app takes worker and scheduler');
+            return Response::text('Error: queue, scheduler and ssr are for Laravel Rust and Laravel Go apps (framework: laravel-rust, laravel-go); a Symfony app takes worker and scheduler');
+        } elseif ($goMain !== null) {
+            return Response::text('Error: go_main is for Laravel Go apps (framework: laravel-go)');
         } elseif ($worker !== null) {
             return Response::text('Error: worker is for Symfony apps (framework: symfony)');
         } elseif ($noDb && ! $isNode && ! $custom) {
@@ -235,6 +238,9 @@ class AppCreateTool extends Tool
         if ($isRust && $ssr) {
             $args[] = '--ssr';
         }
+        if ($goMain !== null) {
+            $args[] = '--go-main=' . escapeshellarg($goMain);
+        }
         if ($phpFw === 'symfony' && $worker !== null) {
             $args[] = '--worker=' . escapeshellarg($worker);
         }
@@ -268,13 +274,14 @@ class AppCreateTool extends Tool
             'db' => $schema->string()->description('Custom, Node, WordPress, Symfony and Laravel Rust apps (Cipi 5.18.0+): the name of a new database to create with the app and link to it — user of the same name, generated password in the job result. A Laravel app always gets its own database; a WordPress and a Laravel Rust app get one named like the app unless no_db.'),
             'no_db' => $schema->boolean()->description('No database with the app (WordPress, Symfony, Laravel Rust, custom, Node). Not with db.'),
             'public' => $schema->boolean()->description('The repository is a public one that is not yours (Cipi 5.24.0+): read over https, no deploy key and no webhook on it, so the app deploys by hand (AppDeploy) and never on push.'),
-            'queue' => $schema->boolean()->description('Laravel Rust apps: false for no queue worker (on by default)'),
-            'scheduler' => $schema->boolean()->description('Laravel Rust apps: false for no scheduler (on by default). Symfony apps: true for a worker on the Scheduler transport, scheduler_default (off by default)'),
-            'ssr' => $schema->boolean()->description('Laravel Rust apps: Inertia server-side rendering, a Node process beside the app. One app per server.'),
+            'queue' => $schema->boolean()->description('Laravel Rust and Laravel Go apps: false for no queue worker (on by default)'),
+            'scheduler' => $schema->boolean()->description('Laravel Rust and Laravel Go apps: false for no scheduler (on by default). Symfony apps: true for a worker on the Scheduler transport, scheduler_default (off by default)'),
+            'ssr' => $schema->boolean()->description('Laravel Rust and Laravel Go apps: Inertia server-side rendering, a Node process beside the app. Laravel Rust: one app per server; Laravel Go: each app on a port of its own.'),
+            'go_main' => $schema->string()->description('Laravel Go apps (Cipi 5.25.0+): the main package when it is not the repository\'s root, e.g. ./cmd/server'),
             'worker' => $schema->string()->description('Symfony apps: Messenger transports to run a worker for, separated by commas (async, or high,async). Off by default.'),
             'octane' => $schema->boolean()->description('Serve Laravel via Octane (FrankenPHP) instead of PHP-FPM. Requires Cipi 5.0+, laravel/octane in the repo. Not compatible with custom apps.'),
             'node' => $schema->string()->description('Create a Node frontend app: spa, static or ssr (Cipi 5.4.0+). Not compatible with custom/octane/engine/php.'),
-            'framework' => $schema->string()->description('Node framework preset: next, nuxt, sveltekit, astro, remix or vite (fills mode/build/start/output defaults). Or an app type of its own (Cipi 5.23.0+, repository required): wordpress (zero-downtime releases from Git; docroot web for Bedrock; MySQL/MariaDB), symfony (releases, Doctrine migrations; db to create a database), laravel-rust (Laravel for Rust, compiled on deploy, blue/green; experimental).'),
+            'framework' => $schema->string()->description('Node framework preset: next, nuxt, sveltekit, astro, remix or vite (fills mode/build/start/output defaults). Or an app type of its own (Cipi 5.23.0+, repository required): wordpress (zero-downtime releases from Git; docroot web for Bedrock; MySQL/MariaDB), symfony (releases, Doctrine migrations; db to create a database), laravel-rust (Laravel for Rust, compiled on deploy, blue/green; experimental), laravel-go (Laravel for Go, the same way with go build; Cipi 5.25.0+; experimental).'),
             'node_version' => $schema->string()->description('Node major for the app (even LTS major, e.g. 22 or 24)'),
             'build' => $schema->string()->description('Node build command (npm/npx/yarn/pnpm/bun/node + args)'),
             'start' => $schema->string()->description('Start command for ssr apps (Node runner + args, e.g. "npm run start")'),

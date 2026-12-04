@@ -23,7 +23,7 @@ class ArtisanController extends Controller
             return response()->json(['error' => "App '{$name}' not found"], 404);
         }
         // A Laravel Rust app has its commands compiled in: `cipi app artisan` runs them.
-        if ($this->validator->isCustomApp($name) && ! $this->validator->isRustApp($name)) {
+        if ($this->validator->isCustomApp($name) && ! $this->validator->isCompiledApp($name)) {
             return response()->json(['error' => "App '{$name}' is a custom app and has no Artisan"], 422);
         }
 

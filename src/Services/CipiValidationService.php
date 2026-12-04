@@ -609,6 +609,18 @@ class CipiValidationService
         return $this->getAppFramework($name) === self::RUST_FRAMEWORK;
     }
 
+    /** A Laravel Go app: in the Node family, compiled with the server's Go (Cipi CLI ≥ 5.25.0). */
+    public function isGoApp(string $name): bool
+    {
+        return $this->getAppFramework($name) === self::GO_FRAMEWORK;
+    }
+
+    /** Laravel Rust or Laravel Go: the app is a binary Cipi builds, with its commands compiled in. */
+    public function isCompiledApp(string $name): bool
+    {
+        return $this->isCompiledFramework($this->getAppFramework($name));
+    }
+
     /**
      * Node mode for a Node app (`spa`, `static`, `ssr`), or null.
      */
@@ -693,6 +705,14 @@ class CipiValidationService
 
     public const RUST_FRAMEWORK = 'laravel-rust';
 
+    /** Laravel Go apps: `cipi app create --framework=laravel-go` (Cipi CLI ≥ 5.25.0). */
+    public const GO_FRAMEWORK = 'laravel-go';
+
+    public const GO_MIN_CIPI = '5.25.0';
+
+    /** The main package of a Laravel Go app when it is not the repository's root: `./cmd/server`. */
+    public const GO_MAIN_PATTERN = '/^\.\/[A-Za-z0-9_][A-Za-z0-9_.\/-]{0,127}$/';
+
     /** `wordpress` or `symfony` when the request names one, null otherwise. */
     public function phpFramework(mixed $framework): ?string
     {
@@ -704,9 +724,37 @@ class CipiValidationService
         return $framework === self::RUST_FRAMEWORK;
     }
 
+    public function isGoFramework(mixed $framework): bool
+    {
+        return $framework === self::GO_FRAMEWORK;
+    }
+
+    /**
+     * Laravel Rust or Laravel Go: an app compiled at every deploy into a binary
+     * that serves HTTP itself, in the Node family (blue/green), with a queue
+     * worker, a scheduler and Inertia SSR of its own.
+     */
+    public function isCompiledFramework(mixed $framework): bool
+    {
+        return $this->isRustFramework($framework) || $this->isGoFramework($framework);
+    }
+
+    /** What is wrong with a `go_main`, or null: `.` or a directory of the repository, `./cmd/server`. */
+    public function goMainError(mixed $main): ?string
+    {
+        if ($main === null || $main === '' || $main === '.') {
+            return null;
+        }
+        if (! is_string($main) || ! preg_match(self::GO_MAIN_PATTERN, $main) || str_contains($main, '..')) {
+            return "Invalid 'go_main': the main package as a directory of the repository, e.g. ./cmd/server";
+        }
+
+        return null;
+    }
+
     public function frameworkLabel(string $framework): string
     {
-        return ['wordpress' => 'WordPress', 'symfony' => 'Symfony', self::RUST_FRAMEWORK => 'Laravel Rust'][$framework] ?? $framework;
+        return ['wordpress' => 'WordPress', 'symfony' => 'Symfony', self::RUST_FRAMEWORK => 'Laravel Rust', self::GO_FRAMEWORK => 'Laravel Go'][$framework] ?? $framework;
     }
 
     /**
@@ -719,13 +767,23 @@ class CipiValidationService
     {
         $framework = $f['framework'] ?? null;
         $phpFw = $this->phpFramework($framework);
-        $rust = $this->isRustFramework($framework);
+        // Laravel Rust and Laravel Go take the same things; what differs is said by name.
+        $rust = $this->isCompiledFramework($framework);
         if ($phpFw === null && ! $rust) {
             return null;
         }
         $label = $this->frameworkLabel((string) $framework);
-        if ($this->cipiVersion !== null && ! $this->cipiVersion->atLeast(self::APP_FRAMEWORKS_MIN_CIPI)) {
-            return "A {$label} app needs Cipi " . self::APP_FRAMEWORKS_MIN_CIPI . '+ on the server (cipi self-update).';
+        $minCipi = $this->isGoFramework($framework) ? self::GO_MIN_CIPI : self::APP_FRAMEWORKS_MIN_CIPI;
+        if ($this->cipiVersion !== null && ! $this->cipiVersion->atLeast($minCipi)) {
+            return "A {$label} app needs Cipi {$minCipi}+ on the server (cipi self-update).";
+        }
+        if (isset($f['go_main']) && $f['go_main'] !== '' && $f['go_main'] !== null) {
+            if (! $this->isGoFramework($framework)) {
+                return "'go_main' is for Laravel Go apps";
+            }
+            if ($err = $this->goMainError($f['go_main'])) {
+                return $err;
+            }
         }
         $filled = static fn (string $k): bool => isset($f[$k]) && $f[$k] !== '' && $f[$k] !== false;
         if ($filled('custom') || $filled('octane')) {
@@ -740,21 +798,21 @@ class CipiValidationService
         }
         if ($rust) {
             if ($filled('node') && $f['node'] !== 'ssr') {
-                return "A Laravel Rust app is a server: 'node' does not apply (it is created as ssr)";
+                return "A {$label} app is a server: 'node' does not apply (it is created as ssr)";
             }
             foreach (['start', 'output'] as $k) {
                 if ($filled($k)) {
-                    return "'{$k}' is not for Laravel Rust apps: the app starts the binary Cipi builds";
+                    return "'{$k}' is not for {$label} apps: the app starts the binary Cipi builds";
                 }
             }
             if ($filled('php')) {
-                return 'PHP version does not apply to Laravel Rust apps';
+                return "PHP version does not apply to {$label} apps";
             }
             if ($noDb && $filled('engine')) {
                 return "'engine' names the engine of the app's database: not with 'no_db'";
             }
             if ($filled('worker')) {
-                return "'worker' is for Symfony apps (a Laravel Rust app has 'queue')";
+                return "'worker' is for Symfony apps (a {$label} app has 'queue')";
             }
 
             return null;
@@ -768,10 +826,10 @@ class CipiValidationService
             }
         }
         if (array_key_exists('queue', $f) && $f['queue'] !== null) {
-            return "'queue' is for Laravel Rust apps (a Symfony app takes 'worker')";
+            return "'queue' is for Laravel Rust and Laravel Go apps (a Symfony app takes 'worker')";
         }
         if ($filled('ssr')) {
-            return "'ssr' is for Laravel Rust apps";
+            return "'ssr' is for Laravel Rust and Laravel Go apps";
         }
         // Symfony: Messenger workers and the Scheduler's, made with the app.
         if ($phpFw !== 'symfony') {
@@ -779,7 +837,7 @@ class CipiValidationService
                 return "'worker' is for Symfony apps";
             }
             if (array_key_exists('scheduler', $f) && $f['scheduler'] !== null) {
-                return "'scheduler' is for Symfony and Laravel Rust apps: WordPress's cron already runs from the app's crontab";
+                return "'scheduler' is for Symfony, Laravel Rust and Laravel Go apps: WordPress's cron already runs from the app's crontab";
             }
         } elseif ($filled('worker') && ! preg_match('/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}(,[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}){0,7}$/', (string) $f['worker'])) {
             return "Invalid 'worker': Messenger transport names separated by commas, e.g. async or high,async";
@@ -811,7 +869,9 @@ class CipiValidationService
             return $fw;
         }
 
-        return ($app['node_framework'] ?? null) === self::RUST_FRAMEWORK ? self::RUST_FRAMEWORK : null;
+        $nodeFw = $app['node_framework'] ?? null;
+
+        return $this->isCompiledFramework($nodeFw) ? $nodeFw : null;
     }
 
     public function nodeFrameworkError(?string $framework): ?string

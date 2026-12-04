@@ -94,6 +94,10 @@ class CipiCliService
         'ssl dns list',
         'ssl dns set',
         'ssl dns remove',
+        // Cipi CLI ≥ 5.25.0: a certificate of the operator's own for an app.
+        // It and its private key go on standard input (runWithText,
+        // --pem-stdin): never on this command line, never in a job.
+        'ssl custom ',
         // Cipi CLI ≥ 5.5.0 (API sudoers ≥ 5.5.2): `disk --json`, `disk db --json`
         'disk',
         // Cipi CLI ≥ 5.6.4 (API sudoers ≥ 5.6.4): `yml plan --json`, `yml apply --yes`, `yml auto`
@@ -213,6 +217,12 @@ class CipiCliService
         'rust update',
         'rust prune',
         'rust clean ',
+        // Cipi CLI ≥ 5.25.0: the Go of Laravel Go apps — read, installed, updated,
+        // an app's caches removed. Not `go remove` (the sudoers have none).
+        'go status --json',
+        'go install',
+        'go update',
+        'go clean ',
         // Cipi CLI ≥ 5.17.0 (API sudoers ≥ 5.17.0): the nginx page cache of an
         // app; an Octane app's PHP by its number and its restart; how
         // notifications read; Valkey per app. `valkey flush-shared` is spelled

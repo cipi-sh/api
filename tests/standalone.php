@@ -1549,14 +1549,14 @@ namespace {
         && $v523->frameworkAppError($wp + ['docroot' => '/web/']) === null, 'WordPress: PostgreSQL refused; a docroot is web or nothing');
     ok(str_contains((string) $v523->frameworkAppError($wp + ['custom' => true]), 'cannot be combined with custom or octane') && str_contains((string) $v523->frameworkAppError($wp + ['octane' => 'frankenphp']), 'cannot be combined')
         && str_contains((string) $v523->frameworkAppError($wp + ['node' => 'ssr']), "'node' is for Node apps") && str_contains((string) $v523->frameworkAppError($wp + ['start' => 'node x']), "'start' requires a Node app")
-        && str_contains((string) $v523->frameworkAppError($wp + ['queue' => false]), "'queue' is for Laravel Rust apps"), 'not with custom, octane, node, a Node field or a Laravel Rust one');
+        && str_contains((string) $v523->frameworkAppError($wp + ['queue' => false]), "'queue' is for Laravel Rust and Laravel Go apps"), 'not with custom, octane, node, a Node field or a Laravel Rust one');
     $sf = ['framework' => 'symfony', 'repository' => 'git@github.com:acme/api.git'];
     ok($v523->frameworkAppError($sf) === null && $v523->frameworkAppError($sf + ['db' => 'api', 'engine' => 'pgsql', 'docroot' => 'public']) === null
         && $v523->frameworkAppError($sf + ['engine' => 'pgsql']) === null && str_contains((string) $v523->frameworkAppError($sf + ['engine' => 'pgsql', 'no_db' => true]), "not with 'no_db'")
         && str_contains((string) $v523->frameworkAppError($sf + ['db' => 'api', 'no_db' => true]), 'exclude each other'), 'Symfony: a database named after the app unless no_db (engine alone names its engine); db with no_db, or engine with no_db, refused');
     ok($v523->frameworkAppError($sf + ['worker' => 'async', 'scheduler' => true]) === null && $v523->frameworkAppError($sf + ['worker' => 'high,async']) === null
         && str_contains((string) $v523->frameworkAppError($sf + ['worker' => 'a b;c']), "Invalid 'worker'") && str_contains((string) $v523->frameworkAppError($sf + ['queue' => true]), "a Symfony app takes 'worker'")
-        && str_contains((string) $v523->frameworkAppError($sf + ['ssr' => true]), "'ssr' is for Laravel Rust apps")
+        && str_contains((string) $v523->frameworkAppError($sf + ['ssr' => true]), "'ssr' is for Laravel Rust and Laravel Go apps")
         && str_contains((string) $v523->frameworkAppError($wp + ['worker' => 'async']), "'worker' is for Symfony apps") && str_contains((string) $v523->frameworkAppError($wp + ['scheduler' => true]), "WordPress's cron already runs")
         && $v523->frameworkAppError(['framework' => 'laravel-rust', 'repository' => 'git@github.com:acme/f.git', 'ssr' => true]) === null
         && str_contains((string) $v523->frameworkAppError(['framework' => 'laravel-rust', 'repository' => 'git@github.com:acme/f.git', 'worker' => 'async']), "a Laravel Rust app has 'queue'"),
@@ -1582,7 +1582,7 @@ namespace {
         && str_contains($actl, "\$args[] = '--ssr';") && str_contains($actl, "\$args[] = '--worker=' . escapeshellarg(\$worker);") && str_contains($actl, "\$args[] = '--scheduler';"),
         'the controller: WordPress and Symfony are not Node requests; the type is checked before the job; no_db, queue, scheduler, ssr and worker become their flags and nothing else');
     ok(str_contains($actl, "'framework' => \$this->validator->getAppFramework(\$name),") && str_contains($actl, "\$app['framework'] = \$this->validator->getAppFramework(\$name);"), 'GET /api/apps and /api/apps/{name} say framework');
-    ok(str_contains($actl, "\$rustFields[\$key] = \$request->boolean(\$key) ? 'on' : 'off';") && str_contains($actl, "'queue', 'scheduler' and 'ssr' only apply to Laravel Rust apps") && str_contains($actl, "foreach (['queue', 'scheduler', 'ssr'] as \$key)") && str_contains($actl, "does not apply to a Laravel Rust app"), 'PUT /api/apps/{name}: queue, scheduler and ssr for a Laravel Rust app (--queue=on|off…); node, start, output refused for it');
+    ok(str_contains($actl, "\$rustFields[\$key] = \$request->boolean(\$key) ? 'on' : 'off';") && str_contains($actl, "'queue', 'scheduler' and 'ssr' only apply to Laravel Rust and Laravel Go apps") && str_contains($actl, "foreach (['queue', 'scheduler', 'ssr'] as \$key)") && str_contains($actl, "does not apply to a Laravel Rust or Laravel Go app"), 'PUT /api/apps/{name}: queue, scheduler and ssr for a Laravel Rust app (--queue=on|off…); node, start, output refused for it');
     $mcpCreate = (string) file_get_contents($root . '/src/Mcp/Tools/AppCreateTool.php');
     ok(str_contains($mcpCreate, '$this->validator->frameworkAppError([') && str_contains($mcpCreate, "'no_db' => \$schema->boolean()") && str_contains($mcpCreate, "\$params['framework'] = \$phpFw;") && str_contains($mcpCreate, 'laravel-rust'), 'MCP AppCreate: the same types, the same checks');
 
@@ -1629,7 +1629,7 @@ namespace {
     $GLOBALS['CFG']['cipi.apps_json'] = $prevApps;
     $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
     $acr = $spec['components']['schemas']['AppCreateRequest']['properties'];
-    ok(version_compare($spec['info']['version'], '1.52.0', '>=') && array_slice($acr['framework']['enum'], -3) === ['wordpress', 'symfony', 'laravel-rust'] && isset($acr['no_db'], $acr['queue'], $acr['scheduler'])
+    ok(version_compare($spec['info']['version'], '1.52.0', '>=') && array_slice(array_values(array_diff($acr['framework']['enum'], ['laravel-go'])), -3) === ['wordpress', 'symfony', 'laravel-rust'] && isset($acr['no_db'], $acr['queue'], $acr['scheduler'])
         && isset($spec['components']['schemas']['AppEditRequest']['properties']['queue'], $spec['components']['schemas']['AppEditRequest']['properties']['scheduler']), 'OpenAPI 1.52.0: the three frameworks, no_db, queue and scheduler on create; queue and scheduler on edit');
 
     echo "--- 1.53.0 (Cipi 5.24.0): the server's domain, webhooks for every type, previews, each type's commands, logs and .env\n";
@@ -1696,7 +1696,7 @@ namespace {
         && thrown(fn () => $run->validateCommand('wp cli version')) === null && thrown(fn () => $run->validateCommand('wp db check')) === null, '…wp: no shell, no editor, no prompt, no database console — and wp cli version is none of those');
     $bad = [];
     foreach (CipiApi\Services\CipiAppRunService::SUGGESTED as $kind => $list) { foreach ($list as $cmd) { if (thrown(fn () => $run->validateCommand($cmd)) !== null) { $bad[] = "{$kind}: {$cmd}"; } } }
-    ok($bad === [] && array_keys(CipiApi\Services\CipiAppRunService::SUGGESTED) === ['laravel', 'wordpress', 'symfony', 'laravel-rust', 'node', 'custom'], 'every suggestion, for every kind of app, passes the checks a command is put through: ' . implode('; ', $bad));
+    ok($bad === [] && array_keys(CipiApi\Services\CipiAppRunService::SUGGESTED) === ['laravel', 'wordpress', 'symfony', 'laravel-rust', 'laravel-go', 'node', 'custom'], 'every suggestion, for every kind of app, passes the checks a command is put through: ' . implode('; ', $bad));
     $cf = $run->commandsFor('blog');
     ok($cf['type'] === 'wordpress' && $cf['suggested'][0] === 'wp core version' && $run->commandsFor('api')['suggested'][1] === 'php bin/console cache:clear' && $run->commandsFor('shop')['suggested'][0] === 'composer install --no-dev --no-interaction'
         && $run->commandsFor('web')['type'] === 'node' && $run->commandsFor('fast')['type'] === 'laravel-rust' && $run->commandsFor('site')['suggested'][2] === 'git status' && thrown(fn () => $run->commandsFor('nope')) !== null,
@@ -1826,7 +1826,7 @@ namespace {
         && str_contains($actl, "\$app['preview_of'] = \$this->validator->getPreviewOf(\$name);") && str_contains($actl, "'kind' => \$this->validator->getAppKind(\$name),") && str_contains($actl, "\$app['webhook_auto'] = \$this->validator->isWebhookAuto(\$name);"),
         'POST and PUT /api/apps take public (a public repository that is not yours); GET says kind, preview_of, public_repository and webhook_auto');
     $art = (string) file_get_contents($root . '/src/Http/Controllers/ArtisanController.php');
-    ok(str_contains($art, '$this->validator->isCustomApp($name) && ! $this->validator->isRustApp($name)'), 'POST /api/apps/{name}/artisan: a Laravel Rust app has its commands compiled in, and is no longer refused as a custom app');
+    ok(str_contains($art, '$this->validator->isCustomApp($name) && ! $this->validator->isCompiledApp($name)'), 'POST /api/apps/{name}/artisan: a Laravel Rust app has its commands compiled in, and is no longer refused as a custom app');
     $GLOBALS['CFG']['cipi.apps_json'] = $prevApps;
     $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
     $paths = $spec['paths'] ?? [];
@@ -1843,6 +1843,203 @@ namespace {
     ok(str_contains((string) file_get_contents($root . '/src/Mcp/Tools/PreviewDeleteTool.php'), '#[IsDestructive]') && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/PreviewCreateTool.php'), '$this->previews->createCommand('), 'MCP: a preview is created and deleted with the checks of the routes');
     $mcpCreate = (string) file_get_contents($root . '/src/Mcp/Tools/AppCreateTool.php');
     ok(str_contains($mcpCreate, "\$args[] = '--public';") && str_contains($mcpCreate, "'public' => \$schema->boolean()") && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/AppRunCommandsTool.php'), '$this->runner->commandsFor($name)'), 'MCP: AppCreate takes public; AppRunCommands suggests by type');
+
+    echo "--- 1.54.0 (Cipi 5.25.0): a certificate of your own for an app\n";
+    foreach (['CipiCustomCertService', 'CustomCertRefusedException', 'CipiSslDnsCliService'] as $c) {
+        require_once $root . '/src/Services/' . $c . '.php';
+    }
+    $CC = CipiApi\Services\CipiCustomCertService::class;
+    $certPem = "-----BEGIN CERTIFICATE-----\r\nMIIBleaf\r\n-----END CERTIFICATE-----\r\n";
+    $chainPem = "-----BEGIN CERTIFICATE-----\nMIIBintermediate\n-----END CERTIFICATE-----";
+    $keyPem = "-----BEGIN PRIVATE KEY-----\nMIIEsecret\n-----END PRIVATE KEY-----\n\n\n";
+    $rsaKey = "-----BEGIN RSA PRIVATE KEY-----\nMIIEold\n-----END RSA PRIVATE KEY-----\n";
+    $ver525 = new FakeVersion('5.25.0');
+    $info = ['app' => 'shop', 'active' => true, 'installed' => true, 'names' => ['shop.example.com', 'www.shop.example.com'], 'subject' => 'CN=shop.example.com', 'issuer' => 'CN=Example CA,O=Example',
+        'self_signed' => false, 'not_before' => 'Dec  4 00:00:00 2026 GMT', 'not_after' => 'Dec  4 23:59:59 2027 GMT', 'days_left' => 365, 'chain_length' => 2, 'fingerprint_sha256' => 'AB:CD'];
+
+    $cli = new SeqCli; $old = new $CC($cli, new FakeVersion('5.24.0'));
+    ok(str_starts_with((string) thrown(fn () => $old->show('shop')), 'RuntimeException: A certificate of your own needs Cipi 5.25.0+') && thrown(fn () => $old->install('shop', $certPem, $keyPem)) !== null
+        && thrown(fn () => $old->remove('shop')) !== null && $cli->ran === [] && $cli->texts === [], 'a core older than 5.25.0: refused with the version it needs, and nothing runs — no key is handed to a CLI that would not know what to do with it');
+    ok(thrown(fn () => (new $CC(new SeqCli, new FakeVersion(null)))->show('shop')) !== null, 'an unknown version counts as too old');
+
+    $cli = new SeqCli; $cc = new $CC($cli, $ver525);
+    $cli->queue = [$j($info)];
+    $got = $cc->show('shop');
+    ok($cli->ran === ["ssl custom 'shop' --json"], 'show: cipi ssl custom <app> --json');
+    ok($got['installed'] && $got['active'] && $got['names'] === ['shop.example.com', 'www.shop.example.com'] && $got['issuer'] === 'CN=Example CA,O=Example' && $got['days_left'] === 365 && $got['chain_length'] === 2
+        && $got['not_after'] === 'Dec  4 23:59:59 2027 GMT' && $got['expires_at'] === '2027-12-04T23:59:59Z' && $got['fingerprint_sha256'] === 'AB:CD' && $got['self_signed'] === false,
+        'show: names, issuer, dates as openssl prints them and the expiry in ISO 8601, days left, the length of the chain');
+    ok(! array_key_exists('certificate', $got) && ! array_key_exists('private_key', $got) && ! str_contains(json_encode($got), 'BEGIN'), 'show: never the certificate, never the key');
+    $cli->queue = [$j(['app' => 'shop', 'active' => false, 'installed' => false])];
+    $none = $cc->show('shop');
+    ok($none === ['app' => 'shop', 'installed' => false, 'active' => false, 'names' => [], 'subject' => null, 'issuer' => null, 'self_signed' => false, 'not_before' => null, 'not_after' => null, 'expires_at' => null, 'days_left' => null, 'chain_length' => 0, 'fingerprint_sha256' => null],
+        'show: an app with none says so with every field there');
+    $cli->queue = [$j(['app' => 'shop', 'active' => true, 'installed' => false])];
+    ok($cc->show('shop')['active'] === false, 'show: a flag without the files is not a certificate the app is served with');
+    $cli->queue = [$j(['installed' => true, 'active' => false] + $info)];
+    ok($cc->show('shop')['active'] === false, 'show: installed and not served (an entry that came with cipi sync) is told apart');
+    $cli->queue = [$txt("\e[0;31m[ERROR]\e[0m App 'nope' not found", 1)];
+    ok(thrown(fn () => $cc->show('nope')) === "RuntimeException: App 'nope' not found", 'show: the CLI\'s error is the message, without its colours');
+    $cli->queue = [$txt('Usage: cipi ssl {install|force|status|…}')];
+    ok(str_contains((string) thrown(fn () => $cc->show('shop')), 'invalid JSON'), 'show: what is not the report is not passed on as one');
+
+    echo "--- the text of a certificate, checked before the CLI is given a key\n";
+    ok($CC::pemError($certPem, $keyPem) === null && $CC::pemError($certPem . $chainPem, $rsaKey) === null && $CC::pemError($certPem, $keyPem, $chainPem) === null && $CC::pemError($certPem, $keyPem, '   ') === null,
+        'a certificate and its key; a full chain; an RSA key in the old format; the chain apart; an empty chain');
+    ok(str_contains((string) $CC::pemError('MIIBnotpem', $keyPem), "'certificate' is not a PEM certificate") && str_contains((string) $CC::pemError($keyPem, $keyPem), "'certificate' is not a PEM certificate"), 'what is not a PEM certificate is refused, and a .p12 is said to be converted first');
+    ok(str_contains((string) $CC::pemError($certPem . $keyPem, $keyPem), "'certificate' holds a private key"), 'a key pasted with the certificate is refused: it would be read from the wrong field');
+    ok(str_contains((string) $CC::pemError($certPem, $certPem), "'private_key' is not a PEM private key") && str_contains((string) $CC::pemError($certPem, 'secret'), "'private_key' is not a PEM private key"), 'what is not a PEM key is refused');
+    ok(str_contains((string) $CC::pemError($certPem, $keyPem . $rsaKey), 'more than one key'), 'two keys are refused');
+    ok(str_contains((string) $CC::pemError($certPem, "-----BEGIN ENCRYPTED PRIVATE KEY-----\nx\n-----END ENCRYPTED PRIVATE KEY-----\n"), 'passphrase')
+        && str_contains((string) $CC::pemError($certPem, "-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,00\n\nx\n-----END RSA PRIVATE KEY-----\n"), 'passphrase'), 'a key with a passphrase is refused in both formats, with the command that removes it');
+    ok(str_contains((string) $CC::pemError($certPem, $keyPem, $keyPem), "'chain' holds a private key") && str_contains((string) $CC::pemError($certPem, $keyPem, 'hello'), "'chain' is not a PEM certificate"), 'the chain takes certificates only');
+    ok(str_contains((string) $CC::pemError($certPem . str_repeat('A', $CC::MAX_BYTES), $keyPem), 'More than 256 KB'), 'more than the CLI reads is refused here');
+    ok(! str_contains((string) $CC::pemError($certPem, $keyPem . $rsaKey), 'MIIEsecret') && ! str_contains((string) $CC::pemError($certPem . $keyPem, $keyPem), 'MIIEsecret'), 'a refusal never quotes the key');
+    $pem = $CC::pem($certPem, $keyPem, $chainPem);
+    ok($pem === "-----BEGIN CERTIFICATE-----\nMIIBleaf\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\nMIIBintermediate\n-----END CERTIFICATE-----\n-----BEGIN PRIVATE KEY-----\nMIIEsecret\n-----END PRIVATE KEY-----\n",
+        'what the CLI reads: the certificate, its chain, the key — Windows line ends gone, each block ending with one newline');
+    ok($CC::blocks($pem) === ['CERTIFICATE', 'CERTIFICATE', 'PRIVATE KEY'], 'the blocks of a text, in order');
+
+    echo "--- installing and removing it\n";
+    $cli = new SeqCli; $cc = new $CC($cli, $ver525);
+    $out = "\e[0;36m→\e[0m Checking the certificate for shop.example.com...\n\e[0;32m✓\e[0m Certificate of your own installed for shop.example.com\n"
+        . "\e[1;33m[WARN]\e[0m The certificate is not valid for the alias old.example.com: browsers will warn there\n\e[1;33m[WARN]\e[0m It expires in 12 days\n  Nothing renews it";
+    $cli->queue = [$txt($out), $j($info)];
+    $done = $cc->install('shop', $certPem, $keyPem, $chainPem);
+    ok($cli->ran === ["ssl custom 'shop' --pem-stdin", "ssl custom 'shop' --json"], 'install: cipi ssl custom <app> --pem-stdin, then the certificate read back');
+    ok($cli->texts === [$pem], 'install: the certificate, the chain and the key on standard input, as one text');
+    ok(! str_contains(implode(' ', $cli->ran), 'PRIVATE') && ! str_contains(implode(' ', $cli->ran), 'MIIE'), 'install: nothing of the key on a command line');
+    ok($done['certificate']['active'] === true && $done['notes'] === ['The certificate is not valid for the alias old.example.com: browsers will warn there', 'It expires in 12 days'], 'install: the certificate, and what the CLI warned about and did anyway');
+    ok(! str_contains(json_encode($done), 'MIIE') && ! str_contains(json_encode($done), 'BEGIN'), 'install: the answer has neither the key nor the certificate');
+    $cli->ran = []; $cli->texts = [];
+    $cli->queue = [$txt("\e[0;36m→\e[0m Checking the certificate for shop.example.com...\n\e[0;31m[ERROR]\e[0m The private key is not the key of this certificate\n  Send the key the certificate was requested with.", 1)];
+    $refused = thrown(fn () => $cc->install('shop', $certPem, $keyPem));
+    ok($refused === 'CipiApi\Services\CustomCertRefusedException: The private key is not the key of this certificate Send the key the certificate was requested with.' && $cli->ran === ["ssl custom 'shop' --pem-stdin"],
+        'install: the CLI\'s refusal is the error, in its words with the hint under it — and nothing is read back as if it had worked');
+    $cli->ran = []; $cli->texts = [];
+    ok(str_starts_with((string) thrown(fn () => $cc->install('shop', $certPem, 'not a key')), 'CipiApi\Services\CustomCertRefusedException') && $cli->ran === [] && $cli->texts === [], 'install: what the text already says is wrong never reaches the CLI');
+    $cli->ran = []; $cli->texts = []; $cli->queue = [$txt('ok'), $j($info)];
+    $cc->install("a'b", $certPem, $keyPem);
+    ok($cli->ran[0] === "ssl custom 'a'\\''b' --pem-stdin", 'install: the app name is quoted for the shell');
+    $cli->ran = []; $cli->queue = [$txt("\e[0;32m✓\e[0m Certificate of your own removed from 'shop'\n\e[0;32m[INFO]\e[0m 'shop' is served with its Let's Encrypt certificate again"), $j(['app' => 'shop', 'active' => false, 'installed' => false])];
+    $gone = $cc->remove('shop');
+    ok($cli->ran === ["ssl custom 'shop' --remove", "ssl custom 'shop' --json"] && $gone['certificate']['installed'] === false && $gone['notes'] === [], 'remove: cipi ssl custom <app> --remove, then what is left');
+    $cli->ran = []; $cli->queue = [$txt("\e[0;32m✓\e[0m removed\n\e[1;33m[WARN]\e[0m 'shop' has no certificate now: it answers on http:// only"), $j(['app' => 'shop', 'active' => false, 'installed' => false])];
+    ok($cc->remove('shop')['notes'] === ["'shop' has no certificate now: it answers on http:// only"], 'remove: an app left without a certificate is told in the notes');
+    $cli->queue = [$txt('[ERROR] nginx refused the vhost', 1)];
+    ok(thrown(fn () => $cc->remove('shop')) === 'CipiApi\Services\CustomCertRefusedException: nginx refused the vhost', 'remove: a refusal is the error');
+
+    $plainCli = new CipiApi\Services\CipiCliService;
+    ok($plainCli->commandIsPermitted("ssl custom 'shop' --pem-stdin") && $plainCli->commandIsPermitted("ssl custom 'shop' --json") && $plainCli->commandIsPermitted("ssl custom 'shop' --remove"), 'the three commands are on the allow-list');
+    $dns = new CipiApi\Services\CipiSslDnsCliService(new SeqCli);
+    ok($dns->installCommand('shop', null, null, null, false) === "ssl install 'shop'" && $dns->installCommand('shop', null, null, null, false, true) === "ssl install 'shop' --replace-custom"
+        && $dns->installCommand('shop', 'cloudflare', 'main', true, false, true) === "ssl install 'shop' --dns='cloudflare' --account='main' --wildcard --replace-custom", 'ssl install: --replace-custom only when asked, after the other options');
+
+    $routes = (string) file_get_contents($root . '/routes/api.php');
+    $want = ["Route::get('/apps/{name}/ssl/custom', [SslController::class, 'customShow'])->middleware('ability:ssl-manage');", "Route::put('/apps/{name}/ssl/custom', [SslController::class, 'customInstall'])->middleware('ability:ssl-manage');",
+        "Route::delete('/apps/{name}/ssl/custom', [SslController::class, 'customRemove'])->middleware('ability:ssl-manage');"];
+    ok(array_filter($want, fn ($r) => ! str_contains($routes, $r)) === [], 'routes: GET, PUT and DELETE /apps/{name}/ssl/custom under ssl-manage');
+    $sctl = (string) file_get_contents($root . '/src/Http/Controllers/SslController.php');
+    $from = strpos($sctl, 'public function customInstall'); $to = strpos($sctl, 'protected function servedWithCustom');
+    $customPart = substr($sctl, $from, $to - $from);
+    ok($from !== false && $to !== false && ! str_contains($customPart, 'dispatch(') && str_contains($customPart, '$this->custom->install(') && str_contains($customPart, '$this->custom->remove('),
+        'the controller installs and removes in the request: a private key is never given to a job');
+    ok(str_contains($sctl, "'replace_custom' => 'nullable|boolean'") && str_contains($sctl, '! $replaceCustom && $this->servedWithCustom($name)') && str_contains($sctl, '], 409);')
+        && str_contains($sctl, '$this->version->atLeast(CipiCustomCertService::MIN_CIPI)'), 'POST /apps/{name}/ssl: an app served with a certificate of its own is a 409 unless replace_custom — asked only of a core that knows them');
+    ok(str_contains($customPart, 'CustomCertRefusedException $e') && str_contains($customPart, '], 422);') && str_contains($customPart, '], 503);') && str_contains($customPart, "has no certificate of its own\"], 404);"),
+        'the answers: 422 for a refusal, 503 for a core that is too old, 404 for a removal with nothing to remove');
+    $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    $op = $spec['paths']['/apps/{name}/ssl/custom'] ?? [];
+    ok(version_compare($spec['info']['version'], '1.54.0', '>=') && isset($op['get'], $op['put'], $op['delete']) && ($op['put']['requestBody']['content']['application/json']['schema']['$ref'] ?? '') === '#/components/schemas/SslCustomInstallRequest'
+        && ($spec['components']['schemas']['SslCustomInstallRequest']['required'] ?? []) === ['certificate', 'private_key'] && isset($spec['components']['schemas']['SslCustomCertificate']['properties']['expires_at'])
+        && isset($spec['components']['schemas']['SslInstallRequest']['properties']['replace_custom'], $spec['paths']['/apps/{name}/ssl']['post']['responses']['409']), 'OpenAPI 1.54.0: the three operations, their schemas, replace_custom and the 409 of the Let\'s Encrypt install');
+    $refs = []; array_walk_recursive($spec, function ($v, $k) use (&$refs) { if ($k === '$ref') { $refs[$v] = true; } });
+    $missing = array_filter(array_keys($refs), function ($r) use ($spec) { $n = $spec; foreach (array_slice(explode('/', $r), 1) as $part) { if (! isset($n[$part])) { return true; } $n = $n[$part]; } return false; });
+    ok($missing === [], 'OpenAPI: every $ref points at something' . ($missing ? ': ' . implode(', ', $missing) : ''));
+    $mcp = (string) file_get_contents($root . '/src/Mcp/Servers/CipiServer.php');
+    $tool = (string) file_get_contents($root . '/src/Mcp/Tools/SslCustomShowTool.php');
+    ok(str_contains($mcp, 'SslCustomShowTool::class') && str_contains($tool, '#[IsReadOnly]') && ! str_contains($mcp, 'SslCustomInstall') && ! is_file($root . '/src/Mcp/Tools/SslCustomInstallTool.php')
+        && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/SslInstallTool.php'), "\$request->get('replace_custom') === true"), 'MCP: the certificate is read, never installed — a private key does not go through a conversation; SslInstall takes replace_custom');
+
+    echo "--- Laravel Go apps and the server's Go (Cipi 5.25.0)\n";
+    require_once $root . '/src/Services/CipiGoCliService.php';
+    $prevApps525 = $GLOBALS['CFG']['cipi.apps_json'] ?? null;
+    $apps525 = $GLOBALS['T'] . '/apps-525.json';
+    file_put_contents($apps525, json_encode([
+        'shop' => ['repository' => 'git@github.com:acme/shop.git', 'branch' => 'main'],
+        'fast' => ['custom' => true, 'runtime' => 'node', 'node_mode' => 'ssr', 'node_framework' => 'laravel-rust', 'repository' => 'git@github.com:acme/fast.git', 'branch' => '0.x'],
+        'gopher' => ['custom' => true, 'runtime' => 'node', 'node_mode' => 'ssr', 'node_framework' => 'laravel-go', 'repository' => 'git@github.com:acme/gopher.git', 'branch' => '0.x', 'go_ssr' => true, 'go_ssr_port' => 13800],
+        'web' => ['custom' => true, 'runtime' => 'node', 'node_mode' => 'ssr', 'node_framework' => 'next', 'repository' => 'git@github.com:acme/web.git', 'branch' => 'main'],
+    ]));
+    $GLOBALS['CFG']['cipi.apps_json'] = $apps525;
+    $v525 = new CipiApi\Services\CipiValidationService(new FakeVersion('5.25.0'));
+    $v524b = new CipiApi\Services\CipiValidationService(new FakeVersion('5.24.0'));
+    $go = ['framework' => 'laravel-go', 'repository' => 'git@github.com:acme/gopher.git'];
+    ok($v525->isGoFramework('laravel-go') && ! $v525->isGoFramework('laravel-rust') && $v525->isCompiledFramework('laravel-go') && $v525->isCompiledFramework('laravel-rust') && ! $v525->isCompiledFramework('symfony') && ! $v525->isCompiledFramework(null)
+        && $v525->frameworkLabel('laravel-go') === 'Laravel Go', 'laravel-go is a framework of its own, and with laravel-rust a compiled one');
+    ok($v525->frameworkAppError($go) === null && $v525->frameworkAppError($go + ['node' => 'ssr', 'build' => 'npm run build', 'health_path' => '/up', 'node_version' => '24', 'queue' => false, 'scheduler' => false, 'ssr' => true, 'engine' => 'pgsql']) === null
+        && $v525->frameworkAppError($go + ['no_db' => true]) === null && $v525->frameworkAppError($go + ['go_main' => './cmd/server']) === null, 'a Laravel Go app is created with what a Laravel Rust app takes, and go_main');
+    ok(str_contains((string) $v525->frameworkAppError(['framework' => 'laravel-go']), 'repository is required for Laravel Go apps') && str_contains((string) $v525->frameworkAppError($go + ['node' => 'spa']), 'A Laravel Go app is a server')
+        && str_contains((string) $v525->frameworkAppError($go + ['start' => 'node x']), "'start' is not for Laravel Go apps") && str_contains((string) $v525->frameworkAppError($go + ['php' => '8.5']), 'PHP version does not apply to Laravel Go apps')
+        && str_contains((string) $v525->frameworkAppError($go + ['worker' => 'async']), "a Laravel Go app has 'queue'") && str_contains((string) $v525->frameworkAppError($go + ['custom' => true]), 'cannot be combined with custom or octane')
+        && str_contains((string) $v525->frameworkAppError($go + ['no_db' => true, 'engine' => 'pgsql']), "not with 'no_db'"), 'what it refuses, in the name of the type: no repository, a Node mode, start, a PHP version, a Symfony worker, custom, an engine without a database');
+    ok(str_starts_with((string) $v524b->frameworkAppError($go), 'A Laravel Go app needs Cipi 5.25.0+') && $v524b->frameworkAppError(['framework' => 'laravel-rust', 'repository' => 'git@github.com:acme/fast.git']) === null,
+        'a core older than 5.25.0 is told what Laravel Go needs before a job is queued; Laravel Rust is what it was there');
+    ok($v525->goMainError(null) === null && $v525->goMainError('.') === null && $v525->goMainError('./cmd/server') === null && $v525->goMainError('./cmd/api-v2/main_pkg') === null
+        && $v525->goMainError('cmd/server') !== null && $v525->goMainError('/etc') !== null && $v525->goMainError('./cmd/../../etc') !== null && $v525->goMainError('./cmd; rm -rf /') !== null && $v525->goMainError('./' . str_repeat('a', 200)) !== null,
+        'go_main: . or a directory of the repository as ./cmd/server — no absolute path, no .., nothing a shell would read');
+    ok(str_contains((string) $v525->frameworkAppError($go + ['go_main' => '../x']), "Invalid 'go_main'") && $v525->frameworkAppError(['framework' => 'laravel-rust', 'repository' => 'x', 'go_main' => './cmd/server']) === "'go_main' is for Laravel Go apps", 'go_main is checked with the app, and is not a Laravel Rust app\'s');
+    ok($v525->getAppFramework('gopher') === 'laravel-go' && $v525->getAppKind('gopher') === 'laravel-go' && $v525->isGoApp('gopher') && ! $v525->isRustApp('gopher') && $v525->isCompiledApp('gopher') && $v525->isCompiledApp('fast')
+        && ! $v525->isGoApp('fast') && ! $v525->isCompiledApp('web') && ! $v525->isCompiledApp('shop') && $v525->getAppKind('web') === 'node' && $v525->getAppFramework('fast') === 'laravel-rust',
+        'an app says it is a Laravel Go app: its kind and framework are laravel-go; a Next app is still a Node app, a Laravel Rust app still its own');
+    ok(in_array('go', CipiApi\Services\CipiAppLogsService::TYPES, true) && CipiApi\Services\CipiAppRunService::SUGGESTED['laravel-go'] === CipiApi\Services\CipiAppRunService::SUGGESTED['laravel-rust'], 'its log type is go; the commands suggested in it are a compiled app\'s');
+    $dcSrc = (string) file_get_contents($root . '/src/Services/CipiAppDeployConfigService.php');
+    ok(str_contains($dcSrc, "'laravel-go' => ['keep_releases', 'predeploy_snapshot', 'build_timeout', 'step_timeout', 'migrate'],"), 'its deploy options: the releases kept, the snapshot, the two clocks, migrate');
+
+    $cli = new SeqCli; $goSvc = new CipiApi\Services\CipiGoCliService($cli, $ver525);
+    $cli->queue = [$j(['installed' => true, 'version' => '1.27.2', 'channel' => 'stable', 'root' => '/opt/cipi/go', 'min_version' => '1.27', 'meets_minimum' => true, 'apps' => [
+        ['app' => 'gopher', 'queue' => true, 'scheduler' => true, 'ssr' => true, 'ssr_port' => 13800, 'reverb' => false, 'main' => '.', 'built_with' => '1.27.2'],
+        ['app' => 'svc', 'queue' => false, 'scheduler' => false, 'ssr' => false, 'ssr_port' => 13801, 'reverb' => true, 'main' => './cmd/server', 'built_with' => null],
+        'junk', ['queue' => true]]])];
+    $st = $goSvc->status();
+    ok($cli->ran === ['go status --json'] && $st['installed'] && $st['version'] === '1.27.2' && $st['root'] === '/opt/cipi/go' && $st['meets_minimum'] && count($st['apps']) === 2, 'GET /api/go: cipi go status --json — the server\'s Go and its Laravel Go apps');
+    ok($st['apps'][0] === ['app' => 'gopher', 'queue' => true, 'scheduler' => true, 'ssr' => true, 'ssr_port' => 13800, 'reverb' => false, 'main' => '.', 'built_with' => '1.27.2']
+        && $st['apps'][1]['ssr_port'] === null && $st['apps'][1]['main'] === './cmd/server' && $st['apps'][1]['built_with'] === null, 'each app: queue, scheduler, SSR with its own port (only while it is on), Reverb, the main package, the Go its binary was built with — null until the first deploy');
+    $cli->queue = [$j(['installed' => false, 'version' => null, 'apps' => []])];
+    $none = $goSvc->status();
+    ok($none['installed'] === false && $none['version'] === null && $none['apps'] === [] && $none['channel'] === 'stable' && $none['meets_minimum'] === false, 'a server without Go says so');
+    $cli->queue = [$txt('Usage: cipi …')];
+    ok(str_contains((string) thrown(fn () => $goSvc->status()), 'invalid JSON') && str_starts_with((string) thrown(fn () => (new CipiApi\Services\CipiGoCliService(new SeqCli, new FakeVersion('5.24.0')))->status()), 'RuntimeException: Go from the panel needs Cipi 5.25.0+'),
+        'what is not the report is not passed on as one; an older core is told what it needs, and nothing runs');
+    ok(CipiApi\Services\CipiGoCliService::command('install') === 'go install' && CipiApi\Services\CipiGoCliService::command('update') === 'go update' && thrown(fn () => CipiApi\Services\CipiGoCliService::command('remove')) !== null
+        && CipiApi\Services\CipiGoCliService::cleanCommand("a'b") === "go clean 'a'\\''b'", 'the jobs: go install, go update, go clean <app> — and no remove');
+    $plainCli = new CipiApi\Services\CipiCliService;
+    ok($plainCli->commandIsPermitted('go status --json') && $plainCli->commandIsPermitted('go install') && $plainCli->commandIsPermitted('go update') && $plainCli->commandIsPermitted("go clean 'gopher'") && ! $plainCli->commandIsPermitted('go remove'), 'the allow-list has the four commands, and not go remove');
+    $routes = (string) file_get_contents($root . '/routes/api.php');
+    $want = ["Route::get('/go', [GoController::class, 'status'])->middleware('ability:node-view');", "Route::post('/go/install', [GoController::class, 'install'])->middleware('ability:node-runtimes-manage');",
+        "Route::post('/go/update', [GoController::class, 'update'])->middleware('ability:node-runtimes-manage');", "Route::post('/apps/{name}/go/clean', [GoController::class, 'clean'])->middleware('ability:node-manage');"];
+    $abil = (string) file_get_contents($root . '/src/Services/CipiJobAbilities.php');
+    ok(array_filter($want, fn ($r) => ! str_contains($routes, $r)) === [] && ! str_contains($routes, '/go/remove') && str_contains($abil, "'go-install' => 'node-runtimes-manage',") && str_contains($abil, "'go-update' => 'node-runtimes-manage',") && str_contains($abil, "'go-clean' => 'node-manage',"),
+        'routes and jobs under the abilities of the Node family, as Rust\'s are; no route removes Go');
+    $goCtl = (string) file_get_contents($root . '/src/Http/Controllers/GoController.php');
+    ok(str_contains($goCtl, "is not a Laravel Go app\"], 409);") && str_contains($goCtl, '$this->validator->isGoApp($name)') && str_contains($goCtl, "CipiGoCliService::MIN_CIPI, 'Go from the panel'"), 'go clean: 409 for an app that is not a Laravel Go app; every route 503 on an older core');
+    $actl = (string) file_get_contents($root . '/src/Http/Controllers/AppController.php');
+    ok(str_contains($actl, '$isCompiled = $this->validator->isCompiledFramework($framework);') && str_contains($actl, "'go_main' => 'go-main',") && str_contains($actl, "\$rustFields['go-main'] = \$validated['go_main'];")
+        && str_contains($actl, "'go_main' only applies to Laravel Go apps") && str_contains($actl, '! $this->validator->isCompiledApp($name)') && ! str_contains($actl, 'CipiValidationService::RUST_FRAMEWORK'),
+        'POST /api/apps creates one (framework: laravel-go, go_main → --go-main); PUT takes queue, scheduler, ssr and go_main for it');
+    $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    $paths = $spec['paths'] ?? [];
+    ok(isset($paths['/go']['get'], $paths['/go/install']['post'], $paths['/go/update']['post'], $paths['/apps/{name}/go/clean']['post'], $spec['components']['schemas']['GoStatusResponse']['properties']['data']['properties']['apps']['items']['properties']['built_with'])
+        && in_array('laravel-go', $spec['components']['schemas']['AppCreateRequest']['properties']['framework']['enum'], true) && isset($spec['components']['schemas']['AppCreateRequest']['properties']['go_main'], $spec['components']['schemas']['AppEditRequest']['properties']['go_main']),
+        'OpenAPI: the four Go operations and their schema, laravel-go among the frameworks, go_main on create and edit');
+    $refs = []; array_walk_recursive($spec, function ($v, $k) use (&$refs) { if ($k === '$ref') { $refs[$v] = true; } });
+    $missing = array_filter(array_keys($refs), function ($r) use ($spec) { $n = $spec; foreach (array_slice(explode('/', $r), 1) as $part) { if (! isset($n[$part])) { return true; } $n = $n[$part]; } return false; });
+    ok($missing === [], 'OpenAPI: every $ref points at something' . ($missing ? ': ' . implode(', ', $missing) : ''));
+    $mcp = (string) file_get_contents($root . '/src/Mcp/Servers/CipiServer.php');
+    $mcpCreate = (string) file_get_contents($root . '/src/Mcp/Tools/AppCreateTool.php');
+    ok(str_contains($mcp, 'GoStatusTool::class') && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/GoStatusTool.php'), '#[IsReadOnly]') && str_contains($mcpCreate, '$this->validator->isCompiledFramework($framework)')
+        && str_contains($mcpCreate, "\$args[] = '--go-main=' . escapeshellarg(\$goMain);") && str_contains($mcpCreate, "'go_main' => \$goMain,"), 'MCP: GoStatus reads it; AppCreate makes a Laravel Go app with the same checks, go_main included');
+    $GLOBALS['CFG']['cipi.apps_json'] = $prevApps525;
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);

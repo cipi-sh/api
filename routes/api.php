@@ -25,6 +25,7 @@ use CipiApi\Http\Controllers\MetricsController;
 use CipiApi\Http\Controllers\NotificationController;
 use CipiApi\Http\Controllers\MonitorController;
 use CipiApi\Http\Controllers\NodeController;
+use CipiApi\Http\Controllers\GoController;
 use CipiApi\Http\Controllers\RustController;
 use CipiApi\Http\Controllers\PackageController;
 use CipiApi\Http\Controllers\PhpController;
@@ -183,6 +184,11 @@ Route::prefix('api')->middleware(['cipi.ip', 'auth:sanctum'])->group(function ()
     Route::post('/rust/update', [RustController::class, 'update'])->middleware('ability:node-runtimes-manage');
     Route::post('/rust/prune', [RustController::class, 'prune'])->middleware('ability:node-runtimes-manage');
     Route::post('/apps/{name}/rust/clean', [RustController::class, 'clean'])->middleware('ability:node-manage');
+    // The Go of Laravel Go apps (Cipi CLI ≥ 5.25.0; 503 on an older core)
+    Route::get('/go', [GoController::class, 'status'])->middleware('ability:node-view');
+    Route::post('/go/install', [GoController::class, 'install'])->middleware('ability:node-runtimes-manage');
+    Route::post('/go/update', [GoController::class, 'update'])->middleware('ability:node-runtimes-manage');
+    Route::post('/apps/{name}/go/clean', [GoController::class, 'clean'])->middleware('ability:node-manage');
 
     // cipi.yml — plan, apply, auto-apply after deploy (Cipi CLI ≥ 5.6.4 + API sudoers ≥ 5.6.4)
     Route::get('/apps/{name}/yml', [YmlController::class, 'show'])->middleware('ability:yml-view');
@@ -204,6 +210,9 @@ Route::prefix('api')->middleware(['cipi.ip', 'auth:sanctum'])->group(function ()
     // SSL
     Route::post('/apps/{name}/ssl', [SslController::class, 'install'])->middleware('ability:ssl-manage');
     Route::post('/apps/{name}/ssl/force', [SslController::class, 'force'])->middleware('ability:ssl-manage');
+    Route::get('/apps/{name}/ssl/custom', [SslController::class, 'customShow'])->middleware('ability:ssl-manage');
+    Route::put('/apps/{name}/ssl/custom', [SslController::class, 'customInstall'])->middleware('ability:ssl-manage');
+    Route::delete('/apps/{name}/ssl/custom', [SslController::class, 'customRemove'])->middleware('ability:ssl-manage');
     Route::get('/ssl/dns', [SslController::class, 'dnsList'])->middleware('ability:ssl-manage');
     Route::put('/ssl/dns', [SslController::class, 'dnsSet'])->middleware('ability:ssl-manage');
     Route::delete('/ssl/dns/{account}', [SslController::class, 'dnsRemove'])->middleware('ability:ssl-manage');

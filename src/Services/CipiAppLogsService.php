@@ -12,7 +12,7 @@ class CipiAppLogsService
      * each kind is also a type by its name. The CLI refuses the log of
      * another kind of app: so does this service, before the CLI is asked.
      */
-    public const TYPES = ['all', 'app', 'nginx', 'php', 'worker', 'deploy', 'laravel', 'symfony', 'wordpress', 'node', 'rust'];
+    public const TYPES = ['all', 'app', 'nginx', 'php', 'worker', 'deploy', 'laravel', 'symfony', 'wordpress', 'node', 'rust', 'go'];
 
     /** The type that is the app's own log, by kind of app (`_app_log_own_type` in Cipi `lib/app.sh`). */
     public const OWN_TYPE = [
@@ -21,6 +21,7 @@ class CipiAppLogsService
         'wordpress' => 'wordpress',
         'node' => 'node',
         'laravel-rust' => 'rust',
+        'laravel-go' => 'go',
     ];
 
     public function __construct(
@@ -169,10 +170,10 @@ class CipiAppLogsService
             $types[] = self::OWN_TYPE[$kind];
         }
         $types[] = 'nginx';
-        if (! in_array($kind, ['node', 'laravel-rust'], true)) {
+        if (! in_array($kind, ['node', 'laravel-rust', 'laravel-go'], true)) {
             $types[] = 'php';
         }
-        if (in_array($kind, ['laravel', 'symfony', 'laravel-rust'], true)) {
+        if (in_array($kind, ['laravel', 'symfony', 'laravel-rust', 'laravel-go'], true)) {
             $types[] = 'worker';
         }
         $repository = (string) ($this->validator->getApps()[$app]['repository'] ?? '');
@@ -246,6 +247,7 @@ class CipiAppLogsService
             ],
             'node' => ["{$home}/logs/node-*.log"],
             'laravel-rust' => ["{$home}/logs/node-*.log", "{$home}/shared/storage/logs/*.log"],
+            'laravel-go' => ["{$home}/logs/node-*.log", "{$home}/shared/storage/logs/*.log"],
             default => [],
         };
     }
