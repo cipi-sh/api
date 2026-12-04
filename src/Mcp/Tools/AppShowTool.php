@@ -11,7 +11,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 use Laravel\Mcp\Server\Tool;
 
-#[Description('Show details of a specific app. Returns type (laravel, custom, node) and framework (wordpress, symfony, laravel-rust, or null; Cipi 5.23.0+), env label (production unless set, Cipi 5.8.0+), domain, PHP version, branch, aliases, etc.')]
+#[Description('Show details of a specific app. Returns type (laravel, custom, node) and framework (wordpress, symfony, laravel-rust, laravel-go, or null; Cipi 5.23.0+), env label (production unless set, Cipi 5.8.0+), domain, PHP version, branch, aliases, etc.')]
 #[IsReadOnly]
 class AppShowTool extends Tool
 {

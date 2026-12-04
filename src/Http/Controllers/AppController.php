@@ -134,6 +134,8 @@ class AppController extends Controller
             'scheduler' => 'nullable|boolean',
             'ssr' => 'nullable|boolean',
             'worker' => 'nullable',
+            // A Laravel Go app's main package when it is not the repository's root: ./cmd/server (Cipi CLI ≥ 5.25.0)
+            'go_main' => 'nullable|string|max:130',
             // A public repository that is not yours (Cipi CLI ≥ 5.24.0): read over https, no deploy
             // key and no webhook on it — nobody but its owner can add one — so it deploys by hand.
             'public' => 'nullable|boolean',
@@ -148,7 +150,7 @@ class AppController extends Controller
         }
         $framework = isset($validated['framework']) ? trim((string) $validated['framework']) : '';
         $phpFw = $this->validator->phpFramework($framework);
-        $isRust = $this->validator->isRustFramework($framework);
+        $isCompiled = $this->validator->isCompiledFramework($framework);
         $noDb = $request->boolean('no_db');
         $rustQueue = array_key_exists('queue', $validated) && $validated['queue'] !== null ? $request->boolean('queue') : null;
         $rustScheduler = array_key_exists('scheduler', $validated) && $validated['scheduler'] !== null ? $request->boolean('scheduler') : null;
@@ -214,7 +216,7 @@ class AppController extends Controller
             return response()->json(['error' => $err], str_contains($err, 'needs Cipi') ? 503 : 422);
         }
         // WordPress, Symfony, Laravel Rust: what the type takes, as `cipi app create` checks it.
-        if ($phpFw !== null || $isRust) {
+        if ($phpFw !== null || $isCompiled) {
             $err = $this->validator->frameworkAppError([
                 'custom' => $request->boolean('custom'), 'octane' => $octane, 'framework' => $framework,
                 'no_db' => $noDb, 'queue' => $rustQueue, 'scheduler' => $rustScheduler, 'ssr' => $ssr, 'worker' => $worker,
@@ -224,7 +226,10 @@ class AppController extends Controller
             }
         } else {
             if ($rustQueue !== null || $rustScheduler !== null || $ssr) {
-                return response()->json(['error' => "'queue', 'scheduler' and 'ssr' are for Laravel Rust apps (framework: laravel-rust); a Symfony app takes 'worker' and 'scheduler'"], 422);
+                return response()->json(['error' => "'queue', 'scheduler' and 'ssr' are for Laravel Rust and Laravel Go apps (framework: laravel-rust, laravel-go); a Symfony app takes 'worker' and 'scheduler'"], 422);
+            }
+            if (! empty($validated['go_main'])) {
+                return response()->json(['error' => "'go_main' is for Laravel Go apps (framework: laravel-go)"], 422);
             }
             if ($worker !== null) {
                 return response()->json(['error' => "'worker' is for Symfony apps (framework: symfony)"], 422);
@@ -265,7 +270,7 @@ class AppController extends Controller
                 return response()->json(['error' => 'A Node app cannot be combined with custom or octane'], 422);
             }
             // A Laravel Rust app has a database unless no_db says otherwise: engine alone is fine.
-            if (! empty($validated['engine']) && ! $withDb && ! $isRust) {
+            if (! empty($validated['engine']) && ! $withDb && ! $isCompiled) {
                 return response()->json(['error' => "'engine' names the engine of a database: send 'db' with it to create one with the Node app (Cipi 5.18.0+), or create one with the database API after creation."], 422);
             }
             if (! empty($validated['php'])) {
@@ -274,7 +279,7 @@ class AppController extends Controller
             if ($err = $this->validator->nodeModeError($validated['node'] ?? null)) {
                 return response()->json(['error' => $err], 422);
             }
-            if (! $isRust && ($err = $this->validator->nodeFrameworkError($validated['framework'] ?? null))) {
+            if (! $isCompiled && ($err = $this->validator->nodeFrameworkError($validated['framework'] ?? null))) {
                 return response()->json(['error' => $err], 422);
             }
             if ($err = $this->validator->nodeVersionError($validated['node_version'] ?? null)) {
@@ -328,13 +333,13 @@ class AppController extends Controller
             $args[] = '--public';
             $validated['public'] = true;
         }
-        if ($isRust && $rustQueue === false) {
+        if ($isCompiled && $rustQueue === false) {
             $args[] = '--no-queue';
         }
-        if ($isRust && $rustScheduler === false) {
+        if ($isCompiled && $rustScheduler === false) {
             $args[] = '--no-scheduler';
         }
-        if ($isRust) {
+        if ($isCompiled) {
             $validated['queue'] = $rustQueue ?? true;
             $validated['scheduler'] = $rustScheduler ?? true;
             if ($ssr) {
@@ -357,6 +362,7 @@ class AppController extends Controller
             'node_version' => 'node-version',
             'health_path' => 'health-path',
             'node_build' => 'node-build',
+            'go_main' => 'go-main',
         ];
         foreach ($validated as $k => $v) {
             if (in_array($k, ['custom', 'octane', 'no_db', 'queue', 'scheduler', 'ssr', 'worker', 'public'], true)) {
@@ -395,6 +401,8 @@ class AppController extends Controller
             'queue' => 'nullable|boolean',
             'scheduler' => 'nullable|boolean',
             'ssr' => 'nullable|boolean',
+            // A Laravel Go app's main package: ./cmd/server, or . for the repository's root (Cipi CLI ≥ 5.25.0)
+            'go_main' => 'nullable|string|max:130',
             // true: the repository (the one sent, or the app's) is somebody else's public one — read
             // over https, no key and no webhook; false: it is yours again (Cipi CLI ≥ 5.24.0).
             'public' => 'nullable|boolean',
@@ -417,9 +425,20 @@ class AppController extends Controller
             }
             unset($validated[$key]);
         }
-        if (! empty($rustFields) && $this->validator->getAppFramework($name) !== CipiValidationService::RUST_FRAMEWORK) {
-            return response()->json(['error' => "'queue', 'scheduler' and 'ssr' only apply to Laravel Rust apps"], 422);
+        if (! empty($rustFields) && ! $this->validator->isCompiledApp($name)) {
+            return response()->json(['error' => "'queue', 'scheduler' and 'ssr' only apply to Laravel Rust and Laravel Go apps"], 422);
         }
+        // The main package of a Laravel Go app: sent as --go-main, with the other fields of its kind.
+        if (array_key_exists('go_main', $validated) && $validated['go_main'] !== null && $validated['go_main'] !== '') {
+            if (! $this->validator->isGoApp($name)) {
+                return response()->json(['error' => "'go_main' only applies to Laravel Go apps"], 422);
+            }
+            if ($err = $this->validator->goMainError($validated['go_main'])) {
+                return response()->json(['error' => $err], 422);
+            }
+            $rustFields['go-main'] = $validated['go_main'];
+        }
+        unset($validated['go_main']);
 
         $nodeFields = [];
         foreach (['node', 'node_version', 'build', 'start', 'output', 'health_path'] as $key) {
@@ -463,10 +482,10 @@ class AppController extends Controller
                 }
             }
             // A Laravel Rust app starts its own binary: what would change the kind of app is refused.
-            if ($this->validator->getAppFramework($name) === CipiValidationService::RUST_FRAMEWORK) {
+            if ($this->validator->isCompiledApp($name)) {
                 foreach (['node', 'start', 'output'] as $notRust) {
                     if (isset($nodeFields[$notRust])) {
-                        return response()->json(['error' => "'{$notRust}' does not apply to a Laravel Rust app (it takes build, health_path, node_version, queue and scheduler)"], 422);
+                        return response()->json(['error' => "'{$notRust}' does not apply to a Laravel Rust or Laravel Go app (it takes build, health_path, node_version, queue and scheduler)"], 422);
                     }
                 }
             }

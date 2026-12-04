@@ -1549,14 +1549,14 @@ namespace {
         && $v523->frameworkAppError($wp + ['docroot' => '/web/']) === null, 'WordPress: PostgreSQL refused; a docroot is web or nothing');
     ok(str_contains((string) $v523->frameworkAppError($wp + ['custom' => true]), 'cannot be combined with custom or octane') && str_contains((string) $v523->frameworkAppError($wp + ['octane' => 'frankenphp']), 'cannot be combined')
         && str_contains((string) $v523->frameworkAppError($wp + ['node' => 'ssr']), "'node' is for Node apps") && str_contains((string) $v523->frameworkAppError($wp + ['start' => 'node x']), "'start' requires a Node app")
-        && str_contains((string) $v523->frameworkAppError($wp + ['queue' => false]), "'queue' is for Laravel Rust apps"), 'not with custom, octane, node, a Node field or a Laravel Rust one');
+        && str_contains((string) $v523->frameworkAppError($wp + ['queue' => false]), "'queue' is for Laravel Rust and Laravel Go apps"), 'not with custom, octane, node, a Node field or a Laravel Rust one');
     $sf = ['framework' => 'symfony', 'repository' => 'git@github.com:acme/api.git'];
     ok($v523->frameworkAppError($sf) === null && $v523->frameworkAppError($sf + ['db' => 'api', 'engine' => 'pgsql', 'docroot' => 'public']) === null
         && $v523->frameworkAppError($sf + ['engine' => 'pgsql']) === null && str_contains((string) $v523->frameworkAppError($sf + ['engine' => 'pgsql', 'no_db' => true]), "not with 'no_db'")
         && str_contains((string) $v523->frameworkAppError($sf + ['db' => 'api', 'no_db' => true]), 'exclude each other'), 'Symfony: a database named after the app unless no_db (engine alone names its engine); db with no_db, or engine with no_db, refused');
     ok($v523->frameworkAppError($sf + ['worker' => 'async', 'scheduler' => true]) === null && $v523->frameworkAppError($sf + ['worker' => 'high,async']) === null
         && str_contains((string) $v523->frameworkAppError($sf + ['worker' => 'a b;c']), "Invalid 'worker'") && str_contains((string) $v523->frameworkAppError($sf + ['queue' => true]), "a Symfony app takes 'worker'")
-        && str_contains((string) $v523->frameworkAppError($sf + ['ssr' => true]), "'ssr' is for Laravel Rust apps")
+        && str_contains((string) $v523->frameworkAppError($sf + ['ssr' => true]), "'ssr' is for Laravel Rust and Laravel Go apps")
         && str_contains((string) $v523->frameworkAppError($wp + ['worker' => 'async']), "'worker' is for Symfony apps") && str_contains((string) $v523->frameworkAppError($wp + ['scheduler' => true]), "WordPress's cron already runs")
         && $v523->frameworkAppError(['framework' => 'laravel-rust', 'repository' => 'git@github.com:acme/f.git', 'ssr' => true]) === null
         && str_contains((string) $v523->frameworkAppError(['framework' => 'laravel-rust', 'repository' => 'git@github.com:acme/f.git', 'worker' => 'async']), "a Laravel Rust app has 'queue'"),
@@ -1582,7 +1582,7 @@ namespace {
         && str_contains($actl, "\$args[] = '--ssr';") && str_contains($actl, "\$args[] = '--worker=' . escapeshellarg(\$worker);") && str_contains($actl, "\$args[] = '--scheduler';"),
         'the controller: WordPress and Symfony are not Node requests; the type is checked before the job; no_db, queue, scheduler, ssr and worker become their flags and nothing else');
     ok(str_contains($actl, "'framework' => \$this->validator->getAppFramework(\$name),") && str_contains($actl, "\$app['framework'] = \$this->validator->getAppFramework(\$name);"), 'GET /api/apps and /api/apps/{name} say framework');
-    ok(str_contains($actl, "\$rustFields[\$key] = \$request->boolean(\$key) ? 'on' : 'off';") && str_contains($actl, "'queue', 'scheduler' and 'ssr' only apply to Laravel Rust apps") && str_contains($actl, "foreach (['queue', 'scheduler', 'ssr'] as \$key)") && str_contains($actl, "does not apply to a Laravel Rust app"), 'PUT /api/apps/{name}: queue, scheduler and ssr for a Laravel Rust app (--queue=on|off…); node, start, output refused for it');
+    ok(str_contains($actl, "\$rustFields[\$key] = \$request->boolean(\$key) ? 'on' : 'off';") && str_contains($actl, "'queue', 'scheduler' and 'ssr' only apply to Laravel Rust and Laravel Go apps") && str_contains($actl, "foreach (['queue', 'scheduler', 'ssr'] as \$key)") && str_contains($actl, "does not apply to a Laravel Rust or Laravel Go app"), 'PUT /api/apps/{name}: queue, scheduler and ssr for a Laravel Rust app (--queue=on|off…); node, start, output refused for it');
     $mcpCreate = (string) file_get_contents($root . '/src/Mcp/Tools/AppCreateTool.php');
     ok(str_contains($mcpCreate, '$this->validator->frameworkAppError([') && str_contains($mcpCreate, "'no_db' => \$schema->boolean()") && str_contains($mcpCreate, "\$params['framework'] = \$phpFw;") && str_contains($mcpCreate, 'laravel-rust'), 'MCP AppCreate: the same types, the same checks');
 
@@ -1629,7 +1629,7 @@ namespace {
     $GLOBALS['CFG']['cipi.apps_json'] = $prevApps;
     $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
     $acr = $spec['components']['schemas']['AppCreateRequest']['properties'];
-    ok(version_compare($spec['info']['version'], '1.52.0', '>=') && array_slice($acr['framework']['enum'], -3) === ['wordpress', 'symfony', 'laravel-rust'] && isset($acr['no_db'], $acr['queue'], $acr['scheduler'])
+    ok(version_compare($spec['info']['version'], '1.52.0', '>=') && array_slice(array_values(array_diff($acr['framework']['enum'], ['laravel-go'])), -3) === ['wordpress', 'symfony', 'laravel-rust'] && isset($acr['no_db'], $acr['queue'], $acr['scheduler'])
         && isset($spec['components']['schemas']['AppEditRequest']['properties']['queue'], $spec['components']['schemas']['AppEditRequest']['properties']['scheduler']), 'OpenAPI 1.52.0: the three frameworks, no_db, queue and scheduler on create; queue and scheduler on edit');
 
     echo "--- 1.53.0 (Cipi 5.24.0): the server's domain, webhooks for every type, previews, each type's commands, logs and .env\n";
@@ -1696,7 +1696,7 @@ namespace {
         && thrown(fn () => $run->validateCommand('wp cli version')) === null && thrown(fn () => $run->validateCommand('wp db check')) === null, '…wp: no shell, no editor, no prompt, no database console — and wp cli version is none of those');
     $bad = [];
     foreach (CipiApi\Services\CipiAppRunService::SUGGESTED as $kind => $list) { foreach ($list as $cmd) { if (thrown(fn () => $run->validateCommand($cmd)) !== null) { $bad[] = "{$kind}: {$cmd}"; } } }
-    ok($bad === [] && array_keys(CipiApi\Services\CipiAppRunService::SUGGESTED) === ['laravel', 'wordpress', 'symfony', 'laravel-rust', 'node', 'custom'], 'every suggestion, for every kind of app, passes the checks a command is put through: ' . implode('; ', $bad));
+    ok($bad === [] && array_keys(CipiApi\Services\CipiAppRunService::SUGGESTED) === ['laravel', 'wordpress', 'symfony', 'laravel-rust', 'laravel-go', 'node', 'custom'], 'every suggestion, for every kind of app, passes the checks a command is put through: ' . implode('; ', $bad));
     $cf = $run->commandsFor('blog');
     ok($cf['type'] === 'wordpress' && $cf['suggested'][0] === 'wp core version' && $run->commandsFor('api')['suggested'][1] === 'php bin/console cache:clear' && $run->commandsFor('shop')['suggested'][0] === 'composer install --no-dev --no-interaction'
         && $run->commandsFor('web')['type'] === 'node' && $run->commandsFor('fast')['type'] === 'laravel-rust' && $run->commandsFor('site')['suggested'][2] === 'git status' && thrown(fn () => $run->commandsFor('nope')) !== null,
@@ -1826,7 +1826,7 @@ namespace {
         && str_contains($actl, "\$app['preview_of'] = \$this->validator->getPreviewOf(\$name);") && str_contains($actl, "'kind' => \$this->validator->getAppKind(\$name),") && str_contains($actl, "\$app['webhook_auto'] = \$this->validator->isWebhookAuto(\$name);"),
         'POST and PUT /api/apps take public (a public repository that is not yours); GET says kind, preview_of, public_repository and webhook_auto');
     $art = (string) file_get_contents($root . '/src/Http/Controllers/ArtisanController.php');
-    ok(str_contains($art, '$this->validator->isCustomApp($name) && ! $this->validator->isRustApp($name)'), 'POST /api/apps/{name}/artisan: a Laravel Rust app has its commands compiled in, and is no longer refused as a custom app');
+    ok(str_contains($art, '$this->validator->isCustomApp($name) && ! $this->validator->isCompiledApp($name)'), 'POST /api/apps/{name}/artisan: a Laravel Rust app has its commands compiled in, and is no longer refused as a custom app');
     $GLOBALS['CFG']['cipi.apps_json'] = $prevApps;
     $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
     $paths = $spec['paths'] ?? [];
@@ -1960,6 +1960,86 @@ namespace {
     $tool = (string) file_get_contents($root . '/src/Mcp/Tools/SslCustomShowTool.php');
     ok(str_contains($mcp, 'SslCustomShowTool::class') && str_contains($tool, '#[IsReadOnly]') && ! str_contains($mcp, 'SslCustomInstall') && ! is_file($root . '/src/Mcp/Tools/SslCustomInstallTool.php')
         && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/SslInstallTool.php'), "\$request->get('replace_custom') === true"), 'MCP: the certificate is read, never installed — a private key does not go through a conversation; SslInstall takes replace_custom');
+
+    echo "--- Laravel Go apps and the server's Go (Cipi 5.25.0)\n";
+    require_once $root . '/src/Services/CipiGoCliService.php';
+    $prevApps525 = $GLOBALS['CFG']['cipi.apps_json'] ?? null;
+    $apps525 = $GLOBALS['T'] . '/apps-525.json';
+    file_put_contents($apps525, json_encode([
+        'shop' => ['repository' => 'git@github.com:acme/shop.git', 'branch' => 'main'],
+        'fast' => ['custom' => true, 'runtime' => 'node', 'node_mode' => 'ssr', 'node_framework' => 'laravel-rust', 'repository' => 'git@github.com:acme/fast.git', 'branch' => '0.x'],
+        'gopher' => ['custom' => true, 'runtime' => 'node', 'node_mode' => 'ssr', 'node_framework' => 'laravel-go', 'repository' => 'git@github.com:acme/gopher.git', 'branch' => '0.x', 'go_ssr' => true, 'go_ssr_port' => 13800],
+        'web' => ['custom' => true, 'runtime' => 'node', 'node_mode' => 'ssr', 'node_framework' => 'next', 'repository' => 'git@github.com:acme/web.git', 'branch' => 'main'],
+    ]));
+    $GLOBALS['CFG']['cipi.apps_json'] = $apps525;
+    $v525 = new CipiApi\Services\CipiValidationService(new FakeVersion('5.25.0'));
+    $v524b = new CipiApi\Services\CipiValidationService(new FakeVersion('5.24.0'));
+    $go = ['framework' => 'laravel-go', 'repository' => 'git@github.com:acme/gopher.git'];
+    ok($v525->isGoFramework('laravel-go') && ! $v525->isGoFramework('laravel-rust') && $v525->isCompiledFramework('laravel-go') && $v525->isCompiledFramework('laravel-rust') && ! $v525->isCompiledFramework('symfony') && ! $v525->isCompiledFramework(null)
+        && $v525->frameworkLabel('laravel-go') === 'Laravel Go', 'laravel-go is a framework of its own, and with laravel-rust a compiled one');
+    ok($v525->frameworkAppError($go) === null && $v525->frameworkAppError($go + ['node' => 'ssr', 'build' => 'npm run build', 'health_path' => '/up', 'node_version' => '24', 'queue' => false, 'scheduler' => false, 'ssr' => true, 'engine' => 'pgsql']) === null
+        && $v525->frameworkAppError($go + ['no_db' => true]) === null && $v525->frameworkAppError($go + ['go_main' => './cmd/server']) === null, 'a Laravel Go app is created with what a Laravel Rust app takes, and go_main');
+    ok(str_contains((string) $v525->frameworkAppError(['framework' => 'laravel-go']), 'repository is required for Laravel Go apps') && str_contains((string) $v525->frameworkAppError($go + ['node' => 'spa']), 'A Laravel Go app is a server')
+        && str_contains((string) $v525->frameworkAppError($go + ['start' => 'node x']), "'start' is not for Laravel Go apps") && str_contains((string) $v525->frameworkAppError($go + ['php' => '8.5']), 'PHP version does not apply to Laravel Go apps')
+        && str_contains((string) $v525->frameworkAppError($go + ['worker' => 'async']), "a Laravel Go app has 'queue'") && str_contains((string) $v525->frameworkAppError($go + ['custom' => true]), 'cannot be combined with custom or octane')
+        && str_contains((string) $v525->frameworkAppError($go + ['no_db' => true, 'engine' => 'pgsql']), "not with 'no_db'"), 'what it refuses, in the name of the type: no repository, a Node mode, start, a PHP version, a Symfony worker, custom, an engine without a database');
+    ok(str_starts_with((string) $v524b->frameworkAppError($go), 'A Laravel Go app needs Cipi 5.25.0+') && $v524b->frameworkAppError(['framework' => 'laravel-rust', 'repository' => 'git@github.com:acme/fast.git']) === null,
+        'a core older than 5.25.0 is told what Laravel Go needs before a job is queued; Laravel Rust is what it was there');
+    ok($v525->goMainError(null) === null && $v525->goMainError('.') === null && $v525->goMainError('./cmd/server') === null && $v525->goMainError('./cmd/api-v2/main_pkg') === null
+        && $v525->goMainError('cmd/server') !== null && $v525->goMainError('/etc') !== null && $v525->goMainError('./cmd/../../etc') !== null && $v525->goMainError('./cmd; rm -rf /') !== null && $v525->goMainError('./' . str_repeat('a', 200)) !== null,
+        'go_main: . or a directory of the repository as ./cmd/server — no absolute path, no .., nothing a shell would read');
+    ok(str_contains((string) $v525->frameworkAppError($go + ['go_main' => '../x']), "Invalid 'go_main'") && $v525->frameworkAppError(['framework' => 'laravel-rust', 'repository' => 'x', 'go_main' => './cmd/server']) === "'go_main' is for Laravel Go apps", 'go_main is checked with the app, and is not a Laravel Rust app\'s');
+    ok($v525->getAppFramework('gopher') === 'laravel-go' && $v525->getAppKind('gopher') === 'laravel-go' && $v525->isGoApp('gopher') && ! $v525->isRustApp('gopher') && $v525->isCompiledApp('gopher') && $v525->isCompiledApp('fast')
+        && ! $v525->isGoApp('fast') && ! $v525->isCompiledApp('web') && ! $v525->isCompiledApp('shop') && $v525->getAppKind('web') === 'node' && $v525->getAppFramework('fast') === 'laravel-rust',
+        'an app says it is a Laravel Go app: its kind and framework are laravel-go; a Next app is still a Node app, a Laravel Rust app still its own');
+    ok(in_array('go', CipiApi\Services\CipiAppLogsService::TYPES, true) && CipiApi\Services\CipiAppRunService::SUGGESTED['laravel-go'] === CipiApi\Services\CipiAppRunService::SUGGESTED['laravel-rust'], 'its log type is go; the commands suggested in it are a compiled app\'s');
+    $dcSrc = (string) file_get_contents($root . '/src/Services/CipiAppDeployConfigService.php');
+    ok(str_contains($dcSrc, "'laravel-go' => ['keep_releases', 'predeploy_snapshot', 'build_timeout', 'step_timeout', 'migrate'],"), 'its deploy options: the releases kept, the snapshot, the two clocks, migrate');
+
+    $cli = new SeqCli; $goSvc = new CipiApi\Services\CipiGoCliService($cli, $ver525);
+    $cli->queue = [$j(['installed' => true, 'version' => '1.27.2', 'channel' => 'stable', 'root' => '/opt/cipi/go', 'min_version' => '1.27', 'meets_minimum' => true, 'apps' => [
+        ['app' => 'gopher', 'queue' => true, 'scheduler' => true, 'ssr' => true, 'ssr_port' => 13800, 'reverb' => false, 'main' => '.', 'built_with' => '1.27.2'],
+        ['app' => 'svc', 'queue' => false, 'scheduler' => false, 'ssr' => false, 'ssr_port' => 13801, 'reverb' => true, 'main' => './cmd/server', 'built_with' => null],
+        'junk', ['queue' => true]]])];
+    $st = $goSvc->status();
+    ok($cli->ran === ['go status --json'] && $st['installed'] && $st['version'] === '1.27.2' && $st['root'] === '/opt/cipi/go' && $st['meets_minimum'] && count($st['apps']) === 2, 'GET /api/go: cipi go status --json — the server\'s Go and its Laravel Go apps');
+    ok($st['apps'][0] === ['app' => 'gopher', 'queue' => true, 'scheduler' => true, 'ssr' => true, 'ssr_port' => 13800, 'reverb' => false, 'main' => '.', 'built_with' => '1.27.2']
+        && $st['apps'][1]['ssr_port'] === null && $st['apps'][1]['main'] === './cmd/server' && $st['apps'][1]['built_with'] === null, 'each app: queue, scheduler, SSR with its own port (only while it is on), Reverb, the main package, the Go its binary was built with — null until the first deploy');
+    $cli->queue = [$j(['installed' => false, 'version' => null, 'apps' => []])];
+    $none = $goSvc->status();
+    ok($none['installed'] === false && $none['version'] === null && $none['apps'] === [] && $none['channel'] === 'stable' && $none['meets_minimum'] === false, 'a server without Go says so');
+    $cli->queue = [$txt('Usage: cipi …')];
+    ok(str_contains((string) thrown(fn () => $goSvc->status()), 'invalid JSON') && str_starts_with((string) thrown(fn () => (new CipiApi\Services\CipiGoCliService(new SeqCli, new FakeVersion('5.24.0')))->status()), 'RuntimeException: Go from the panel needs Cipi 5.25.0+'),
+        'what is not the report is not passed on as one; an older core is told what it needs, and nothing runs');
+    ok(CipiApi\Services\CipiGoCliService::command('install') === 'go install' && CipiApi\Services\CipiGoCliService::command('update') === 'go update' && thrown(fn () => CipiApi\Services\CipiGoCliService::command('remove')) !== null
+        && CipiApi\Services\CipiGoCliService::cleanCommand("a'b") === "go clean 'a'\\''b'", 'the jobs: go install, go update, go clean <app> — and no remove');
+    $plainCli = new CipiApi\Services\CipiCliService;
+    ok($plainCli->commandIsPermitted('go status --json') && $plainCli->commandIsPermitted('go install') && $plainCli->commandIsPermitted('go update') && $plainCli->commandIsPermitted("go clean 'gopher'") && ! $plainCli->commandIsPermitted('go remove'), 'the allow-list has the four commands, and not go remove');
+    $routes = (string) file_get_contents($root . '/routes/api.php');
+    $want = ["Route::get('/go', [GoController::class, 'status'])->middleware('ability:node-view');", "Route::post('/go/install', [GoController::class, 'install'])->middleware('ability:node-runtimes-manage');",
+        "Route::post('/go/update', [GoController::class, 'update'])->middleware('ability:node-runtimes-manage');", "Route::post('/apps/{name}/go/clean', [GoController::class, 'clean'])->middleware('ability:node-manage');"];
+    $abil = (string) file_get_contents($root . '/src/Services/CipiJobAbilities.php');
+    ok(array_filter($want, fn ($r) => ! str_contains($routes, $r)) === [] && ! str_contains($routes, '/go/remove') && str_contains($abil, "'go-install' => 'node-runtimes-manage',") && str_contains($abil, "'go-update' => 'node-runtimes-manage',") && str_contains($abil, "'go-clean' => 'node-manage',"),
+        'routes and jobs under the abilities of the Node family, as Rust\'s are; no route removes Go');
+    $goCtl = (string) file_get_contents($root . '/src/Http/Controllers/GoController.php');
+    ok(str_contains($goCtl, "is not a Laravel Go app\"], 409);") && str_contains($goCtl, '$this->validator->isGoApp($name)') && str_contains($goCtl, "CipiGoCliService::MIN_CIPI, 'Go from the panel'"), 'go clean: 409 for an app that is not a Laravel Go app; every route 503 on an older core');
+    $actl = (string) file_get_contents($root . '/src/Http/Controllers/AppController.php');
+    ok(str_contains($actl, '$isCompiled = $this->validator->isCompiledFramework($framework);') && str_contains($actl, "'go_main' => 'go-main',") && str_contains($actl, "\$rustFields['go-main'] = \$validated['go_main'];")
+        && str_contains($actl, "'go_main' only applies to Laravel Go apps") && str_contains($actl, '! $this->validator->isCompiledApp($name)') && ! str_contains($actl, 'CipiValidationService::RUST_FRAMEWORK'),
+        'POST /api/apps creates one (framework: laravel-go, go_main → --go-main); PUT takes queue, scheduler, ssr and go_main for it');
+    $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    $paths = $spec['paths'] ?? [];
+    ok(isset($paths['/go']['get'], $paths['/go/install']['post'], $paths['/go/update']['post'], $paths['/apps/{name}/go/clean']['post'], $spec['components']['schemas']['GoStatusResponse']['properties']['data']['properties']['apps']['items']['properties']['built_with'])
+        && in_array('laravel-go', $spec['components']['schemas']['AppCreateRequest']['properties']['framework']['enum'], true) && isset($spec['components']['schemas']['AppCreateRequest']['properties']['go_main'], $spec['components']['schemas']['AppEditRequest']['properties']['go_main']),
+        'OpenAPI: the four Go operations and their schema, laravel-go among the frameworks, go_main on create and edit');
+    $refs = []; array_walk_recursive($spec, function ($v, $k) use (&$refs) { if ($k === '$ref') { $refs[$v] = true; } });
+    $missing = array_filter(array_keys($refs), function ($r) use ($spec) { $n = $spec; foreach (array_slice(explode('/', $r), 1) as $part) { if (! isset($n[$part])) { return true; } $n = $n[$part]; } return false; });
+    ok($missing === [], 'OpenAPI: every $ref points at something' . ($missing ? ': ' . implode(', ', $missing) : ''));
+    $mcp = (string) file_get_contents($root . '/src/Mcp/Servers/CipiServer.php');
+    $mcpCreate = (string) file_get_contents($root . '/src/Mcp/Tools/AppCreateTool.php');
+    ok(str_contains($mcp, 'GoStatusTool::class') && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/GoStatusTool.php'), '#[IsReadOnly]') && str_contains($mcpCreate, '$this->validator->isCompiledFramework($framework)')
+        && str_contains($mcpCreate, "\$args[] = '--go-main=' . escapeshellarg(\$goMain);") && str_contains($mcpCreate, "'go_main' => \$goMain,"), 'MCP: GoStatus reads it; AppCreate makes a Laravel Go app with the same checks, go_main included');
+    $GLOBALS['CFG']['cipi.apps_json'] = $prevApps525;
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);

@@ -40,6 +40,7 @@ use CipiApi\Mcp\Tools\PreviewCreateTool;
 use CipiApi\Mcp\Tools\PreviewDeleteTool;
 use CipiApi\Mcp\Tools\PreviewListTool;
 use CipiApi\Mcp\Tools\ServerDomainShowTool;
+use CipiApi\Mcp\Tools\GoStatusTool;
 use CipiApi\Mcp\Tools\RustStatusTool;
 use CipiApi\Mcp\Tools\NodeStatusTool;
 use CipiApi\Mcp\Tools\PackageListTool;
@@ -186,6 +187,7 @@ class CipiServer extends Server
         NodeStatusTool::class,
         NodeRestartTool::class,
         RustStatusTool::class,
+        GoStatusTool::class,
         NginxWildcardsTool::class,
         ServerDomainShowTool::class,
         AppWebhookShowTool::class,

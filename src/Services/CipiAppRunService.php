@@ -51,6 +51,7 @@ class CipiAppRunService
             'composer install --no-dev --no-interaction', 'npm ci', 'npm run build', 'du -sh .',
         ],
         'laravel-rust' => ['npm ci', 'npm run build', 'ls -al bin', 'du -sh .'],
+        'laravel-go' => ['npm ci', 'npm run build', 'ls -al bin', 'du -sh .'],
         'node' => ['npm ci', 'npm run build', 'npm ls --depth=0', 'node --version', 'du -sh .'],
         'custom' => ['ls -al', 'du -sh .', 'git status', 'composer install --no-dev --no-interaction', 'php -v'],
     ];

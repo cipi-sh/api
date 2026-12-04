@@ -42,6 +42,7 @@ class CipiAppDeployConfigService
         'wordpress' => ['keep_releases', 'predeploy_snapshot', 'build_timeout', 'step_timeout', 'node_build'],
         'symfony' => ['keep_releases', 'predeploy_snapshot', 'build_timeout', 'step_timeout', 'node_build', 'migrate'],
         'laravel-rust' => ['keep_releases', 'predeploy_snapshot', 'build_timeout', 'step_timeout', 'migrate'],
+        'laravel-go' => ['keep_releases', 'predeploy_snapshot', 'build_timeout', 'step_timeout', 'migrate'],
     ];
 
     public function __construct(

@@ -217,6 +217,12 @@ class CipiCliService
         'rust update',
         'rust prune',
         'rust clean ',
+        // Cipi CLI ≥ 5.25.0: the Go of Laravel Go apps — read, installed, updated,
+        // an app's caches removed. Not `go remove` (the sudoers have none).
+        'go status --json',
+        'go install',
+        'go update',
+        'go clean ',
         // Cipi CLI ≥ 5.17.0 (API sudoers ≥ 5.17.0): the nginx page cache of an
         // app; an Octane app's PHP by its number and its restart; how
         // notifications read; Valkey per app. `valkey flush-shared` is spelled

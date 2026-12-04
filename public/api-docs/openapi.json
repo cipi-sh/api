@@ -2787,6 +2787,176 @@
                 }
             }
         },
+        "/go": {
+            "get": {
+                "tags": [
+                    "Node"
+                ],
+                "summary": "The server's Go",
+                "description": "The Go that Laravel Go apps are compiled with, and every Laravel Go app with its options and the Go its binary was built with — the server's, or the one its `go.mod` asks for (`cipi go status --json`). Requires `node-view` and Cipi 5.25.0+ (`503` on an older core).",
+                "operationId": "goStatus",
+                "responses": {
+                    "200": {
+                        "description": "Go",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/GoStatusResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "503": {
+                        "description": "Cipi older than 5.25.0, or a CLI error (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/go/install": {
+            "post": {
+                "tags": [
+                    "Node"
+                ],
+                "summary": "Install Go",
+                "description": "The latest stable Go from go.dev, checked against the checksum go.dev publishes (`cipi go install`). It also comes with the first Laravel Go app. Async job (`go-install`). Requires `node-runtimes-manage` and Cipi 5.25.0+.",
+                "operationId": "goInstall",
+                "responses": {
+                    "202": {
+                        "description": "Job dispatched",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobAcceptedResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "503": {
+                        "description": "Cipi older than 5.25.0 (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/go/update": {
+            "post": {
+                "tags": [
+                    "Node"
+                ],
+                "summary": "Update Go",
+                "description": "The latest stable Go (`cipi go update`). Nothing restarts: each app keeps the binary it has and is rebuilt by its next deploy. Async job (`go-update`). Requires `node-runtimes-manage` and Cipi 5.25.0+.",
+                "operationId": "goUpdate",
+                "responses": {
+                    "202": {
+                        "description": "Job dispatched",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobAcceptedResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "503": {
+                        "description": "Cipi older than 5.25.0 (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/apps/{name}/go/clean": {
+            "post": {
+                "tags": [
+                    "Node"
+                ],
+                "summary": "Remove a Laravel Go app's caches",
+                "description": "The app's module cache and build cache (`cipi go clean <app>`): the next deploy downloads and compiles from the start. Async job (`go-clean`). Requires `node-manage` and Cipi 5.25.0+.",
+                "operationId": "goClean",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/AppName"
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Job dispatched",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobAcceptedResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "description": "The app is not a Laravel Go app",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Cipi older than 5.25.0 (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/apps/{name}/ssl/custom": {
             "get": {
                 "tags": [
@@ -13820,9 +13990,10 @@
                             "vite",
                             "wordpress",
                             "symfony",
-                            "laravel-rust"
+                            "laravel-rust",
+                            "laravel-go"
                         ],
-                        "description": "A Node framework preset (next, nuxt, sveltekit, astro, remix, vite: fills mode/build/start/output defaults; explicit fields win) — or, on Cipi 5.23.0+, an app type of its own, with a repository required: `wordpress` (zero-downtime releases from Git; `docroot` `web` for Bedrock; a MySQL/MariaDB database named like the app unless `db` or `no_db`; `node_build` for its assets), `symfony` (releases, Composer, AssetMapper, Doctrine migrations; a database named like the app unless `db` or `no_db`; `worker` and `scheduler` for Messenger), `laravel-rust` (Laravel for Rust, compiled on deploy and switched blue/green, experimental; a database named like the app unless `db` or `no_db`; takes `build`, `health_path`, `node_version`, `queue`, `scheduler`, `ssr`). `503` on an older core.",
+                        "description": "A Node framework preset (next, nuxt, sveltekit, astro, remix, vite: fills mode/build/start/output defaults; explicit fields win) — or, on Cipi 5.23.0+, an app type of its own, with a repository required: `wordpress` (zero-downtime releases from Git; `docroot` `web` for Bedrock; a MySQL/MariaDB database named like the app unless `db` or `no_db`; `node_build` for its assets), `symfony` (releases, Composer, AssetMapper, Doctrine migrations; a database named like the app unless `db` or `no_db`; `worker` and `scheduler` for Messenger), `laravel-rust` (Laravel for Rust, compiled on deploy and switched blue/green, experimental; a database named like the app unless `db` or `no_db`; takes `build`, `health_path`, `node_version`, `queue`, `scheduler`, `ssr`), `laravel-go` (Laravel for Go, the same way with `go build`, on Cipi 5.25.0+, experimental; takes what `laravel-rust` takes, and `go_main`). `503` on an older core.",
                         "example": "next"
                     },
                         "public": {
@@ -13836,18 +14007,24 @@
                     },
                     "queue": {
                         "type": "boolean",
-                        "description": "Laravel Rust apps: `false` for no queue worker. On by default.",
+                        "description": "Laravel Rust and Laravel Go apps: `false` for no queue worker. On by default.",
                         "example": true
                     },
                     "scheduler": {
                         "type": "boolean",
-                        "description": "Laravel Rust apps: `false` for no scheduler (on by default). Symfony apps: `true` for a worker on the Scheduler's transport, `scheduler_default` (off by default).",
+                        "description": "Laravel Rust and Laravel Go apps: `false` for no scheduler (on by default). Symfony apps: `true` for a worker on the Scheduler's transport, `scheduler_default` (off by default).",
                         "example": true
                     },
                     "ssr": {
                         "type": "boolean",
-                        "description": "Laravel Rust apps: Inertia server-side rendering, a Node process beside the app (`npm run build:ssr`, `INERTIA_SSR=true`). One app per server: a second one is refused by the job.",
+                        "description": "Laravel Rust and Laravel Go apps: Inertia server-side rendering, a Node process beside the app (`npm run build:ssr`, `INERTIA_SSR=true`). A Laravel Go app has a port of its own for it. Laravel Rust — one app per server: a second one is refused by the job.",
                         "example": false
+                    },
+                    "go_main": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Laravel Go apps (Cipi 5.25.0+): the main package when it is not the repository's root, as a directory of the repository.",
+                        "example": "./cmd/server"
                     },
                     "worker": {
                         "description": "Symfony apps: Messenger workers made with the app. `true` for the `async` transport, or transport names separated by commas (`high,async`). Off by default.",
@@ -13964,7 +14141,7 @@
                         },
                     "queue": {
                         "type": "boolean",
-                        "description": "Laravel Rust apps (Cipi 5.23.0+): the queue worker, on or off"
+                        "description": "Laravel Rust and Laravel Go apps: the queue worker, on or off"
                     },
                     "scheduler": {
                         "type": "boolean",
@@ -13972,7 +14149,13 @@
                     },
                     "ssr": {
                         "type": "boolean",
-                        "description": "Laravel Rust apps (Cipi 5.23.0+): Inertia server-side rendering, on or off. Takes effect on the next deploy."
+                        "description": "Laravel Rust and Laravel Go apps: Inertia server-side rendering, on or off. Takes effect on the next deploy."
+                    },
+                    "go_main": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Laravel Go apps (Cipi 5.25.0+): the main package, as a directory of the repository (`.` for its root). Takes effect on the next deploy.",
+                        "example": "./cmd/server"
                     }
                 }
             },
@@ -17925,6 +18108,87 @@
                     "replace_custom": {
                         "type": "boolean",
                         "description": "The app is served with a certificate of your own (`GET /apps/{name}/ssl/custom`): Let's Encrypt's takes its place once issued, and yours is removed. Without it such an app is a `409` (Cipi 5.25.0+)."
+                    }
+                }
+            },
+            "GoStatusResponse": {
+                "type": "object",
+                "properties": {
+                    "data": {
+                        "type": "object",
+                        "properties": {
+                            "installed": {
+                                "type": "boolean",
+                                "example": true
+                            },
+                            "version": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "The server's stable Go",
+                                "example": "1.27.2"
+                            },
+                            "channel": {
+                                "type": "string",
+                                "example": "stable"
+                            },
+                            "root": {
+                                "type": "string",
+                                "nullable": true,
+                                "example": "/opt/cipi/go"
+                            },
+                            "min_version": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "What Laravel Go asks for",
+                                "example": "1.27"
+                            },
+                            "meets_minimum": {
+                                "type": "boolean",
+                                "example": true
+                            },
+                            "apps": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "app": {
+                                            "type": "string",
+                                            "example": "fast"
+                                        },
+                                        "queue": {
+                                            "type": "boolean"
+                                        },
+                                        "scheduler": {
+                                            "type": "boolean"
+                                        },
+                                        "ssr": {
+                                            "type": "boolean",
+                                            "description": "Inertia server-side rendering: each app on a port of its own"
+                                        },
+                                        "ssr_port": {
+                                            "type": "integer",
+                                            "nullable": true,
+                                            "description": "The localhost port of the app's SSR server, while `ssr` is on",
+                                            "example": 13800
+                                        },
+                                        "reverb": {
+                                            "type": "boolean"
+                                        },
+                                        "main": {
+                                            "type": "string",
+                                            "description": "The main package: `.` for the repository's root",
+                                            "example": "."
+                                        },
+                                        "built_with": {
+                                            "type": "string",
+                                            "nullable": true,
+                                            "description": "The Go the binary being served was built with — the server's, or the one `go.mod` asks for. `null` until the first deploy",
+                                            "example": "1.27.2"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             },

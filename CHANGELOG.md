@@ -4,10 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [1.54.0] - 2026-12-04
 
-For Cipi 5.25.0: a certificate of your own for an app, next to the Let's Encrypt one.
+For Cipi 5.25.0: Laravel Go apps and the server's Go, and a certificate of your own for an app, next to the Let's Encrypt one.
 
 ### Added
 
+- `POST /api/apps` creates a **Laravel Go** app: `framework: "laravel-go"`, as `cipi app create --framework=laravel-go` does.
+  - It takes what a Laravel Rust app takes — a repository (required), `build`, `health_path`, `node_version`, `engine`, `db` or `no_db`, `queue` and `scheduler` (on unless `false`), `ssr` — and **`go_main`**: the main package when it is not the repository's root, as a directory of the repository (`./cmd/server`).
+  - Checked before a job is queued, with the CLI's own rules (`422`, in the name of the type): no repository, a Node mode other than `ssr`, `start`, `output`, a PHP version, a Symfony `worker`, `custom`, `octane`, an `engine` with `no_db`, a `go_main` that is not a directory of the repository. `503` on a core older than 5.25.0.
+  - `ssr` is not one app per server for Laravel Go: each app's SSR server has a port of its own.
+- `PUT /api/apps/{name}` takes `queue`, `scheduler`, `ssr` and `go_main` for a Laravel Go app, and refuses `node`, `start` and `output` for one, as for a Laravel Rust app.
+- `GET /api/apps` and `GET /api/apps/{name}` say `framework` and `kind` **`laravel-go`**. `GET /api/apps/{name}/logs` takes `type=go`; `.env`, deploy options (`migrate`), `POST …/artisan` and `GET …/run-commands` work for one as for a Laravel Rust app.
+- **`GET /api/go`** (`node-view`), over `cipi go status --json`: the server's stable Go — `installed`, `version`, `root`, `min_version`, `meets_minimum` — and every Laravel Go app with `queue`, `scheduler`, `ssr`, `ssr_port`, `reverb`, `main` and **`built_with`**, the Go the binary being served was built with (the server's, or the one its `go.mod` asks for; `null` until the first deploy). **`POST /api/go/install`**, **`/go/update`** (`node-runtimes-manage`) and **`POST /api/apps/{name}/go/clean`** (`node-manage`, `409` for an app that is not a Laravel Go app) are jobs: `go-install`, `go-update`, `go-clean`. No route removes Go.
 - **`GET /api/apps/{name}/ssl/custom`** (`ssl-manage`), over `cipi ssl custom <app> --json`: `installed`, `active` (the app is served with it), `names`, `subject`, `issuer`, `self_signed`, `not_before`, `not_after`, `expires_at` (the same instant in ISO 8601), `days_left`, `chain_length`, `fingerprint_sha256`. Never the certificate, never the key.
 - **`PUT /api/apps/{name}/ssl/custom`** (`ssl-manage`): `certificate` and `private_key` in PEM, `chain` when the CA's certificates are not after the certificate. Installs it, or the next one over the one installed. **Synchronous**: the text goes to `cipi ssl custom <app> --pem-stdin` on standard input in the request that carries it — never on a command line, never in a job or the jobs table, never in an answer.
   - What can be told from the text is a `422` before the CLI runs: not a PEM certificate, not a PEM key, a key in `certificate` or in `chain`, more than one key, a key with a passphrase, more than 256 KB.
@@ -15,12 +22,13 @@ For Cipi 5.25.0: a certificate of your own for an app, next to the Let's Encrypt
   - `notes` is what the CLI warned about and did anyway: an alias the certificate does not cover, an expiry within 30 days, a certificate without its chain.
 - **`DELETE /api/apps/{name}/ssl/custom`** (`ssl-manage`), over `cipi ssl custom <app> --remove`: the app is served with its Let's Encrypt (or Cloudflare Origin CA) certificate again, or over `http://` when it has none — `notes` says which. `404` for an app that has none.
 - `POST /api/apps/{name}/ssl` takes **`replace_custom`**: Let's Encrypt's certificate takes the place of the one of your own, once issued (`cipi ssl install --replace-custom`). Without it, an app served with a certificate of its own is a `409` before a job is queued.
-- MCP: `SslCustomShow` (read-only); `SslInstall` takes `replace_custom`. No MCP tool installs a certificate: a private key does not go through a conversation.
-- OpenAPI 1.54.0. `tests/standalone.php`: 900 checks.
+- MCP: `GoStatus` (read-only); `AppCreate` takes `laravel-go` and `go_main`, with the same checks; `SslCustomShow` (read-only); `SslInstall` takes `replace_custom`. No MCP tool installs a certificate: a private key does not go through a conversation.
+- OpenAPI 1.54.0. `tests/standalone.php`: 921 checks.
 
 ### Notes
 
-- The three routes answer `503`, with the version they need, on a core older than 5.25.0 — before anything runs.
+- The new routes answer `503`, with the version they need, on a core older than 5.25.0 — before anything runs.
+- A Laravel Go app is `custom: true`, `node: true`, `node_mode: "ssr"` as on the server, like a Laravel Rust app. The messages that named Laravel Rust alone — `queue`, `scheduler`, `ssr` on another type — name the two.
 - Nothing renews a certificate of your own: `days_left` and `expires_at` are what a panel shows, `cipi monitor` warns ahead on the server, and the next one is installed with the same `PUT`.
 - The certificates of the panels themselves (`cipi api ssl --cert= --key=`, `cipi gui ssl --cert= --key=`) are commands of the server, with no route: a request that replaces the certificate of the API it is made to cannot be answered over it.
 
