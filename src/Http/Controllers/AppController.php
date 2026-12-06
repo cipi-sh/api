@@ -3,6 +3,7 @@
 namespace CipiApi\Http\Controllers;
 
 use CipiApi\Models\CipiJob;
+use CipiApi\Services\CipiAppCloneService;
 use CipiApi\Services\CipiJobService;
 use CipiApi\Services\CipiValidationService;
 use Illuminate\Http\JsonResponse;
@@ -57,6 +58,10 @@ class AppController extends Controller
                 'preview_of' => $this->validator->getPreviewOf($name),
                 'public_repository' => $this->validator->isPublicRepository($name),
                 'webhook_auto' => $this->validator->isWebhookAuto($name),
+                // Cipi CLI ≥ 5.26.0. shared_dirs: directories shared between releases beyond what
+                // the type shares; switch: bluegreen | recreate for an app with a server of its own.
+                'shared_dirs' => $this->validator->getSharedDirs($name),
+                'switch' => $this->validator->getAppSwitch($name),
                 'created_at' => $app['created_at'] ?? '',
             ];
         }
@@ -92,6 +97,8 @@ class AppController extends Controller
         $app['preview_of'] = $this->validator->getPreviewOf($name);
         $app['public_repository'] = $this->validator->isPublicRepository($name);
         $app['webhook_auto'] = $this->validator->isWebhookAuto($name);
+        $app['shared_dirs'] = $this->validator->getSharedDirs($name);
+        $app['switch'] = $this->validator->getAppSwitch($name);
         return response()->json(['data' => $app], 200);
     }
 
@@ -139,7 +146,35 @@ class AppController extends Controller
             // A public repository that is not yours (Cipi CLI ≥ 5.24.0): read over https, no deploy
             // key and no webhook on it — nobody but its owner can add one — so it deploys by hand.
             'public' => 'nullable|boolean',
+            // Cipi CLI ≥ 5.26.0. shared_dirs: directories the app writes to while it runs, kept in
+            // shared/ and linked into every release, beyond what the type shares (storage/ for
+            // Laravel, var/log and var/sessions for Symfony, the uploads for WordPress): a list or
+            // "public/uploads,var/data". switch: how a deploy of an app with a server of its own
+            // (Node SSR, Laravel Rust, Laravel Go) moves to the new release — bluegreen, the default,
+            // or recreate: the serving release stops first, for an app that cannot run twice.
+            'shared_dirs' => 'nullable',
+            'switch' => 'nullable|string|max:16',
         ]);
+        $sharedDirs = null;
+        if ($request->input('shared_dirs') !== null) {
+            $sharedDirs = $this->validator->sharedDirsNormalize($request->input('shared_dirs'), $sharedErr);
+            if ($sharedDirs === null) {
+                return response()->json(['error' => $sharedErr], 422);
+            }
+        }
+        $switch = null;
+        if (trim((string) ($validated['switch'] ?? '')) !== '') {
+            $switch = $this->validator->switchNormalize($validated['switch']);
+            if ($switch === null) {
+                return response()->json(['error' => "'switch' is bluegreen (the new release starts beside the one serving) or recreate (the one serving stops first)"], 422);
+            }
+        }
+        unset($validated['shared_dirs'], $validated['switch']);
+        if (($sharedDirs !== null && $sharedDirs !== '') || $switch === 'recreate') {
+            if ($this->validator->coreOlderThan('5.26.0')) {
+                return response()->json(['error' => "'shared_dirs' and 'switch' need Cipi 5.26.0+ on the server (cipi self-update)"], 503);
+            }
+        }
         $publicRepo = $request->boolean('public');
         unset($validated['public']);
         if ($publicRepo && trim((string) ($validated['repository'] ?? '')) === '') {
@@ -304,6 +339,14 @@ class AppController extends Controller
                 }
             }
         }
+        // shared_dirs: every app deployed in releases — not a custom one, whose folder is the app.
+        if ($sharedDirs !== null && $sharedDirs !== '' && $request->boolean('custom') && $phpFw === null) {
+            return response()->json(['error' => "'shared_dirs' is for apps deployed in releases: Laravel, Symfony, WordPress, Laravel Rust, Laravel Go and Node (a custom app's folder is the app)"], 422);
+        }
+        // switch: only an app with a server of its own has a release to stop.
+        if ($switch !== null && ! ($isCompiled || ($isNode && trim((string) ($validated['node'] ?? '')) === 'ssr'))) {
+            return response()->json(['error' => "'switch' is for apps that run a server of their own: node ssr, Laravel Rust, Laravel Go"], 422);
+        }
         if ($this->validator->appExists($validated['user'])) {
             return response()->json(['error' => "App '{$validated['user']}' already exists"], 409);
         }
@@ -357,6 +400,15 @@ class AppController extends Controller
                 $validated['scheduler'] = true;
             }
         }
+        if ($sharedDirs !== null && $sharedDirs !== '') {
+            $args[] = '--shared-dirs=' . escapeshellarg($sharedDirs);
+            $validated['shared_dirs'] = explode(',', $sharedDirs);
+        }
+        // bluegreen is what every app with a server of its own does: no flag for it.
+        if ($switch === 'recreate') {
+            $args[] = '--switch=recreate';
+            $validated['switch'] = 'recreate';
+        }
         // API field → CLI flag (kebab-case where they differ).
         $flagNames = [
             'node_version' => 'node-version',
@@ -365,7 +417,7 @@ class AppController extends Controller
             'go_main' => 'go-main',
         ];
         foreach ($validated as $k => $v) {
-            if (in_array($k, ['custom', 'octane', 'no_db', 'queue', 'scheduler', 'ssr', 'worker', 'public'], true)) {
+            if (in_array($k, ['custom', 'octane', 'no_db', 'queue', 'scheduler', 'ssr', 'worker', 'public', 'shared_dirs', 'switch'], true)) {
                 continue;
             }
             if ($v !== null && $v !== '') {
@@ -406,7 +458,42 @@ class AppController extends Controller
             // true: the repository (the one sent, or the app's) is somebody else's public one — read
             // over https, no key and no webhook; false: it is yours again (Cipi CLI ≥ 5.24.0).
             'public' => 'nullable|boolean',
+            // Cipi CLI ≥ 5.26.0: the directories shared beyond what the type shares ([] or "" for
+            // none), and bluegreen | recreate for an app with a server of its own. On the next deploy.
+            'shared_dirs' => 'nullable',
+            'switch' => 'nullable|string|max:16',
         ]);
+        $sharedFlag = null;
+        // Sent as null: not sent. [] or "": only what the type shares.
+        if ($request->input('shared_dirs') !== null) {
+            $sharedNew = $this->validator->sharedDirsNormalize($request->input('shared_dirs'), $sharedErr);
+            if ($sharedNew === null) {
+                return response()->json(['error' => $sharedErr], 422);
+            }
+            if (! $this->validator->takesSharedDirs($name)) {
+                return response()->json(['error' => "'shared_dirs' is for apps deployed in releases: Laravel, Symfony, WordPress, Laravel Rust, Laravel Go and Node (a custom app's folder is the app)"], 422);
+            }
+            if ($sharedNew !== implode(',', $this->validator->getSharedDirs($name))) {
+                $sharedFlag = $sharedNew === '' ? 'none' : $sharedNew;
+            }
+        }
+        $switchFlag = null;
+        if (trim((string) ($validated['switch'] ?? '')) !== '') {
+            $switchNew = $this->validator->switchNormalize($validated['switch']);
+            if ($switchNew === null) {
+                return response()->json(['error' => "'switch' is bluegreen (the new release starts beside the one serving) or recreate (the one serving stops first)"], 422);
+            }
+            if (! $this->validator->hasOwnServer($name)) {
+                return response()->json(['error' => "'switch' is for apps that run a server of their own: Node SSR, Laravel Rust, Laravel Go"], 422);
+            }
+            if ($switchNew !== $this->validator->getAppSwitch($name)) {
+                $switchFlag = $switchNew;
+            }
+        }
+        unset($validated['shared_dirs'], $validated['switch']);
+        if (($sharedFlag !== null || $switchFlag !== null) && $this->validator->coreOlderThan('5.26.0')) {
+            return response()->json(['error' => "'shared_dirs' and 'switch' need Cipi 5.26.0+ on the server (cipi self-update)"], 503);
+        }
         $publicFlag = null;
         if (array_key_exists('public', $validated) && $validated['public'] !== null) {
             $wanted = $request->boolean('public');
@@ -450,8 +537,8 @@ class AppController extends Controller
         }
 
         $filtered = $this->validator->filterUnchangedAppEditFields($name, $validated);
-        if (empty($filtered) && empty($nodeFields) && empty($rustFields) && $publicFlag === null) {
-            return response()->json(['error' => 'Nothing to change. Provide a different php, branch, repository, domain, env, public, or a Node field.'], 422);
+        if (empty($filtered) && empty($nodeFields) && empty($rustFields) && $publicFlag === null && $sharedFlag === null && $switchFlag === null) {
+            return response()->json(['error' => 'Nothing to change. Provide a different php, branch, repository, domain, env, public, shared_dirs, switch, or a Node field.'], 422);
         }
 
         if (isset($filtered['php'])) {
@@ -521,8 +608,17 @@ class AppController extends Controller
         if ($publicFlag !== null) {
             $args[] = $publicFlag;
         }
+        $extra = [];
+        if ($sharedFlag !== null) {
+            $args[] = '--shared-dirs=' . escapeshellarg($sharedFlag);
+            $extra['shared_dirs'] = $sharedFlag === 'none' ? [] : explode(',', $sharedFlag);
+        }
+        if ($switchFlag !== null) {
+            $args[] = '--switch=' . escapeshellarg($switchFlag);
+            $extra['switch'] = $switchFlag;
+        }
 
-        $job = $this->jobs->dispatch('app-edit', implode(' ', $args), ['app' => $name] + $filtered + $nodeFields + $rustFields + ($publicFlag !== null ? ['public' => $publicFlag === '--public'] : []));
+        $job = $this->jobs->dispatch('app-edit', implode(' ', $args), ['app' => $name] + $filtered + $nodeFields + $rustFields + ($publicFlag !== null ? ['public' => $publicFlag === '--public'] : []) + $extra);
         return response()->json(['job_id' => $job->id, 'status' => 'pending'], 202);
     }
 
@@ -609,9 +705,43 @@ class AppController extends Controller
         return response()->json(['job_id' => $job->id, 'status' => 'pending'], 202);
     }
 
+    /**
+     * A copy of an app as an app of its own (`cipi app clone`): Laravel, and custom apps
+     * with their files and databases (Cipi CLI ≥ 5.26.0). Async job `app-clone`.
+     * {@see CipiAppCloneService}
+     */
+    public function clone(Request $request, string $name, CipiAppCloneService $clones): JsonResponse
+    {
+        $validated = $request->validate([
+            'domain' => 'required|string',
+            'name' => 'nullable|string|max:32',
+            'branch' => 'nullable|string|max:64',
+            'env' => 'nullable|string|max:32',
+            'with_db' => 'nullable|boolean',
+        ]);
+        if (array_key_exists('with_db', $validated) && $validated['with_db'] !== null) {
+            $validated['with_db'] = $request->boolean('with_db');
+        }
+        try {
+            $plan = $clones->command($name, $validated);
+        } catch (\OutOfBoundsException $e) {
+            return response()->json(['error' => $e->getMessage()], 404);
+        } catch (\OverflowException $e) {
+            return response()->json(['error' => $e->getMessage()], 409);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        } catch (\RuntimeException $e) {
+            return response()->json(['error' => $e->getMessage()], 503);
+        }
+
+        $job = $this->jobs->dispatch('app-clone', $plan['command'], $plan['params']);
+
+        return response()->json(['job_id' => $job->id, 'status' => 'pending'], 202);
+    }
+
     protected function hasPendingAppCreate(string $user): bool
     {
-        return CipiJob::where('type', 'app-create')
+        return CipiJob::whereIn('type', ['app-create', 'app-clone'])
             ->whereIn('status', ['pending', 'running'])
             ->where('params->user', $user)
             ->exists();

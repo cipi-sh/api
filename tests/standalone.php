@@ -1578,7 +1578,7 @@ namespace {
     $actl = (string) file_get_contents($root . '/src/Http/Controllers/AppController.php');
     ok(str_contains($actl, "\$isNode = \$request->filled('node') || (\$request->filled('framework') && \$phpFw === null);") && str_contains($actl, '$this->validator->frameworkAppError([')
         && str_contains($actl, "\$args[] = '--no-db';") && str_contains($actl, "\$args[] = '--no-queue';") && str_contains($actl, "\$args[] = '--no-scheduler';")
-        && str_contains($actl, "in_array(\$k, ['custom', 'octane', 'no_db', 'queue', 'scheduler', 'ssr', 'worker', 'public'], true)")
+        && str_contains($actl, "in_array(\$k, ['custom', 'octane', 'no_db', 'queue', 'scheduler', 'ssr', 'worker', 'public', 'shared_dirs', 'switch'], true)")
         && str_contains($actl, "\$args[] = '--ssr';") && str_contains($actl, "\$args[] = '--worker=' . escapeshellarg(\$worker);") && str_contains($actl, "\$args[] = '--scheduler';"),
         'the controller: WordPress and Symfony are not Node requests; the type is checked before the job; no_db, queue, scheduler, ssr and worker become their flags and nothing else');
     ok(str_contains($actl, "'framework' => \$this->validator->getAppFramework(\$name),") && str_contains($actl, "\$app['framework'] = \$this->validator->getAppFramework(\$name);"), 'GET /api/apps and /api/apps/{name} say framework');
@@ -2040,6 +2040,121 @@ namespace {
     ok(str_contains($mcp, 'GoStatusTool::class') && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/GoStatusTool.php'), '#[IsReadOnly]') && str_contains($mcpCreate, '$this->validator->isCompiledFramework($framework)')
         && str_contains($mcpCreate, "\$args[] = '--go-main=' . escapeshellarg(\$goMain);") && str_contains($mcpCreate, "'go_main' => \$goMain,"), 'MCP: GoStatus reads it; AppCreate makes a Laravel Go app with the same checks, go_main included');
     $GLOBALS['CFG']['cipi.apps_json'] = $prevApps525;
+
+    echo "--- Shared directories, the switch of a deploy, clones of custom apps, the status of an app (Cipi 5.26.0)\n";
+    foreach (['CipiAppStatusService', 'CipiAppCloneService'] as $c) { require_once $root . '/src/Services/' . $c . '.php'; }
+    $prevApps526 = $GLOBALS['CFG']['cipi.apps_json'] ?? null;
+    $apps526 = $GLOBALS['T'] . '/apps-526.json';
+    file_put_contents($apps526, json_encode([
+        'shop' => ['domain' => 'shop.test', 'repository' => 'git@github.com:acme/shop.git', 'branch' => 'main', 'shared_dirs' => 'public/uploads,public/media'],
+        'site' => ['domain' => 'site.test', 'custom' => true, 'docroot' => 'wp', 'databases' => [['name' => 'site', 'engine' => 'mariadb']]],
+        'blog' => ['domain' => 'blog.test', 'custom' => true, 'framework' => 'wordpress', 'repository' => 'git@github.com:acme/blog.git', 'branch' => 'main'],
+        'web' => ['domain' => 'web.test', 'custom' => true, 'runtime' => 'node', 'node_mode' => 'ssr', 'node_framework' => 'next', 'node_shared_dirs' => 'media', 'repository' => 'x', 'branch' => 'main'],
+        'spa' => ['domain' => 'spa.test', 'custom' => true, 'runtime' => 'node', 'node_mode' => 'spa', 'repository' => 'x', 'branch' => 'main'],
+        'fast' => ['domain' => 'fast.test', 'custom' => true, 'runtime' => 'node', 'node_mode' => 'ssr', 'node_framework' => 'laravel-rust', 'node_switch' => 'recreate', 'shared_dirs' => 'public/files', 'repository' => 'x', 'branch' => '0.x'],
+        'shop-feat-x1y2' => ['domain' => 'shop-feat.example.com', 'preview_of' => 'shop', 'repository' => 'x', 'branch' => 'feat'],
+    ]));
+    $GLOBALS['CFG']['cipi.apps_json'] = $apps526;
+    $v526 = new CipiApi\Services\CipiValidationService(new FakeVersion('5.26.0'));
+    $v525c = new CipiApi\Services\CipiValidationService(new FakeVersion('5.25.0'));
+    $e = null;
+    ok($v526->sharedDirsNormalize(['public/uploads', ' var/data/ ', './media']) === 'public/uploads,var/data,media' && $v526->sharedDirsNormalize('public/uploads, var/data') === 'public/uploads,var/data'
+        && $v526->sharedDirsNormalize('') === '' && $v526->sharedDirsNormalize('none') === '' && $v526->sharedDirsNormalize([]) === '' && $v526->sharedDirsNormalize(null) === ''
+        && $v526->sharedDirsNormalize('a,a') === 'a', 'shared_dirs: a list or a string with commas, trimmed; "", none and [] are only what the type shares');
+    $bad = ['../etc', '/etc', 'public/../..', '.git', 'x/.env.local', 'vendor/x', 'node_modules', '.ssh', 'a b', "a\nb", 'x;rm', '$(id)', 'a//b', './.'];
+    ok(array_filter($bad, fn ($d) => $v526->sharedDirsNormalize($d) !== null) === [] && $v526->sharedDirsNormalize('../etc', $e) === null && str_contains((string) $e, 'is not a directory inside the repository')
+        && $v526->sharedDirsNormalize(array_map(fn ($i) => "d{$i}", range(1, 11)), $e) === null && str_contains((string) $e, 'at most 10') && $v526->sharedDirsNormalize([1], $e) === null,
+        'what is not a directory of the repository is refused before the CLI: .., absolute paths, .git, .env, vendor, node_modules, .ssh, shell; at most 10');
+    ok($v526->takesSharedDirs('shop') && $v526->takesSharedDirs('blog') && $v526->takesSharedDirs('web') && $v526->takesSharedDirs('fast') && ! $v526->takesSharedDirs('site') && ! $v526->takesSharedDirs('nope'),
+        'every app deployed in releases takes shared_dirs — Laravel, WordPress, Node, Laravel Rust — not a custom one');
+    ok($v526->getSharedDirs('shop') === ['public/uploads', 'public/media'] && $v526->getSharedDirs('web') === ['media'] && $v526->getSharedDirs('fast') === ['public/files'] && $v526->getSharedDirs('site') === [],
+        'the shared directories as apps.json keeps them: a Node app\'s node_shared_dirs, a compiled app\'s shared_dirs');
+    ok($v526->switchNormalize('recreate') === 'recreate' && $v526->switchNormalize('Blue-Green') === 'bluegreen' && $v526->switchNormalize('stop-then-start') === 'recreate' && $v526->switchNormalize('restart') === null && $v526->switchNormalize(null) === null,
+        'switch: bluegreen or recreate');
+    ok($v526->hasOwnServer('web') && $v526->hasOwnServer('fast') && ! $v526->hasOwnServer('spa') && ! $v526->hasOwnServer('shop')
+        && $v526->getAppSwitch('fast') === 'recreate' && $v526->getAppSwitch('web') === 'bluegreen' && $v526->getAppSwitch('shop') === null && $v526->getAppSwitch('spa') === null,
+        'an app with a server of its own — Node SSR, Laravel Rust — says bluegreen or recreate; the others null');
+
+    $actl = (string) file_get_contents($root . '/src/Http/Controllers/AppController.php');
+    ok(str_contains($actl, "\$args[] = '--shared-dirs=' . escapeshellarg(\$sharedDirs);") && str_contains($actl, "\$args[] = '--switch=recreate';")
+        && str_contains($actl, "\$args[] = '--shared-dirs=' . escapeshellarg(\$sharedFlag);") && str_contains($actl, "\$sharedFlag = \$sharedNew === '' ? 'none' : \$sharedNew;")
+        && str_contains($actl, "\$this->validator->coreOlderThan('5.26.0')") && str_contains($actl, "'shared_dirs' => \$this->validator->getSharedDirs(\$name),") && str_contains($actl, "\$app['switch'] = \$this->validator->getAppSwitch(\$name);"),
+        'create and edit send --shared-dirs (none to empty the list) and --switch; list and show return both; 503 on an older core');
+    ok(str_contains($actl, "\$sharedNew !== implode(',', \$this->validator->getSharedDirs(\$name))") && str_contains($actl, "\$switchNew !== \$this->validator->getAppSwitch(\$name)") && str_contains($actl, "\$sharedFlag === null && \$switchFlag === null"),
+        'edit: an unchanged list or switch is nothing to change');
+
+    $cli = new SeqCli; $stSvc = new CipiApi\Services\CipiAppStatusService($cli, new FakeVersion('5.26.0'));
+    $cli->queue = [$j(['app' => 'shop', 'kind' => 'laravel', 'scheduler' => ['enabled' => true, 'state' => 'ok', 'last_run' => '2026-12-06T10:00:00Z', 'last_exit' => 0, 'age_seconds' => 40],
+        'processes' => ['a' => ['name' => 'shop-worker-default', 'role' => 'worker', 'state' => 'RUNNING']], 'databases' => [['name' => 'shop', 'engine' => 'mariadb', 'bytes' => 1048576, 'tables' => 42]],
+        'valkey' => null, 'checks' => [['level' => 'crit', 'check' => 'app_debug', 'message' => 'APP_DEBUG is on in production']], 'summary' => ['crit' => 1, 'warn' => 0]])];
+    $st = $stSvc->status('shop');
+    ok($cli->ran === ["app status 'shop' --json"] && $st['scheduler']['state'] === 'ok' && $st['processes'] === [['name' => 'shop-worker-default', 'role' => 'worker', 'state' => 'RUNNING']] && $st['databases'][0]['tables'] === 42
+        && $st['checks'][0]['check'] === 'app_debug' && $st['summary'] === ['crit' => 1, 'warn' => 0], 'GET /apps/{name}/status: cipi app status <app> --json, the lists as lists');
+    $cli->queue = [$txt('Usage: cipi app …')];
+    ok(str_contains((string) thrown(fn () => $stSvc->status('shop')), 'invalid JSON') && str_starts_with((string) thrown(fn () => (new CipiApi\Services\CipiAppStatusService(new SeqCli, new FakeVersion('5.25.0')))->status('shop')), 'RuntimeException: App status needs Cipi 5.26.0+'),
+        'what is not the report is not passed on; an older core is told what it needs, and nothing runs');
+    $cli->queue = [$txt("App 'shop' not found", 1)];
+    ok(str_contains((string) thrown(fn () => $stSvc->status('shop')), "App 'shop' not found"), 'the CLI\'s refusal in its words');
+
+    $Clone = new class($v526) extends CipiApi\Services\CipiAppCloneService { public array $taken = []; protected function pending(string $user): bool { return in_array($user, $this->taken, true); } };
+    $Clone525 = new class($v525c) extends CipiApi\Services\CipiAppCloneService { protected function pending(string $user): bool { return false; } };
+    $plan = $Clone->command('shop', ['domain' => 'staging.shop.test', 'name' => 'shopstg', 'branch' => 'develop', 'env' => 'staging']);
+    ok($plan['command'] === "app clone 'shop' --domain='staging.shop.test' --name='shopstg' --branch='develop' --env='staging' --with-db"
+        && $plan['params'] === ['app' => 'shop', 'user' => 'shopstg', 'domain' => 'staging.shop.test', 'branch' => 'develop', 'env' => 'staging', 'with_db' => true, 'custom' => false], 'a Laravel app: cipi app clone with what was sent, the data copied');
+    $plan = $Clone->command('site', ['domain' => 'demo.site.test', 'with_db' => false]);
+    ok($plan['command'] === "app clone 'site' --domain='demo.site.test' --no-db" && $plan['params']['custom'] === true, 'a custom app: its files and empty databases with with_db false');
+    ok(str_starts_with((string) thrown(fn () => $Clone525->command('site', ['domain' => 'demo.site.test'])), 'RuntimeException: Cloning a custom app needs Cipi 5.26.0+') && thrown(fn () => $Clone525->command('shop', ['domain' => 'x.shop.test'])) === null,
+        'a custom app on an older core: 503 before a job; a Laravel app is cloned as before');
+    ok(str_starts_with((string) thrown(fn () => $Clone->command('web', ['domain' => 'a.test'])), 'InvalidArgumentException: A Node, Laravel Rust or Laravel Go app is copied as the preview of a branch')
+        && str_starts_with((string) thrown(fn () => $Clone->command('fast', ['domain' => 'a.test'])), 'InvalidArgumentException: A Node')
+        && str_starts_with((string) thrown(fn () => $Clone->command('blog', ['domain' => 'a.test'])), 'InvalidArgumentException: A WordPress or Symfony app is copied as the preview of a branch, with a copy of its database')
+        && str_starts_with((string) thrown(fn () => $Clone->command('shop-feat-x1y2', ['domain' => 'a.test'])), "InvalidArgumentException: 'shop-feat-x1y2' is a preview"),
+        'Node, compiled, WordPress and Symfony apps — releases of a repository — are pointed to a preview; a preview to its app');
+    $Clone->taken = ['busy'];
+    ok(str_starts_with((string) thrown(fn () => $Clone->command('nope', ['domain' => 'a.test'])), 'OutOfBoundsException')
+        && str_starts_with((string) thrown(fn () => $Clone->command('shop', ['domain' => 'site.test'])), "OverflowException: Domain 'site.test' is already used by app 'site'")
+        && str_starts_with((string) thrown(fn () => $Clone->command('shop', ['domain' => 'a.test', 'name' => 'site'])), "OverflowException: App 'site' already exists")
+        && str_starts_with((string) thrown(fn () => $Clone->command('shop', ['domain' => 'a.test', 'name' => 'busy'])), "OverflowException: App 'busy' already exists")
+        && str_starts_with((string) thrown(fn () => $Clone->command('shop', ['domain' => 'a.test', 'name' => 'A'])), 'InvalidArgumentException')
+        && str_starts_with((string) thrown(fn () => $Clone->command('shop', ['domain' => ''])), 'InvalidArgumentException')
+        && str_starts_with((string) thrown(fn () => $Clone->command('site', ['domain' => 'a.test', 'branch' => 'dev'])), "InvalidArgumentException: 'branch' is for a Laravel app")
+        && str_starts_with((string) thrown(fn () => $Clone->command('shop', ['domain' => 'a.test', 'branch' => 'a;b'])), 'InvalidArgumentException: Invalid branch')
+        && str_starts_with((string) thrown(fn () => $Clone->command('shop', ['domain' => 'a.test', 'env' => 'Prod!'])), 'InvalidArgumentException'),
+        'refused before a job: an unknown app (404), a domain or a name taken — also by a clone or a create still running (409) — a bad name, domain, branch or env (422)');
+
+    $parser = new CipiApi\Services\CipiOutputParser;
+    $cloneOut = "Cloning 'site' → 'demo' (demo.site.test): a custom app — its files, 1 database(s)...\n  APP CREATED: demo\n  Domain:   demo.site.test\n  PHP:      8.4\n  SSH       demo / Xy12pass\n"
+        . "✓ Files copied (12M)\n→ Database site → demo (MariaDB)...\n⚠ Still naming 'site' (check, the clone must not write there): config/old.php:3\n  Databases\n    demo: user demo, the password of site\n    demo2: user demo2, password N3wPass — a new one: set it in the clone's files\n✓ Cloned 'site' → 'demo'\n";
+    $r = $parser->parse('app-clone', $cloneOut);
+    ok(($r['app'] ?? null) === 'demo' && ($r['cloned_from'] ?? null) === 'site' && ($r['domain'] ?? null) === 'demo.site.test' && ($r['ssh']['user'] ?? null) === 'demo'
+        && ($r['databases'] ?? null) === [['name' => 'demo', 'user' => 'demo', 'password_of' => 'site'], ['name' => 'demo2', 'user' => 'demo2', 'password' => 'N3wPass']]
+        && count($r['warnings'] ?? []) === 1 && str_starts_with($r['warnings'][0], "Still naming 'site'"), 'the app-clone result: the clone, its source, its databases and how each signs in, what still names the source\'s');
+    ok($parser->parse('app-clone', "✗ Domain 'x' is already used") === null, 'a clone that did not happen has no result');
+
+    $plainCli = new CipiApi\Services\CipiCliService;
+    ok($plainCli->commandIsPermitted("app status 'shop' --json") && $plainCli->commandIsPermitted("app clone 'site' --domain='a.test' --no-db") && ! $plainCli->commandIsPermitted('app statuses'), 'the allow-list has app status and app clone');
+    $routes = (string) file_get_contents($root . '/routes/api.php');
+    $abil = (string) file_get_contents($root . '/src/Services/CipiJobAbilities.php');
+    ok(str_contains($routes, "Route::post('/apps/{name}/clone', [AppController::class, 'clone'])->middleware('ability:apps-create');") && str_contains($routes, "Route::get('/apps/{name}/status', [AppStatusController::class, 'show'])->middleware('ability:apps-view,health-view');")
+        && str_contains($abil, "'app-clone' => 'apps-create',") && CipiApi\Services\CipiJobAbilities::ABILITIES['app-clone'] === 'apps-create', 'routes: clone under apps-create (a job of that ability), status under apps-view or health-view');
+    $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    $sc = $spec['components']['schemas'];
+    ok(($spec['info']['version'] ?? '') === '1.55.0' && isset($spec['paths']['/apps/{name}/clone']['post'], $spec['paths']['/apps/{name}/status']['get'], $sc['AppCloneRequest'], $sc['AppStatusResponse'], $sc['JobResultAppClone'])
+        && isset($sc['AppCreateRequest']['properties']['shared_dirs'], $sc['AppCreateRequest']['properties']['switch'], $sc['AppEditRequest']['properties']['shared_dirs'], $sc['AppEditRequest']['properties']['switch'])
+        && isset($sc['AppShowResponse']['properties']['data']['properties']['shared_dirs'], $sc['AppListResponse']['properties']['data']['items']['properties']['switch'], $sc['DeployRun']['properties']['commit'], $sc['DeployRun']['properties']['subject'])
+        && in_array('app-clone', $sc['JobStatusResponse']['properties']['data']['properties']['type']['enum'], true), 'OpenAPI 1.55.0: clone and status, shared_dirs and switch on create, edit, list and show, the commit of a deploy and its title');
+    $refs = []; array_walk_recursive($spec, function ($v, $k) use (&$refs) { if ($k === '$ref') { $refs[$v] = true; } });
+    $missing = array_filter(array_keys($refs), function ($r) use ($spec) { $n = $spec; foreach (array_slice(explode('/', $r), 1) as $part) { if (! isset($n[$part])) { return true; } $n = $n[$part]; } return false; });
+    ok($missing === [], 'OpenAPI: every $ref points at something' . ($missing ? ': ' . implode(', ', $missing) : ''));
+    $mcp = (string) file_get_contents($root . '/src/Mcp/Servers/CipiServer.php');
+    $mcpCreate = (string) file_get_contents($root . '/src/Mcp/Tools/AppCreateTool.php');
+    $mcpEdit = (string) file_get_contents($root . '/src/Mcp/Tools/AppEditTool.php');
+    preg_match('/protected array \$tools = \[(.*?)\];/s', $mcp, $tm);
+    ok(str_contains($mcp, 'AppStatusTool::class') && str_contains($mcp, 'AppCloneTool::class') && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/AppStatusTool.php'), '#[IsReadOnly]')
+        && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/AppCloneTool.php'), "\$this->jobs->dispatch('app-clone', \$plan['command'], \$plan['params'])")
+        && str_contains($mcpCreate, "\$args[] = '--shared-dirs=' . escapeshellarg(\$sharedDirs);") && str_contains($mcpEdit, "\$extra['shared-dirs'] = \$sharedNew === '' ? 'none' : \$sharedNew;") && str_contains($mcpEdit, "\$extra['switch'] = \$switchNew;")
+        && substr_count($tm[1] ?? '', '::class') < 120, 'MCP: AppStatus (read-only) and AppClone, with the service the route uses; AppCreate and AppEdit take shared_dirs and switch; every tool still on the one page of tools/list');
+    $GLOBALS['CFG']['cipi.apps_json'] = $prevApps526;
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);

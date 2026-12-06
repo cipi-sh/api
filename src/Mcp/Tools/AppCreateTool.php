@@ -72,6 +72,31 @@ class AppCreateTool extends Tool
         if ($err = $this->validator->usernameError($user ?? '')) {
             return Response::text("Error: {$err}");
         }
+        // Cipi 5.26.0+: directories shared between releases beyond what the type shares, and
+        // how a deploy of an app with a server of its own moves to the new release.
+        $sharedDirs = '';
+        if ($request->get('shared_dirs') !== null) {
+            $sharedDirs = $this->validator->sharedDirsNormalize($request->get('shared_dirs'), $sharedErr);
+            if ($sharedDirs === null) {
+                return Response::text("Error: {$sharedErr}");
+            }
+            if ($sharedDirs !== '' && $custom && $phpFw === null) {
+                return Response::text("Error: shared_dirs is for apps deployed in releases: Laravel, Symfony, WordPress, Laravel Rust, Laravel Go and Node (a custom app's folder is the app)");
+            }
+        }
+        $switch = null;
+        if (is_string($request->get('switch')) && trim($request->get('switch')) !== '') {
+            $switch = $this->validator->switchNormalize($request->get('switch'));
+            if ($switch === null) {
+                return Response::text('Error: switch is bluegreen (the new release starts beside the one serving) or recreate (the one serving stops first)');
+            }
+            if (! ($isRust || $node === 'ssr')) {
+                return Response::text('Error: switch is for apps that run a server of their own: node ssr, Laravel Rust, Laravel Go');
+            }
+        }
+        if (($sharedDirs !== '' || $switch === 'recreate') && $this->validator->coreOlderThan('5.26.0')) {
+            return Response::text('Error: shared_dirs and switch need Cipi 5.26.0+ on the server (cipi self-update)');
+        }
         if ($publicRepo && ! $hasRepo) {
             return Response::text("Error: public is for an app with a repository");
         }
@@ -247,6 +272,12 @@ class AppCreateTool extends Tool
         if ($phpFw === 'symfony' && $rustScheduler === true) {
             $args[] = '--scheduler';
         }
+        if ($sharedDirs !== '') {
+            $args[] = '--shared-dirs=' . escapeshellarg($sharedDirs);
+        }
+        if ($switch === 'recreate') {
+            $args[] = '--switch=recreate';
+        }
         foreach ($params as $k => $v) {
             if ($k === 'custom' || $k === 'octane') {
                 continue;
@@ -289,6 +320,8 @@ class AppCreateTool extends Tool
             'health_path' => $schema->string()->description('Health path for ssr apps (blue/green switch checks it, default /)'),
             'node_build' => $schema->string()->description('Laravel apps: asset build run inside every deploy before the release goes live, e.g. "npm ci && npm run build" (npm/npx/yarn/pnpm/bun/node; && and ; allowed). Cipi 5.6.0+.'),
             'env' => $schema->string()->description('Environment label (Cipi 5.8.0+): lowercase letters, digits, - and _, max 32 chars, e.g. production (default when omitted) or staging. Cipi reads cipi-<env>.yml (or .yaml) before cipi.yml for the app.'),
+            'shared_dirs' => $schema->string()->description('Cipi 5.26.0+: directories the app writes to while it runs, kept in shared/ and linked into every release, beyond what the type shares (storage/ for Laravel, Laravel Rust and Laravel Go; var/log and var/sessions for Symfony; the uploads for WordPress), separated by commas: public/uploads,var/data. Not for custom apps.'),
+            'switch' => $schema->string()->description('Cipi 5.26.0+, apps with a server of their own (node ssr, laravel-rust, laravel-go): bluegreen (default — the new release starts beside the one serving) or recreate (the serving release stops first: for an app that cannot run twice, e.g. on an SQLite file or a fixed port; the site answers 502 for the seconds in between).'),
         ];
     }
 }
