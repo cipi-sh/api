@@ -241,8 +241,15 @@ class CipiAppLogsService
         return match ($this->validator->getAppKind($app)) {
             'laravel' => ["{$home}/shared/storage/logs/*.log"],
             'symfony' => ["{$home}/shared/var/log/*.log"],
+            // WordPress's debug.log is in its content folder: web/app for Bedrock, public/content
+            // for Radicle, whose Acorn also logs to shared/storage/logs.
             'wordpress' => [
-                $docroot === 'web' ? "{$home}/current/web/app/debug.log" : "{$home}/current/".($docroot !== '' ? $docroot.'/' : '').'wp-content/debug.log',
+                match ($docroot) {
+                    'web' => "{$home}/current/web/app/debug.log",
+                    'public' => "{$home}/current/public/content/debug.log",
+                    default => "{$home}/current/wp-content/debug.log",
+                },
+                ...($docroot === 'public' ? ["{$home}/shared/storage/logs/*.log"] : []),
                 "{$home}/logs/wordpress*.log",
             ],
             'node' => ["{$home}/logs/node-*.log"],

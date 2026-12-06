@@ -1545,8 +1545,14 @@ namespace {
     ok(str_contains((string) $v523->frameworkAppError(['framework' => 'wordpress']), 'repository is required for WordPress apps') && str_contains((string) $v523->frameworkAppError(['framework' => 'wordpress']), 'is a custom app')
         && str_contains((string) $v523->frameworkAppError(['framework' => 'symfony', 'repository' => '']), 'repository is required for Symfony apps')
         && str_contains((string) $v523->frameworkAppError(['framework' => 'laravel-rust']), 'repository is required for Laravel Rust apps'), 'a repository is required for the three: an SFTP-only site is a custom app');
-    ok(str_contains((string) $v523->frameworkAppError($wp + ['engine' => 'pgsql']), 'MySQL/MariaDB only') && str_contains((string) $v523->frameworkAppError($wp + ['docroot' => 'public']), 'or from web (Bedrock)')
-        && $v523->frameworkAppError($wp + ['docroot' => '/web/']) === null, 'WordPress: PostgreSQL refused; a docroot is web or nothing');
+    ok(str_contains((string) $v523->frameworkAppError($wp + ['engine' => 'pgsql']), 'MySQL/MariaDB only') && str_contains((string) $v523->frameworkAppError($wp + ['docroot' => 'dist']), "docroot 'web' or 'public'")
+        && $v523->frameworkAppError($wp + ['docroot' => '/web/']) === null, 'WordPress: PostgreSQL refused; a docroot is web, public or nothing');
+    $v527 = new CipiApi\Services\CipiValidationService(new FakeVersion('5.27.0'));
+    ok($v527->frameworkAppError($wp + ['docroot' => 'public']) === null && $v527->frameworkAppError($wp + ['docroot' => '/public/', 'engine' => 'mariadb']) === null
+        && str_contains((string) $v523->frameworkAppError($wp + ['docroot' => 'public']), 'A Radicle app (docroot public) needs Cipi 5.27.0+')
+        && (new CipiApi\Services\CipiValidationService(new FakeVersion('5.26.0')))->frameworkAppError($wp + ['docroot' => 'public']) !== null
+        && (new CipiApi\Services\CipiValidationService)->frameworkAppError($wp + ['docroot' => 'public']) === null,
+        'WordPress: Radicle (docroot public) from Cipi 5.27.0; an older core refuses it before a job is queued');
     ok(str_contains((string) $v523->frameworkAppError($wp + ['custom' => true]), 'cannot be combined with custom or octane') && str_contains((string) $v523->frameworkAppError($wp + ['octane' => 'frankenphp']), 'cannot be combined')
         && str_contains((string) $v523->frameworkAppError($wp + ['node' => 'ssr']), "'node' is for Node apps") && str_contains((string) $v523->frameworkAppError($wp + ['start' => 'node x']), "'start' requires a Node app")
         && str_contains((string) $v523->frameworkAppError($wp + ['queue' => false]), "'queue' is for Laravel Rust and Laravel Go apps"), 'not with custom, octane, node, a Node field or a Laravel Rust one');
@@ -1651,6 +1657,7 @@ namespace {
         'shop' => ['repository' => 'git@github.com:acme/shop.git', 'branch' => 'main', 'webhook_auto' => 'off'],
         'blog' => ['custom' => true, 'framework' => 'wordpress', 'repository' => 'git@github.com:acme/blog.git', 'branch' => 'main', 'docroot' => ''],
         'bed' => ['custom' => true, 'framework' => 'wordpress', 'repository' => 'git@github.com:acme/bed.git', 'branch' => 'main', 'docroot' => 'web'],
+        'rad' => ['custom' => true, 'framework' => 'wordpress', 'repository' => 'git@github.com:acme/rad.git', 'branch' => 'main', 'docroot' => 'public'],
         'api' => ['custom' => true, 'framework' => 'symfony', 'repository' => 'git@github.com:acme/api.git', 'branch' => 'main'],
         'fast' => ['custom' => true, 'runtime' => 'node', 'node_mode' => 'ssr', 'node_framework' => 'laravel-rust', 'repository' => 'https://github.com/laravel/rust.git', 'branch' => '0.x', 'git_public' => true],
         'web' => ['custom' => true, 'runtime' => 'node', 'node_mode' => 'ssr', 'node_framework' => 'next', 'repository' => 'git@github.com:acme/web.git', 'branch' => 'main'],
@@ -1712,8 +1719,9 @@ namespace {
     ok($logs->ownType('api') === 'symfony' && $logs->ownType('fast') === 'rust' && $logs->ownType('site') === null, '…and which one is the app\'s own');
     ok($logs->patterns('api', 'app') === ['/home/api/shared/var/log/*.log'] && $logs->patterns('api', 'symfony') === $logs->patterns('api', 'app') && $logs->patterns('shop', 'laravel') === ['/home/shop/shared/storage/logs/*.log']
         && $logs->patterns('blog', 'wordpress') === ['/home/blog/current/wp-content/debug.log', '/home/blog/logs/wordpress*.log'] && $logs->patterns('bed', 'app')[0] === '/home/bed/current/web/app/debug.log'
+        && $logs->patterns('rad', 'app') === ['/home/rad/current/public/content/debug.log', '/home/rad/shared/storage/logs/*.log', '/home/rad/logs/wordpress*.log']
         && $logs->patterns('web', 'node') === ['/home/web/logs/node-*.log'] && $logs->patterns('fast', 'rust') === ['/home/fast/logs/node-*.log', '/home/fast/shared/storage/logs/*.log'] && $logs->patterns('site', 'app') === ['/home/site/logs/*.log'],
-        '…where each kind writes it: storage/logs, var/log, debug.log (Bedrock: web/app), the Node process');
+        '…where each kind writes it: storage/logs, var/log, debug.log (Bedrock: web/app; Radicle: public/content, and Acorn\'s storage/logs), the Node process');
     ok($logs->patterns('shop', 'all') === ['/home/shop/shared/storage/logs/*.log', '/home/shop/logs/*.log'] && $logs->patterns('web', 'all') === ['/home/web/logs/*.log'] && $logs->patterns('blog', 'all') === ['/home/blog/current/wp-content/debug.log', '/home/blog/logs/*.log'],
         '…all: the app\'s own log first, then ~/logs, nothing named twice');
     ok($logs->typeError('api', 'symfony') === null && $logs->typeError('api', 'nginx') === null && $logs->typeError('site', 'laravel') === null && str_contains((string) $logs->typeError('api', 'wordpress'), "is a symfony app: it has no wordpress log. Its types: all, app, symfony, nginx, php, worker, deploy.")

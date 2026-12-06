@@ -818,6 +818,15 @@ class CipiValidationService
 
     public const GO_MIN_CIPI = '5.25.0';
 
+    /**
+     * WordPress laid out by the docroot: none for classic WordPress, web for Bedrock (Cipi 5.23.0+),
+     * public for Radicle (WordPress in public/wp, the content in public/content).
+     */
+    public const WORDPRESS_DOCROOTS = ['web' => 'Bedrock', 'public' => 'Radicle'];
+
+    /** Radicle: `cipi app create --framework=wordpress --docroot=public`. */
+    public const RADICLE_MIN_CIPI = '5.27.0';
+
     /** The main package of a Laravel Go app when it is not the repository's root: `./cmd/server`. */
     public const GO_MAIN_PATTERN = '/^\.\/[A-Za-z0-9_][A-Za-z0-9_.\/-]{0,127}$/';
 
@@ -954,8 +963,12 @@ class CipiValidationService
             if ($filled('engine') && $f['engine'] !== 'mariadb') {
                 return 'WordPress runs on MySQL/MariaDB only: leave engine out, or send mariadb';
             }
-            if ($filled('docroot') && trim((string) $f['docroot'], '/') !== 'web') {
-                return "A WordPress app is served from the root of its repository, or from web (Bedrock): docroot 'web'";
+            $docroot = $filled('docroot') ? trim((string) $f['docroot'], '/') : '';
+            if ($docroot !== '' && ! isset(self::WORDPRESS_DOCROOTS[$docroot])) {
+                return "A WordPress app is served from the root of its repository, from web (Bedrock) or from public (Radicle): docroot 'web' or 'public'";
+            }
+            if ($docroot === 'public' && $this->cipiVersion !== null && ! $this->cipiVersion->atLeast(self::RADICLE_MIN_CIPI)) {
+                return 'A Radicle app (docroot public) needs Cipi '.self::RADICLE_MIN_CIPI.'+ on the server (cipi self-update).';
             }
         } elseif ($noDb && $filled('engine')) {
             // A Symfony app has a database named after it unless no_db: engine alone names its engine.
