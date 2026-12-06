@@ -5,6 +5,7 @@ namespace CipiApi\Mcp\Servers;
 use CipiApi\Mcp\Tools\AliasAddTool;
 use CipiApi\Mcp\Tools\AliasListTool;
 use CipiApi\Mcp\Tools\AliasRemoveTool;
+use CipiApi\Mcp\Tools\AppCloneTool;
 use CipiApi\Mcp\Tools\AppCreateTool;
 use CipiApi\Mcp\Tools\AppDeleteTool;
 use CipiApi\Mcp\Tools\AppFixPermissionsTool;
@@ -66,6 +67,7 @@ use CipiApi\Mcp\Tools\AppDeployUnlockTool;
 use CipiApi\Mcp\Tools\AppEditTool;
 use CipiApi\Mcp\Tools\AppListTool;
 use CipiApi\Mcp\Tools\AppShowTool;
+use CipiApi\Mcp\Tools\AppStatusTool;
 use CipiApi\Mcp\Tools\ApiLogShowTool;
 use CipiApi\Mcp\Tools\AppArtisanTool;
 use CipiApi\Mcp\Tools\AppAuthJsonCreateTool;
@@ -135,6 +137,7 @@ class CipiServer extends Server
     protected array $tools = [
         AppListTool::class,
         AppShowTool::class,
+        AppStatusTool::class,
         AppArtisanTool::class,
         AppRunTool::class,
         AppRunCommandsTool::class,
@@ -147,6 +150,7 @@ class CipiServer extends Server
         AppAuthJsonUpdateTool::class,
         AppAuthJsonDeleteTool::class,
         AppCreateTool::class,
+        AppCloneTool::class,
         AppEditTool::class,
         AppWebhookRecreateTool::class,
         AppDeleteTool::class,

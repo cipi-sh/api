@@ -4,6 +4,7 @@ use CipiApi\Http\Controllers\AliasController;
 use CipiApi\Http\Controllers\AppJitController;
 use CipiApi\Http\Controllers\AppLimitsController;
 use CipiApi\Http\Controllers\AppLogsController;
+use CipiApi\Http\Controllers\AppStatusController;
 use CipiApi\Http\Controllers\AppController;
 use CipiApi\Http\Controllers\AppRunController;
 use CipiApi\Http\Controllers\ArtisanController;
@@ -56,7 +57,13 @@ Route::prefix('api')->middleware(['cipi.ip', 'auth:sanctum'])->group(function ()
     Route::get('/apps', [AppController::class, 'list'])->middleware('ability:apps-view');
     Route::get('/apps/{name}', [AppController::class, 'show'])->middleware('ability:apps-view');
     Route::get('/apps/{name}/logs', [AppLogsController::class, 'show'])->middleware('ability:apps-view');
+    // How the app is doing inside (Cipi CLI ≥ 5.26.0): scheduler, processes, database and
+    // Valkey sizes, checks on the .env. Synchronous, read-only.
+    Route::get('/apps/{name}/status', [AppStatusController::class, 'show'])->middleware('ability:apps-view,health-view');
     Route::post('/apps', [AppController::class, 'create'])->middleware('ability:apps-create');
+    // A copy of an app as an app of its own (cipi app clone): Laravel, and custom apps with
+    // their files and databases (Cipi CLI ≥ 5.26.0). Async job `app-clone`.
+    Route::post('/apps/{name}/clone', [AppController::class, 'clone'])->middleware('ability:apps-create');
     Route::put('/apps/{name}', [AppController::class, 'edit'])->middleware('ability:apps-edit');
     Route::post('/apps/{name}/webhook/recreate', [AppController::class, 'webhookRecreate'])->middleware('ability:apps-edit');
     // The Git webhook of an app, for every type (Cipi CLI ≥ 5.24.0): where a push goes, whether

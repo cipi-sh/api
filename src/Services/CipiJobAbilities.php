@@ -20,6 +20,7 @@ final class CipiJobAbilities
     /** @var array<string, string> job type => ability */
     public const ABILITIES = [
         'app-create' => 'apps-create',
+        'app-clone' => 'apps-create',
         'app-edit' => 'apps-edit',
         'app-webhook-recreate' => 'apps-edit',
         'app-fix-permissions' => 'apps-edit',

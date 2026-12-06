@@ -622,6 +622,114 @@ class CipiValidationService
     }
 
     /**
+     * `shared_dirs` as the CLI takes it (Cipi CLI ≥ 5.26.0): a list, or a string with
+     * commas — "public/uploads,var/data" — or "" / "none" / [] for only what the type
+     * shares. Returns the comma list, or null with $error set. What overlaps what the
+     * type shares (storage/, var/log…) is the CLI's to say, in its words.
+     *
+     * @param  string|list<string>|null  $value
+     */
+    public function sharedDirsNormalize(string|array|null $value, ?string &$error = null): ?string
+    {
+        $error = null;
+        if ($value === null) {
+            return '';
+        }
+        $parts = is_array($value) ? $value : explode(',', $value);
+        if (count($parts) === 1 && in_array(trim((string) $parts[0]), ['', 'none'], true)) {
+            return '';
+        }
+        $out = [];
+        foreach ($parts as $d) {
+            if (! is_string($d)) {
+                $error = 'shared_dirs: directories as strings';
+
+                return null;
+            }
+            $d = preg_replace('#^(\./)+#', '', rtrim(trim($d), '/'));
+            if ($d === '') {
+                continue;
+            }
+            $bad = ! preg_match('#^[A-Za-z0-9_][A-Za-z0-9._/-]{0,120}$#', $d) || str_contains($d, '..') || str_contains($d, '//');
+            foreach (explode('/', $d) as $seg) {
+                if ($seg === '.' || $seg === '.ssh' || $seg === 'node_modules' || $seg === 'vendor' || str_starts_with($seg, '.git') || str_starts_with($seg, '.env')) {
+                    $bad = true;
+                }
+            }
+            if ($bad) {
+                $error = "shared_dirs: '{$d}' is not a directory inside the repository (e.g. public/uploads)";
+
+                return null;
+            }
+            $out[] = $d;
+        }
+        if (count($out) > 10) {
+            $error = 'shared_dirs: at most 10 directories';
+
+            return null;
+        }
+
+        return implode(',', array_values(array_unique($out)));
+    }
+
+    /**
+     * Whether the app is deployed in releases, with directories to share between them:
+     * Laravel (Octane too), Symfony, WordPress, Laravel Rust, Laravel Go and Node — not a
+     * custom app, whose folder is the app itself.
+     */
+    public function takesSharedDirs(string $name): bool
+    {
+        $app = $this->getApps()[$name] ?? null;
+        if (! is_array($app)) {
+            return false;
+        }
+        $custom = ($app['custom'] ?? false) === true || ($app['custom'] ?? '') === 'true';
+
+        return ! $custom || $this->isNodeApp($name) || $this->getAppFramework($name) !== null;
+    }
+
+    /** The directories shared beyond what the type shares, as apps.json keeps them. @return list<string> */
+    public function getSharedDirs(string $name): array
+    {
+        $app = $this->getApps()[$name] ?? [];
+        $raw = $this->isNodeApp($name) && ! $this->isCompiledApp($name)
+            ? ($app['node_shared_dirs'] ?? '')
+            : ($app['shared_dirs'] ?? '');
+
+        return array_values(array_filter(explode(',', is_string($raw) ? $raw : ''), fn ($d) => $d !== ''));
+    }
+
+    /**
+     * `switch` (Cipi CLI ≥ 5.26.0): how a deploy of an app with a server of its own
+     * moves to the new release — "bluegreen" (the default) or "recreate" (the serving
+     * release stops first). Null for anything else.
+     */
+    public function switchNormalize(?string $value): ?string
+    {
+        return match (strtolower(trim((string) $value))) {
+            'bluegreen', 'blue-green', 'blue/green', 'default' => 'bluegreen',
+            'recreate', 'stop-start', 'stop-then-start' => 'recreate',
+            default => null,
+        };
+    }
+
+    /** An app with a server of its own: Node SSR, Laravel Rust, Laravel Go. */
+    public function hasOwnServer(string $name): bool
+    {
+        return $this->isNodeApp($name) && $this->getNodeMode($name) === 'ssr';
+    }
+
+    /** bluegreen | recreate for an app with a server of its own, null for the others. */
+    public function getAppSwitch(string $name): ?string
+    {
+        if (! $this->hasOwnServer($name)) {
+            return null;
+        }
+
+        return ($this->getApps()[$name]['node_switch'] ?? '') === 'recreate' ? 'recreate' : 'bluegreen';
+    }
+
+    /**
      * Node mode for a Node app (`spa`, `static`, `ssr`), or null.
      */
     public function getNodeMode(string $name): ?string

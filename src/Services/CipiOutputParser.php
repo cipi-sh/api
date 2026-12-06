@@ -10,6 +10,7 @@ class CipiOutputParser
 
         $result = match ($type) {
             'app-create' => $this->parseAppCreate($plain),
+            'app-clone' => $this->parseAppClone($plain),
             'app-edit' => $this->parseAppEdit($plain),
             'app-webhook-recreate' => $this->parseAppWebhookRecreate($plain),
             'app-delete' => $this->parseAppDelete($plain),
@@ -195,6 +196,47 @@ class CipiOutputParser
         }
 
         return $access;
+    }
+
+    /**
+     * `cipi app clone`: what app create printed for the clone, the app it is the copy of,
+     * and for a custom app the databases made for it — the user of each, and whether it
+     * signs in with the source's password or a new one (then in the answer: set it in the
+     * clone's files) — and what the copy still names of the source's database.
+     */
+    protected function parseAppClone(string $text): ?array
+    {
+        if (! preg_match("/Cloned '([^']+)' → '([^']+)'/u", $text, $m)) {
+            return null;
+        }
+        $out = $this->parseAppCreate($text) ?? [];
+        $out['app'] = $m[2];
+        $out['cloned_from'] = $m[1];
+        $dbs = [];
+        if (preg_match_all('/^\s+(\S+): user (\S+), (?:the password of (\S+)|password (\S+) — a new one)/mu', $text, $all, PREG_SET_ORDER)) {
+            foreach ($all as $d) {
+                $dbs[] = array_filter([
+                    'name' => $d[1],
+                    'user' => $d[2],
+                    'password_of' => ($d[3] ?? '') !== '' ? $d[3] : null,
+                    'password' => ($d[4] ?? '') !== '' ? $d[4] : null,
+                ], fn ($v) => $v !== null);
+            }
+        }
+        if ($dbs !== []) {
+            $out['databases'] = $dbs;
+        }
+        $warnings = [];
+        if (preg_match_all("/^.*(?:Still naming '[^']+'|No file of the copy names|could not be copied|did not finish).*$/mu", $text, $w)) {
+            foreach ($w[0] as $line) {
+                $warnings[] = trim(preg_replace('/^\W+\s*/u', '', $line));
+            }
+        }
+        if ($warnings !== []) {
+            $out['warnings'] = $warnings;
+        }
+
+        return $out;
     }
 
     protected function parseAppEdit(string $text): ?array

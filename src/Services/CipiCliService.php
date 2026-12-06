@@ -279,6 +279,10 @@ class CipiCliService
         'preview create ',
         'preview keep ',
         'preview delete ',
+        // Cipi CLI ≥ 5.26.0: how an app is doing inside (read-only, --json),
+        // and the copy of an app as an app of its own — custom apps included.
+        'app status ',
+        'app clone ',
     ];
 
     /**

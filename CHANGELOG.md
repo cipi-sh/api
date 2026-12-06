@@ -2,6 +2,31 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.55.0] - 2026-12-06
+
+For Cipi 5.26.0: directories shared between releases for every type of app, how a deploy of an app with a server of its own moves to the new release, clones of custom apps, and the status of an app from inside.
+
+### Added
+
+- `POST /api/apps` and `PUT /api/apps/{name}` take **`shared_dirs`**: directories the app writes to while it runs — `public/uploads`, `var/data`, the folder of a VichUploader mapping — kept in `shared/` and linked into every release, beyond what the type shares (`storage/` for Laravel, Laravel Rust and Laravel Go; `var/log` and `var/sessions` for Symfony; the uploads for WordPress). A list, or a string with commas, as `cipi app create|edit --shared-dirs=`.
+  - Checked before a job is queued (`422`): a path outside the repository, `..`, `.git`, `.env`, `.ssh`, `vendor`, `node_modules`, more than 10, a custom app (its folder is the app). What overlaps what the type shares, or is the code itself (`public`, `src`…), is the CLI's `422`, in its words.
+  - On `PUT`, the list is the whole list: `[]` or `"none"` for only what the type shares (sent as `--shared-dirs=none`); `null` is not sent. What is no longer shared keeps its files in `shared/`. Takes effect on the next deploy. An unchanged list is nothing to change.
+- **`switch`** on `POST /api/apps` and `PUT /api/apps/{name}`, for an app with a server of its own — Node SSR, Laravel Rust, Laravel Go: `bluegreen` (the default) or `recreate` — the serving release stops before the new one starts, for an app that cannot run twice (an SQLite file, a fixed port, a lock); nginx answers `502` for the seconds in between, and the old release is started again when the new one does not start. `422` for any other app.
+- `GET /api/apps` and `GET /api/apps/{name}` say `shared_dirs` (a list) and `switch` (`null` for an app without a server of its own).
+- **`POST /api/apps/{name}/clone`** (`apps-create`): `domain`, `name`, `branch`, `env`, `with_db` (default `true`) → `cipi app clone`, a job: `app-clone`.
+  - A Laravel app, as the CLI always cloned it: the `.env` without its secrets, Octane, Reverb, search, the shared directories, a copy of the database.
+  - **A custom app**: its files (`htdocs`), and one database of its own for each one of the source's, whose user signs in with the source's password; the lines of the copied files that name the database and its user are pointed at the clone's. The job result has `cloned_from`, `databases` (`name`, `user`, `password_of` — or `password`, a new one, when the source's could not be carried over) and `warnings` (what still names the source's database).
+  - Node, Laravel Rust, Laravel Go, WordPress and Symfony apps are releases of a repository: they are copied as the preview of a branch (`422`, which says so). A preview is cloned from its app. A domain or a name taken — by an app, or by a create or a clone still running — is a `409`.
+- **`GET /api/apps/{name}/status`** (`apps-view` or `health-view`), over `cipi app status <app> --json`: `scheduler` (`enabled`, `state`: `ok` | `late` | `failing` | `waiting` | `off` | `n/a`, `last_run`, `last_exit`, `age_seconds`), `processes` (each program supervisor runs for the app — workers, Horizon, Reverb, Octane, its own server — with its `role` and `state`), `databases` (`bytes`, `tables`), `valkey` (`used_memory`, `maxmemory`, `keys`), `checks` (`crit` / `warn` / `info`: APP_DEBUG on in production, no APP_KEY, a queue with no worker, Horizon not running, an SQLite file inside the release …) and `summary`. Synchronous, read-only, measured on request.
+- `GET /api/apps/{name}/deploy/history` and `GET /api/deploys/last`: each run that went live carries the **`commit`** of its release and its **`subject`** — the title a panel shows next to the deploy.
+- MCP: **`AppStatus`** (read-only) and **`AppClone`**; `AppCreate` and `AppEdit` take `shared_dirs` and `switch`, with the same checks.
+- OpenAPI 1.55.0. `tests/standalone.php`: 940 checks.
+
+### Notes
+
+- `shared_dirs` and `switch: recreate`, the clone of a custom app and the status of an app answer `503`, with the version they need, on a core older than 5.26.0 — before anything runs. The clone of a Laravel app works on every core, as before.
+- The API sudoers of Cipi 5.26.0 add `app status`; `app clone` was already there.
+
 ## [1.54.0] - 2026-12-04
 
 For Cipi 5.25.0: Laravel Go apps and the server's Go, and a certificate of your own for an app, next to the Let's Encrypt one.
