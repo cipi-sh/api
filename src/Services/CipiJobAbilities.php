@@ -26,6 +26,7 @@ final class CipiJobAbilities
         'app-fix-permissions' => 'apps-edit',
         'app-limits' => 'apps-edit',
         'app-jit' => 'apps-edit',
+        'app-disable-functions' => 'apps-edit',
         'app-delete' => 'apps-delete',
         'preview-create' => 'apps-create',
         'preview-delete' => 'apps-delete',

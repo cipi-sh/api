@@ -51,7 +51,7 @@ namespace {
     function config(string $k, mixed $d = null): mixed { return $GLOBALS['CFG'][$k] ?? $d; }
     function env(string $k, mixed $d = null): mixed { return $d; }
     $src = ($argv[1] ?? dirname(__DIR__)) . '/src/Services/';
-    foreach (['CipiCliService', 'CipiVersionService', 'CipiValidationService', 'CipiDbUploadService', 'CipiBackupCliService', 'CipiDeployHistoryCliService', 'CipiServerStatusService', 'CipiAppJitService', 'CipiFrankenPhpService', 'CipiOutputParser', 'CipiMetricsService', 'CipiNotificationsService', 'CipiIpWhitelistService', 'CipiFirewallService', 'CipiJobAbilities', 'CipiPackageCliService', 'CipiLogReader', 'CipiAppLogsService'] as $c) {
+    foreach (['CipiCliService', 'CipiVersionService', 'CipiValidationService', 'CipiDbUploadService', 'CipiBackupCliService', 'CipiDeployHistoryCliService', 'CipiServerStatusService', 'CipiAppJitService', 'CipiAppDisableFunctionsService', 'CipiFrankenPhpService', 'CipiOutputParser', 'CipiMetricsService', 'CipiNotificationsService', 'CipiIpWhitelistService', 'CipiFirewallService', 'CipiJobAbilities', 'CipiPackageCliService', 'CipiLogReader', 'CipiAppLogsService'] as $c) {
         require $src . $c . '.php';
     }
 
@@ -2147,7 +2147,7 @@ namespace {
         && str_contains($abil, "'app-clone' => 'apps-create',") && CipiApi\Services\CipiJobAbilities::ABILITIES['app-clone'] === 'apps-create', 'routes: clone under apps-create (a job of that ability), status under apps-view or health-view');
     $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
     $sc = $spec['components']['schemas'];
-    ok(($spec['info']['version'] ?? '') === '1.55.0' && isset($spec['paths']['/apps/{name}/clone']['post'], $spec['paths']['/apps/{name}/status']['get'], $sc['AppCloneRequest'], $sc['AppStatusResponse'], $sc['JobResultAppClone'])
+    ok(version_compare($spec['info']['version'] ?? '', '1.55.0', '>=') && isset($spec['paths']['/apps/{name}/clone']['post'], $spec['paths']['/apps/{name}/status']['get'], $sc['AppCloneRequest'], $sc['AppStatusResponse'], $sc['JobResultAppClone'])
         && isset($sc['AppCreateRequest']['properties']['shared_dirs'], $sc['AppCreateRequest']['properties']['switch'], $sc['AppEditRequest']['properties']['shared_dirs'], $sc['AppEditRequest']['properties']['switch'])
         && isset($sc['AppShowResponse']['properties']['data']['properties']['shared_dirs'], $sc['AppListResponse']['properties']['data']['items']['properties']['switch'], $sc['DeployRun']['properties']['commit'], $sc['DeployRun']['properties']['subject'])
         && in_array('app-clone', $sc['JobStatusResponse']['properties']['data']['properties']['type']['enum'], true), 'OpenAPI 1.55.0: clone and status, shared_dirs and switch on create, edit, list and show, the commit of a deploy and its title');
@@ -2163,6 +2163,39 @@ namespace {
         && str_contains($mcpCreate, "\$args[] = '--shared-dirs=' . escapeshellarg(\$sharedDirs);") && str_contains($mcpEdit, "\$extra['shared-dirs'] = \$sharedNew === '' ? 'none' : \$sharedNew;") && str_contains($mcpEdit, "\$extra['switch'] = \$switchNew;")
         && substr_count($tm[1] ?? '', '::class') < 120, 'MCP: AppStatus (read-only) and AppClone, with the service the route uses; AppCreate and AppEdit take shared_dirs and switch; every tool still on the one page of tools/list');
     $GLOBALS['CFG']['cipi.apps_json'] = $prevApps526;
+
+    echo "--- PHP functions disabled per app (1.56.0, Cipi 5.28.1)\n";
+    $prevApps5281 = $GLOBALS['CFG']['cipi.apps_json'] ?? null;
+    $apps = $GLOBALS['T'] . '/apps-5281.json';
+    file_put_contents($apps, json_encode(['shop' => ['php' => '8.5'], 'spa' => ['php' => '8.5', 'runtime' => 'node']]));
+    $GLOBALS['CFG']['cipi.apps_json'] = $apps;
+    $cli = new FakeCli;
+    $df = new CipiApi\Services\CipiAppDisableFunctionsService($cli, new CipiApi\Services\CipiValidationService(new FakeVersion('5.28.1')), new FakeVersion('5.28.1'));
+    ok($df->command('shop', ['functions' => ['Exec', 'shell_exec', 'exec']]) === "ini disable add 'exec,shell_exec' --app='shop'", 'add: cipi ini disable add <list> --app=<app>, lower-cased, once each, quoted');
+    $rx = substr(CipiApi\Services\CipiAppDisableFunctionsService::RULES['functions.*'][3], 6);
+    ok(preg_match($rx, 'shell_exec') === 1 && preg_match($rx, 'exec;id') === 0 && preg_match($rx, '../x') === 0 && preg_match($rx, '1exec') === 0, 'a function name, nothing else: no ;, no /, not a digit first');
+    ok(str_contains(CipiApi\Services\CipiAppDisableFunctionsService::RULES['functions'], 'max:100'), 'at most 100 in one call, as the CLI');
+    ok(str_contains((string) $df->inputError('spa', ['functions' => ['exec']]), 'Node app') && $df->inputError('shop', ['functions' => ['exec']]) === null, 'a Node app is refused, a PHP app is not');
+    $oldDf = new CipiApi\Services\CipiAppDisableFunctionsService(new FakeCli, new CipiApi\Services\CipiValidationService(new FakeVersion('5.28.0')), new FakeVersion('5.28.0'));
+    ok(str_contains((string) $oldDf->inputError('shop', ['functions' => ['exec']]), 'needs Cipi 5.28.1+'), 'an older core is refused before a job is queued');
+    $cli->next = ['output' => "[sudo] ok\n{\"app\":\"shop\",\"php\":\"8.5\",\"functions\":[\"exec\",\"system\"],\"suggested\":[\"exec\",\"passthru\"]}", 'exit_code' => 0, 'success' => true];
+    $st = $df->show('shop');
+    ok(end($cli->ran) === "ini disable list --app='shop' --json" && $st['functions'] === ['exec', 'system'] && $st['suggested'][1] === 'passthru', 'show: cipi ini disable list --app=<app> --json, a line around the JSON ignored');
+    $cli->next = ['output' => "[ERROR] 'shop' has no PHP-FPM pool: nothing to disable functions in", 'exit_code' => 1, 'success' => false];
+    ok(thrown(fn () => $df->show('shop')) === "RuntimeException: 'shop' has no PHP-FPM pool: nothing to disable functions in", 'show: the CLI\'s error, in its words');
+    $real = (new ReflectionClass(CipiApi\Services\CipiCliService::class))->newInstanceWithoutConstructor();
+    ok($real->commandIsPermitted("ini disable add 'exec' --app='shop'") && $real->commandIsPermitted("ini disable list --app='shop' --json"), 'the API may run ini disable list and add');
+    ok(! $real->commandIsPermitted("ini disable remove 'exec' --app='shop'") && ! $real->commandIsPermitted("ini set disable_functions='' --app='shop'") && ! $real->commandIsPermitted("ini reset --app='shop'"), 'never ini disable remove, nor ini set or reset');
+    $abil = (string) file_get_contents($root . '/src/Services/CipiJobAbilities.php');
+    ok(str_contains($abil, "'app-disable-functions' => 'apps-edit'"), 'the job has its ability: apps-edit');
+    $routes = (string) file_get_contents($root . '/routes/api.php');
+    ok(str_contains($routes, "Route::get('/apps/{name}/disable-functions', [AppDisableFunctionsController::class, 'show'])->middleware('ability:apps-view')")
+        && str_contains($routes, "Route::post('/apps/{name}/disable-functions', [AppDisableFunctionsController::class, 'add'])->middleware('ability:apps-edit')")
+        && substr_count($routes, '/disable-functions') === 2, 'routes: GET (apps-view) and POST (apps-edit), nothing that takes a function off');
+    $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    $dp = $spec['paths']['/apps/{name}/disable-functions'] ?? [];
+    ok(version_compare($spec['info']['version'], '1.56.0', '>=') && array_keys($dp) === ['get', 'post'] && isset($spec['components']['schemas']['AppDisableFunctionsResponse'], $spec['components']['schemas']['AppDisableFunctionsAddRequest']), 'OpenAPI 1.56.0: GET and POST /apps/{name}/disable-functions, and their schemas');
+    $GLOBALS['CFG']['cipi.apps_json'] = $prevApps5281;
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);

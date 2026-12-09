@@ -143,6 +143,9 @@ class CipiCliService
         'self-update policy ',
         // Cipi CLI ≥ 5.10.0 (API sudoers ≥ 5.10.0)
         'app jit',
+        // Cipi CLI ≥ 5.28.1: list and add only — `ini disable remove` is the server's.
+        'ini disable list ',
+        'ini disable add ',
         'frankenphp status',
         'frankenphp upgrade',
         // Cipi CLI ≥ 5.11.0 (API sudoers ≥ 5.11.0). Not openmetrics, prune, reset.

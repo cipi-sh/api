@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.56.0] - 2026-12-09
+
+For Cipi 5.28.1: the PHP functions disabled for one app ([cipi-sh/cipi#617](https://github.com/cipi-sh/cipi/issues/617)).
+
+### Added
+
+- **`GET /api/apps/{name}/disable-functions`** (`apps-view`), over `cipi ini disable list --app=<app> --json`: `app`, `php`, `functions` — disabled in the app's PHP-FPM pool (`php_admin_value[disable_functions]`, web requests only) — and `suggested`, what the pools of Cipi's webhook receiver disable: offered, never applied.
+- **`POST /api/apps/{name}/disable-functions`** (`apps-edit`): `functions`, an array of function names (at most 100; lower-cased) → `cipi ini disable add <list> --app=<app>`, a job: `app-disable-functions`. They are added to what the app has; its pool is written again and the PHP-FPM of its PHP version restarts. A Node app, a name that is not a function name or a core older than 5.28.1 is a `422` before anything is queued.
+- **Nothing takes a function off the list from the API**: no route, `ini disable remove` is not in the API's command list, the API sudoers of Cipi 5.28.1 have `ini disable list` and `ini disable add` alone, and the CLI refuses `remove` from www-data. A token can tighten an app, never loosen it.
+- OpenAPI 1.56.0. `tests/standalone.php`: 957 checks.
+
 ## [1.55.0] - 2026-12-06
 
 For Cipi 5.26.0: directories shared between releases for every type of app, how a deploy of an app with a server of its own moves to the new release, clones of custom apps, and the status of an app from inside.

@@ -1,6 +1,7 @@
 <?php
 
 use CipiApi\Http\Controllers\AliasController;
+use CipiApi\Http\Controllers\AppDisableFunctionsController;
 use CipiApi\Http\Controllers\AppJitController;
 use CipiApi\Http\Controllers\AppLimitsController;
 use CipiApi\Http\Controllers\AppLogsController;
@@ -91,6 +92,11 @@ Route::prefix('api')->middleware(['cipi.ip', 'auth:sanctum'])->group(function ()
     // PHP JIT per app (Cipi CLI ≥ 5.10.0): GET sync, PUT async job
     Route::get('/apps/{name}/jit', [AppJitController::class, 'show'])->middleware('ability:apps-view');
     Route::put('/apps/{name}/jit', [AppJitController::class, 'update'])->middleware('ability:apps-edit');
+
+    // PHP functions disabled per app (Cipi CLI ≥ 5.28.1): GET sync, POST adds (async job).
+    // No route takes one off: `cipi ini disable remove` is the server's shell only.
+    Route::get('/apps/{name}/disable-functions', [AppDisableFunctionsController::class, 'show'])->middleware('ability:apps-view');
+    Route::post('/apps/{name}/disable-functions', [AppDisableFunctionsController::class, 'add'])->middleware('ability:apps-edit');
     Route::get('/apps/{name}/basicauth', [BasicAuthController::class, 'status'])->middleware('ability:apps-basicauth');
     Route::post('/apps/{name}/basicauth/enable', [BasicAuthController::class, 'enable'])->middleware('ability:apps-basicauth');
     Route::post('/apps/{name}/basicauth/disable', [BasicAuthController::class, 'disable'])->middleware('ability:apps-basicauth');
