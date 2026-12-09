@@ -11,6 +11,7 @@ use CipiApi\Exceptions\AppsJsonUnreadableException;
 use CipiApi\Exceptions\DisallowedCipiCommandException;
 use CipiApi\Exceptions\MysqlDatabaseListingUnavailableException;
 use CipiApi\Http\Middleware\EnsureIpWhitelisted;
+use CipiApi\Http\Middleware\RecordAuditTrail;
 use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
@@ -110,5 +111,7 @@ class CipiApiServiceProvider extends ServiceProvider
         $router->aliasMiddleware('abilities', CheckAbilities::class);
         $router->aliasMiddleware('ability', CheckForAnyAbility::class);
         $router->aliasMiddleware('cipi.ip', EnsureIpWhitelisted::class);
+        // The audit trail (1.57.0): first in the API's and MCP's middleware.
+        $router->aliasMiddleware('cipi.audit', RecordAuditTrail::class);
     }
 }

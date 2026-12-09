@@ -12,6 +12,14 @@ return [
     // 8.6 needs Cipi ≥ 5.9.1 (CipiValidationService::PHP_MIN_CIPI): an older core refuses it.
     'php_versions' => ['8.3', '8.4', '8.5', '8.6'],
 
+    // The audit trail (1.57.0): every request that changes something, reads a
+    // secret or is refused, hash-chained in cipi_audit_log and sent to syslog
+    // (cipi-api, authpriv) — Cipi ≥ 5.29.0 keeps a root copy of it.
+    'audit' => [
+        'retention_days' => (int) env('CIPI_AUDIT_RETENTION_DAYS', 365),
+        'syslog' => (bool) env('CIPI_AUDIT_SYSLOG', true),
+    ],
+
     /*
     | Canonical REST token abilities (ability => description).
     | Consumed by `php artisan cipi:token-abilities` — `cipi api token create` reads this list.
@@ -76,6 +84,7 @@ return [
         'yml-view' => 'Read cipi.yml status and plan',
         'yml-manage' => 'Apply cipi.yml, turn auto-apply on/off',
         'status-view' => 'Server status',
+        'audit-view' => 'Read the audit trail of the API: what was changed, read or refused through the panel, the API and MCP — by which token, from which address — and verify its hash chain',
         'updates-view' => 'View how the server updates Cipi: the release signature check, the delay, the trusted keys, what is waiting',
         'updates-manage' => 'Turn the release signature check and the update delay on or off (trusting the shipped keys takes their fingerprint)',
         'ip-whitelist-view' => 'View API IP whitelist',

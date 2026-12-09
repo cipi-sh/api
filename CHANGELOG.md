@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.57.0] - 2026-12-09
+
+For Cipi 5.29.0: the SBOM of an app, and an audit trail of everything done through the panel, the API and MCP — what NIS2 and the Italian Garante's rules on system administrators ask a hosting platform to show.
+
+### Added
+
+- **`GET /api/apps/{name}/sbom`** (`apps-view`), over `cipi app sbom <app>`: what the live release of an app — or one kept in `releases/`, `?release=` — is made of, read by the CLI from the files the package managers left in it, never fetched: Composer (`vendor/composer/installed.json`, else `composer.lock`), `Cargo.lock` (Laravel Rust), the Go binary (`go version -m`) or `go.mod` (Laravel Go), `package-lock.json`, WordPress core, plugins and themes.
+  - `?format=cyclonedx` — the default — answers with a **CycloneDX 1.6** document, `application/vnd.cyclonedx+json`; `?format=spdx` with an **SPDX 2.3** one, `application/spdx+json`; `&download=1` as an attachment, `<app>-<release>.cdx.json`. What Dependency-Track, OSV-Scanner and Grype read.
+  - `?format=summary` answers `{data}`: app, release, commit, `sources`, `warnings`, `counts` per ecosystem and one line per component (`ecosystem`, `group`, `name`, `version`, `purl`, `licenses`, `dev`).
+  - `?dev=1` adds development dependencies. Synchronous, read-only. `409` for an app never deployed or a release that is not there, `422` for a `format` or a `release` that is not one, `503` on a core older than 5.29.0 — before anything runs.
+- **An audit trail.** Every request that changes something (POST, PUT, PATCH, DELETE), reads a secret (`GET /apps/{name}/env`, `/env/raw`, `/apps/{name}/auth`, `/backups/key`, the trail itself) or is refused (401, 403 — the IP allowlist or the token), and every MCP `tools/call`, is recorded after it is answered: `seq`, `ts` (UTC), `event` (`api.request`, `api.read`, `mcp.call`, `auth.denied`), method, path, route, status, the token (`id`, `name`), the address, the user agent, the app, the job it queued, the MCP tool and its app, the time it took. **Never a body**: not the `.env` sent, not a password, not a key.
+  - **`X-Cipi-Actor`**: the panel user a client acts for — cipi/gui 4.22.0 sends the e-mail of who is signed in. Recorded as `actor`; claimed by the client, not verified by the API.
+  - **Hash-chained** in `cipi_audit_log` (new migration): each record carries the SHA-256 of the one before it, so a row changed or taken out breaks the chain. **`GET /api/audit-log/verify`** walks it.
+  - **Sent to syslog** as `cipi-api` (authpriv): `auth.log`, and on Cipi 5.29.0 `/var/log/cipi/audit.log`, a copy root keeps where www-data — the API's own user — cannot write. `cipi compliance` matches the two by sequence number: a record deleted from the API's database shows.
+  - **`GET /api/audit-log`**, newest first: `days` (1–3650, default 7), `app`, `token` (its name), `event`, `method`, `status` (`403`, or a class: `4xx`), `actor`, `ip`, `page`, `per_page` (up to 200).
+  - Ability **`audit-view`** (new; `*` tokens have it). Rows older than `CIPI_AUDIT_RETENTION_DAYS` (365, at least 30) are pruned now and then; `CIPI_AUDIT_SYSLOG=false` keeps them out of syslog.
+- MCP: **`AppSbom`** (read-only; `summary` by default) and **`AuditLog`** (read-only; it asks for `audit-view` as well as `mcp-access`; `verify: true` walks the chain).
+- OpenAPI 1.57.0. `tests/standalone.php`: 995 checks.
+
+### Notes
+
+- **The trail starts with this version**: what was done before it is in the jobs table and in `auth.log` (sudo), not in the trail.
+- **The middleware is the first of the API's and MCP's**, before the IP allowlist and the token, so what they refuse is recorded too. A trail that cannot be written is reported in the application's log; the request it describes has already been answered.
+
 ## [1.56.0] - 2026-12-09
 
 For Cipi 5.28.1: the PHP functions disabled for one app ([cipi-sh/cipi#617](https://github.com/cipi-sh/cipi/issues/617)).

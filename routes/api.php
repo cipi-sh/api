@@ -3,6 +3,8 @@
 use CipiApi\Http\Controllers\AliasController;
 use CipiApi\Http\Controllers\AppDisableFunctionsController;
 use CipiApi\Http\Controllers\AppJitController;
+use CipiApi\Http\Controllers\AppSbomController;
+use CipiApi\Http\Controllers\AuditLogController;
 use CipiApi\Http\Controllers\AppLimitsController;
 use CipiApi\Http\Controllers\AppLogsController;
 use CipiApi\Http\Controllers\AppStatusController;
@@ -53,7 +55,8 @@ use CipiApi\Http\Controllers\SyncController;
 use CipiApi\Http\Controllers\ZtMeshController;
 use Illuminate\Support\Facades\Route;
 
-Route::prefix('api')->middleware(['cipi.ip', 'auth:sanctum'])->group(function () {
+// cipi.audit first: what the allowlist or the token refuses is recorded too.
+Route::prefix('api')->middleware(['cipi.audit', 'cipi.ip', 'auth:sanctum'])->group(function () {
     // Apps
     Route::get('/apps', [AppController::class, 'list'])->middleware('ability:apps-view');
     Route::get('/apps/{name}', [AppController::class, 'show'])->middleware('ability:apps-view');
@@ -97,6 +100,8 @@ Route::prefix('api')->middleware(['cipi.ip', 'auth:sanctum'])->group(function ()
     // No route takes one off: `cipi ini disable remove` is the server's shell only.
     Route::get('/apps/{name}/disable-functions', [AppDisableFunctionsController::class, 'show'])->middleware('ability:apps-view');
     Route::post('/apps/{name}/disable-functions', [AppDisableFunctionsController::class, 'add'])->middleware('ability:apps-edit');
+    // What the release of an app is made of (Cipi CLI ≥ 5.29.0): CycloneDX, SPDX or a summary. Read-only.
+    Route::get('/apps/{name}/sbom', [AppSbomController::class, 'show'])->middleware('ability:apps-view');
     Route::get('/apps/{name}/basicauth', [BasicAuthController::class, 'status'])->middleware('ability:apps-basicauth');
     Route::post('/apps/{name}/basicauth/enable', [BasicAuthController::class, 'enable'])->middleware('ability:apps-basicauth');
     Route::post('/apps/{name}/basicauth/disable', [BasicAuthController::class, 'disable'])->middleware('ability:apps-basicauth');
@@ -407,6 +412,10 @@ Route::prefix('api')->middleware(['cipi.ip', 'auth:sanctum'])->group(function ()
 
     // Server
     Route::get('/status', [StatusController::class, 'show'])->middleware('ability:status-view');
+
+    // The audit trail of the API (1.57.0): what was changed, read or refused, and the hash chain.
+    Route::get('/audit-log', [AuditLogController::class, 'index'])->middleware('ability:audit-view');
+    Route::get('/audit-log/verify', [AuditLogController::class, 'verify'])->middleware('ability:audit-view');
 
     // API client IP whitelist (Cipi CLI ≥ 5.0.8) — default * = allow all
     Route::get('/ip-whitelist', [IpWhitelistController::class, 'show'])->middleware('ability:ip-whitelist-view');

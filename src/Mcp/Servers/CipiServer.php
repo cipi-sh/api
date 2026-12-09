@@ -68,6 +68,8 @@ use CipiApi\Mcp\Tools\AppEditTool;
 use CipiApi\Mcp\Tools\AppListTool;
 use CipiApi\Mcp\Tools\AppShowTool;
 use CipiApi\Mcp\Tools\AppStatusTool;
+use CipiApi\Mcp\Tools\AppSbomTool;
+use CipiApi\Mcp\Tools\AuditLogTool;
 use CipiApi\Mcp\Tools\ApiLogShowTool;
 use CipiApi\Mcp\Tools\AppArtisanTool;
 use CipiApi\Mcp\Tools\AppAuthJsonCreateTool;
@@ -138,6 +140,7 @@ class CipiServer extends Server
         AppListTool::class,
         AppShowTool::class,
         AppStatusTool::class,
+        AppSbomTool::class,
         AppArtisanTool::class,
         AppRunTool::class,
         AppRunCommandsTool::class,
@@ -200,6 +203,7 @@ class CipiServer extends Server
         PreviewCreateTool::class,
         PreviewDeleteTool::class,
         DeployAuditTool::class,
+        AuditLogTool::class,
         DeployStatusTool::class,
         SearchStatusTool::class,
         SearchEnableTool::class,
