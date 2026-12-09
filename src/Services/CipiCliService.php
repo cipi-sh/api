@@ -286,6 +286,9 @@ class CipiCliService
         // and the copy of an app as an app of its own — custom apps included.
         'app status ',
         'app clone ',
+        // Cipi CLI ≥ 5.29.0: the SBOM of an app — read-only, on standard
+        // output (the CLI refuses --output from www-data).
+        'app sbom ',
     ];
 
     /**

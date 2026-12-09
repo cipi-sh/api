@@ -51,7 +51,7 @@ namespace {
     function config(string $k, mixed $d = null): mixed { return $GLOBALS['CFG'][$k] ?? $d; }
     function env(string $k, mixed $d = null): mixed { return $d; }
     $src = ($argv[1] ?? dirname(__DIR__)) . '/src/Services/';
-    foreach (['CipiCliService', 'CipiVersionService', 'CipiValidationService', 'CipiDbUploadService', 'CipiBackupCliService', 'CipiDeployHistoryCliService', 'CipiServerStatusService', 'CipiAppJitService', 'CipiAppDisableFunctionsService', 'CipiFrankenPhpService', 'CipiOutputParser', 'CipiMetricsService', 'CipiNotificationsService', 'CipiIpWhitelistService', 'CipiFirewallService', 'CipiJobAbilities', 'CipiPackageCliService', 'CipiLogReader', 'CipiAppLogsService'] as $c) {
+    foreach (['CipiCliService', 'CipiVersionService', 'CipiValidationService', 'CipiDbUploadService', 'CipiBackupCliService', 'CipiDeployHistoryCliService', 'CipiServerStatusService', 'CipiAppJitService', 'CipiAppDisableFunctionsService', 'CipiFrankenPhpService', 'CipiOutputParser', 'CipiMetricsService', 'CipiNotificationsService', 'CipiIpWhitelistService', 'CipiFirewallService', 'CipiJobAbilities', 'CipiPackageCliService', 'CipiLogReader', 'CipiAppLogsService', 'CipiAppSbomService', 'CipiAuditTrailService'] as $c) {
         require $src . $c . '.php';
     }
 
@@ -2196,6 +2196,83 @@ namespace {
     $dp = $spec['paths']['/apps/{name}/disable-functions'] ?? [];
     ok(version_compare($spec['info']['version'], '1.56.0', '>=') && array_keys($dp) === ['get', 'post'] && isset($spec['components']['schemas']['AppDisableFunctionsResponse'], $spec['components']['schemas']['AppDisableFunctionsAddRequest']), 'OpenAPI 1.56.0: GET and POST /apps/{name}/disable-functions, and their schemas');
     $GLOBALS['CFG']['cipi.apps_json'] = $prevApps5281;
+
+
+    echo "--- The SBOM of an app (1.57.0, Cipi 5.29.0)\n";
+    $S = CipiApi\Services\CipiAppSbomService::class;
+    ok($S::command('shop') === "app sbom 'shop' --format=cyclonedx", 'default: CycloneDX');
+    ok($S::command('shop', 'spdx', true, '20261209101500') === "app sbom 'shop' --format=spdx --dev --release='20261209101500'", 'spdx, --dev, --release quoted');
+    ok($S::command('shop', 'summary') === "app sbom 'shop' --json", 'summary: --json');
+    ok(! str_contains($S::command('shop', 'cyclonedx', true, 'r1'), '--output'), 'never --output: the API takes the document on standard output');
+    ok($S::inputError('xml', null) === 'format: cyclonedx, spdx or summary' && $S::inputError('cyclonedx', null) === null, 'format: one of three');
+    ok($S::inputError('spdx', '../../etc') !== null && $S::inputError('spdx', 'a/b') !== null && $S::inputError('spdx', '-x') !== null && $S::inputError('spdx', '20261209101500') === null, 'release: a release name, nothing that walks out of releases/');
+    $cli = new FakeCli;
+    $sb = new CipiApi\Services\CipiAppSbomService($cli, new FakeVersion('5.29.0'));
+    $cli->next = ['output' => "[sudo] ok\n{\"bomFormat\":\"CycloneDX\",\"specVersion\":\"1.6\",\"metadata\":{\"component\":{\"name\":\"shop\",\"properties\":[{\"name\":\"cipi:release\",\"value\":\"20261209101500\"}]}},\"components\":[]}", 'exit_code' => 0, 'success' => true];
+    $doc = $sb->document('shop');
+    ok(end($cli->ran) === "app sbom 'shop' --format=cyclonedx" && $doc['bomFormat'] === 'CycloneDX', 'document: the CLI run, a line around the JSON ignored');
+    ok($S::filename('shop', $doc, 'cyclonedx') === 'shop-20261209101500.cdx.json', 'filename: <app>-<release>.cdx.json');
+    ok($S::filename('shop', ['name' => 'shop-20261209101500'], 'spdx') === 'shop-20261209101500.spdx.json' && $S::filename('shop', ['release' => '../x'], 'summary') === 'shop-current.sbom.json', 'filename: spdx from its name; a release that is not one becomes "current"');
+    ok($S::contentType('cyclonedx') === 'application/vnd.cyclonedx+json' && $S::contentType('spdx') === 'application/spdx+json', 'media types of CycloneDX and SPDX');
+    $cli->next = ['output' => '{"spdxVersion":"SPDX-2.3"}', 'exit_code' => 0, 'success' => true];
+    ok(thrown(fn () => $sb->document('shop', 'cyclonedx')) === 'RuntimeException: cipi app sbom returned no document (Cipi CLI ≥ 5.29.0 required)', 'a document of another format: refused');
+    $cli->next = ['output' => "[ERROR] 'shop' has no live release yet — deploy it first: cipi deploy shop", 'exit_code' => 1, 'success' => false];
+    ok(thrown(fn () => $sb->document('shop')) === "RuntimeException: 'shop' has no live release yet — deploy it first: cipi deploy shop", "the CLI's error, in its words");
+    $old = new CipiApi\Services\CipiAppSbomService(new FakeCli, new FakeVersion('5.28.1'));
+    ok(str_contains((string) thrown(fn () => $old->document('shop')), 'needs Cipi 5.29.0+'), 'an older core: refused before anything runs');
+    $real = (new ReflectionClass(CipiApi\Services\CipiCliService::class))->newInstanceWithoutConstructor();
+    ok($real->commandIsPermitted("app sbom 'shop' --format=cyclonedx"), 'the API may run app sbom');
+    $routes = (string) file_get_contents($root . '/routes/api.php');
+    ok(str_contains($routes, "Route::get('/apps/{name}/sbom', [AppSbomController::class, 'show'])->middleware('ability:apps-view')") && substr_count($routes, '/sbom') === 1, 'route: GET /apps/{name}/sbom (apps-view), read-only');
+    $ctl = (string) file_get_contents($root . '/src/Http/Controllers/AppSbomController.php');
+    ok(str_contains($ctl, "'Content-Disposition', 'attachment; filename=\"'") && str_contains($ctl, "return response()->json(['data' => \$doc], 200);"), 'controller: the document itself (download=1: an attachment), the summary as {data}');
+
+    echo "--- The audit trail (1.57.0)\n";
+    $A = CipiApi\Services\CipiAuditTrailService::class;
+    ok($A::shouldRecord('POST', 'api/apps', 202) && $A::shouldRecord('DELETE', 'api/apps/shop', 200) && $A::shouldRecord('PUT', '/api/apps/shop/env', 422), 'every POST, PUT, PATCH, DELETE — whatever it answered');
+    ok($A::shouldRecord('GET', 'api/apps/shop/env', 200) && $A::shouldRecord('GET', 'api/apps/shop/env/raw', 200) && $A::shouldRecord('GET', 'api/apps/shop/auth', 200) && $A::shouldRecord('GET', 'api/backups/key', 200) && $A::shouldRecord('GET', 'api/audit-log', 200), 'the reads of a secret: .env, auth.json, the backup key — and of the trail');
+    ok(! $A::shouldRecord('GET', 'api/apps', 200) && ! $A::shouldRecord('GET', 'api/jobs/abc', 200) && ! $A::shouldRecord('GET', 'api/apps/shop/sbom', 200) && ! $A::shouldRecord('GET', 'api/apps/shop/envy', 200), 'not the reads of the rest (polling a job, the list of apps, an SBOM)');
+    ok($A::shouldRecord('GET', 'api/apps', 401) && $A::shouldRecord('GET', 'api/status', 403), 'every 401 and 403');
+    ok($A::sanitizeActor("andrea@acme.test\n\x1b[31m") === 'andrea@acme.test[31m' && $A::sanitizeActor(str_repeat('x', 300)) === str_repeat('x', 190) && $A::sanitizeActor('  ') === null && $A::sanitizeActor(['a']) === null, 'X-Cipi-Actor: printable, at most 190 characters, nothing else');
+    $c = $A::canonical(['prev' => null, 'app' => 'shop', 'v' => 1, 'seq' => 7, 'ts' => '2026-12-09T10:00:00Z', 'event' => 'api.request', 'method' => 'POST', 'path' => '/api/apps/shop/deploy', 'status' => 202, 'token' => ['id' => 3, 'name' => 'gui'], 'actor' => null, 'body' => 'SECRET']);
+    ok($c === '{"v":1,"seq":7,"ts":"2026-12-09T10:00:00Z","event":"api.request","method":"POST","path":"/api/apps/shop/deploy","status":202,"token":{"id":3,"name":"gui"},"app":"shop"}', 'canonical: fixed key order, nulls left out, nothing that is not a field (no body)');
+    $rows = []; $prev = null;
+    foreach ([1, 2, 3, 4] as $i) { $r = $A::canonical(['v' => 1, 'seq' => $i, 'ts' => 't', 'event' => 'api.request', 'prev' => $prev]); $h = $A::chainHash($prev, $r); $rows[] = ['seq' => $i, 'record' => $r, 'prev_hash' => $prev, 'hash' => $h]; $prev = $h; }
+    $v = $A::verifyRows($rows);
+    ok($v['chain'] === 'ok' && $v['records'] === 4 && $v['first_seq'] === 1 && $v['last_seq'] === 4, 'verify: four records, chain intact');
+    ok($A::verifyRows(array_slice($rows, 1))['chain'] === 'ok', 'the oldest pruned: the first left is the anchor');
+    $gap = $rows; unset($gap[1]);
+    $v = $A::verifyRows(array_values($gap));
+    ok($v['chain'] === 'broken' && $v['broken_at'] === 3 && str_contains($v['reason'], 'taken out'), 'a record taken out: broken at the next one');
+    $edit = $rows; $edit[2]['record'] = str_replace('api.request', 'api.read', $edit[2]['record']);
+    $v = $A::verifyRows($edit);
+    ok($v['chain'] === 'broken' && $v['broken_at'] === 3 && str_contains($v['reason'], 'does not match its hash'), 'a record changed: broken there');
+    $re = $rows; $re[2]['record'] = str_replace('api.request', 'api.read', $re[2]['record']); $re[2]['hash'] = $A::chainHash($re[2]['prev_hash'], $re[2]['record']);
+    $v = $A::verifyRows($re);
+    ok($v['chain'] === 'broken' && $v['broken_at'] === 4 && str_contains($v['reason'], 'does not follow'), 'a record changed and its hash recomputed: the next one says so');
+    ok($A::verifyRows([])['chain'] === 'empty', 'nothing recorded yet: empty');
+    $mw = (string) file_get_contents($root . '/src/Http/Middleware/RecordAuditTrail.php');
+    ok(! str_contains($mw, 'getContent()') || str_contains($mw, '$status === 202'), 'the middleware reads a response body only for a 202 (its job_id)');
+    ok(! preg_match('/->(all|input)\(\)|getContent\(\)\s*;?\s*\$request/', $mw) && ! str_contains($mw, "->input('params.arguments')"), 'never a request body: only the MCP tool name and its app argument');
+    $prov = (string) file_get_contents($root . '/src/CipiApiServiceProvider.php');
+    ok(str_contains($prov, "aliasMiddleware('cipi.audit', RecordAuditTrail::class)"), 'cipi.audit middleware alias');
+    ok(str_contains($routes, "Route::prefix('api')->middleware(['cipi.audit', 'cipi.ip', 'auth:sanctum'])") && str_contains((string) file_get_contents($root . '/routes/mcp.php'), "['cipi.audit', 'cipi.ip', 'auth:sanctum', 'ability:mcp-access']"), 'first in the API and MCP middleware: what the allowlist or the token refuses is recorded too');
+    ok(str_contains($routes, "Route::get('/audit-log', [AuditLogController::class, 'index'])->middleware('ability:audit-view')") && str_contains($routes, "Route::get('/audit-log/verify', [AuditLogController::class, 'verify'])->middleware('ability:audit-view')") && substr_count($routes, "'/audit-log") === 2, 'routes: GET /audit-log and /audit-log/verify (audit-view), nothing that changes or deletes a record');
+    $cfg = (string) file_get_contents($root . '/config/cipi.php');
+    ok(str_contains($cfg, "'audit-view' =>") && str_contains($cfg, "'retention_days' => (int) env('CIPI_AUDIT_RETENTION_DAYS', 365)"), 'ability audit-view; retention 365 days');
+    $mig = (string) file_get_contents($root . '/database/migrations/2026_12_09_000000_create_cipi_audit_log_table.php');
+    $colsOk = true; foreach (['seq', 'created_at', 'method', 'path', 'status', 'token_name', 'ip', 'record', 'prev_hash', 'hash'] as $col) { $colsOk = $colsOk && str_contains($mig, "'{$col}'"); }
+    ok($colsOk && str_contains($mig, "->unique()"), 'table: the columns cipi compliance reads (seq, created_at, method, path, status, token_name, ip), seq unique');
+    $svc = (string) file_get_contents($root . '/src/Services/CipiAuditTrailService.php');
+    ok(str_contains($svc, "openlog('cipi-api', LOG_PID | LOG_ODELAY, LOG_AUTHPRIV)") && str_contains($svc, "gmdate('Y-m-d H:i:s')"), 'syslog: cipi-api, authpriv (Cipi 5.29.0 keeps a root copy); created_at in UTC');
+    $mcp = (string) file_get_contents($root . '/src/Mcp/Servers/CipiServer.php');
+    preg_match('/protected array \$tools = \[(.*?)\];/s', $mcp, $tm);
+    ok(str_contains($mcp, 'AppSbomTool::class') && str_contains($mcp, 'AuditLogTool::class')
+        && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/AppSbomTool.php'), '#[IsReadOnly]')
+        && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/AuditLogTool.php'), "tokenCan('audit-view')")
+        && substr_count($tm[1] ?? '', '::class') < 120, 'MCP: AppSbom (read-only) and AuditLog (read-only, audit-view too); every tool still on one page of tools/list');
+    $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    ok(version_compare($spec['info']['version'], '1.57.0', '>=') && isset($spec['paths']['/apps/{name}/sbom']['get'], $spec['paths']['/audit-log']['get'], $spec['paths']['/audit-log/verify']['get'], $spec['components']['schemas']['AuditLogRecord'], $spec['components']['schemas']['AppSbomSummaryResponse']), 'OpenAPI 1.57.0: /apps/{name}/sbom, /audit-log, /audit-log/verify, their schemas');
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);
