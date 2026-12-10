@@ -51,7 +51,7 @@ namespace {
     function config(string $k, mixed $d = null): mixed { return $GLOBALS['CFG'][$k] ?? $d; }
     function env(string $k, mixed $d = null): mixed { return $d; }
     $src = ($argv[1] ?? dirname(__DIR__)) . '/src/Services/';
-    foreach (['CipiCliService', 'CipiVersionService', 'CipiValidationService', 'CipiDbUploadService', 'CipiBackupCliService', 'CipiDeployHistoryCliService', 'CipiServerStatusService', 'CipiAppJitService', 'CipiAppDisableFunctionsService', 'CipiFrankenPhpService', 'CipiOutputParser', 'CipiMetricsService', 'CipiNotificationsService', 'CipiIpWhitelistService', 'CipiFirewallService', 'CipiJobAbilities', 'CipiPackageCliService', 'CipiLogReader', 'CipiAppLogsService', 'CipiAppSbomService', 'CipiAuditTrailService', 'CipiServerAuditService', 'CipiAuditFeedService'] as $c) {
+    foreach (['CipiCliService', 'CipiVersionService', 'CipiValidationService', 'CipiDbUploadService', 'CipiBackupCliService', 'CipiDeployHistoryCliService', 'CipiServerStatusService', 'CipiAppJitService', 'CipiAppDisableFunctionsService', 'CipiFrankenPhpService', 'CipiOutputParser', 'CipiMetricsService', 'CipiNotificationsService', 'CipiIpWhitelistService', 'CipiFirewallService', 'CipiJobAbilities', 'CipiPackageCliService', 'CipiLogReader', 'CipiAppLogsService', 'CipiAppSbomService', 'CipiAuditTrailService', 'CipiServerAuditService', 'CipiAuditFeedService', 'CipiAwsService'] as $c) {
         require $src . $c . '.php';
     }
 
@@ -2342,6 +2342,91 @@ namespace {
     $tool2 = (string) file_get_contents($root . '/src/Mcp/Tools/AuditLogTool.php');
     ok(str_contains($tool2, 'CipiAuditFeedService $feed') && str_contains($tool2, "'source' => \$schema->string()->enum(['all', 'api', 'server'])"), 'MCP AuditLog: the same list, source too');
     ok(version_compare($spec['info']['version'], '1.58.0', '>=') && isset($spec['components']['schemas']['AuditLogServerRecord']) && in_array('server', $spec['paths']['/audit-log']['get']['parameters'][array_search('source', array_column($spec['paths']['/audit-log']['get']['parameters'], 'name'))]['schema']['enum'] ?? [], true), 'OpenAPI 1.58.0: source, the server record');
+
+    echo "--- AWS: SES and S3 for an app (1.58.0, Cipi 5.30.0)\n";
+    $W = CipiApi\Services\CipiAwsService::class;
+    $cli = new FakeCli;
+    $aws = new $W($cli, new FakeVersion('5.30.0'));
+    ok($aws->mailOnCommand('shop', ['domain' => 'Example.COM']) === "aws mail 'shop' on --domain='example.com'"
+        && $aws->mailOnCommand('shop', ['domain' => 'example.com', 'force' => true]) === "aws mail 'shop' on --domain='example.com' --force", 'mail on: --domain lower-cased and quoted, --force only when asked');
+    ok($aws->mailOffCommand('shop') === "aws mail 'shop' off" && $aws->storageOffCommand('shop') === "aws storage 'shop' off" && $aws->rotateCommand('shop') === "aws keys 'shop' rotate" && $aws->installCommand() === 'aws install', 'mail off, storage off, keys rotate, install');
+    ok($aws->storageOnCommand('shop', []) === "aws storage 'shop' on --public='none'"
+        && $aws->storageOnCommand('shop', ['public' => ['avatars/', 'media/', 'avatars/'], 'force' => true]) === "aws storage 'shop' on --public='avatars/,media/' --force", 'storage on: the public prefixes given replace the bucket\'s, once each; none given: none');
+    ok($aws->syncCommand('shop', ['from' => 'storage/app/public', 'to' => 'media/']) === "aws storage 'shop' sync --from='storage/app/public' --to='media/'" && $aws->syncCommand('blog', []) === "aws storage 'blog' sync", 'sync: --from and --to quoted; neither (classic WordPress: wp-content/uploads)');
+    ok($aws->inputError(['domain' => 'example.com']) === null && $aws->inputError(['domain' => 'mail.example.co.uk']) === null
+        && $aws->inputError(['domain' => 'example']) === 'Invalid domain' && $aws->inputError(['domain' => "example.com';id"]) === 'Invalid domain' && $aws->inputError(['domain' => '-x.com']) === 'Invalid domain', 'domain: a domain name, nothing else');
+    ok($aws->inputError(['public' => ['avatars/', 'media/public/']]) === null && $aws->inputError(['public' => ['avatars']]) !== null && $aws->inputError(['public' => ['/abs/']]) !== null
+        && $aws->inputError(['public' => ['a/../b/']]) !== null && $aws->inputError(['public' => ['a//b/']]) !== null && $aws->inputError(['public' => ['A/']]) !== null, 'public prefixes: relative, lower case, ending with /, no .., no //');
+    ok($aws->inputError(['from' => 'storage/app/public', 'to' => 'media/']) === null && $aws->inputError(['from' => '../etc']) !== null && $aws->inputError(['from' => '/home/x']) !== null
+        && $aws->inputError(['from' => 'a/../../b']) !== null && $aws->inputError(['from' => 'x', 'to' => 'media']) !== null, 'sync: from inside ~/shared (no /, no ..), to a prefix');
+    $old = new $W(new FakeCli, new FakeVersion('5.29.0'));
+    ok(str_contains((string) $old->inputError(['domain' => 'example.com']), 'needs Cipi 5.30.0+') && str_contains((string) thrown(fn () => $old->server()), 'needs Cipi 5.30.0+') && (new $W(new FakeCli, new FakeVersion(null)))->inputError([]) !== null, 'an older (or unknown) core: refused before anything runs or is queued');
+    $cli->next = ['output' => "[sudo] ok\n" . json_encode(['installed' => true, 'ec2' => true, 'account' => '123456789012', 'region' => 'eu-south-1', 'guard' => true, 'apps' => [['app' => 'shop', 'mail' => 'example.com', 'mail_attached' => true, 'bucket' => null, 'storage_attached' => false]]]), 'exit_code' => 0, 'success' => true];
+    $sv = $aws->server();
+    ok(end($cli->ran) === 'aws status --json' && $sv['guard'] === true && $sv['apps'][0]['mail'] === 'example.com', 'server: cipi aws status --json, a line around the JSON ignored');
+    $cli->next = ['output' => json_encode(['app' => 'shop', 'target' => 'laravel', 'key_id' => 'AKIAEXAMPLE', 'mail' => ['domain' => 'example.com', 'records' => [['type' => 'CNAME', 'name' => 'a._domainkey.example.com', 'value' => 'a.dkim.amazonses.com']], 'sandbox' => true], 'storage' => null]), 'exit_code' => 0, 'success' => true];
+    $ap = $aws->app('shop');
+    ok(end($cli->ran) === "aws status 'shop' --json" && $ap['mail']['records'][0]['type'] === 'CNAME' && ! array_key_exists('key_secret', $ap), 'app: cipi aws status <app> --json — the key id, never a secret');
+    $cli->next = ['output' => '{"app":"shop","target":"laravel","ok":false,"checks":[{"status":"fail","item":"aws/aws-sdk-php","hint":"composer require aws/aws-sdk-php"}]}', 'exit_code' => 0, 'success' => true];
+    ok($aws->doctor('shop')['ok'] === false && end($cli->ran) === "aws doctor 'shop' --json", 'doctor: cipi aws doctor <app> --json');
+    $cli->next = ['output' => '{"account":"123456789012","boundary_name":"cipi-app-boundary","role_name":"cipi-server","boundary_policy":{},"server_policy":{}}', 'exit_code' => 0, 'success' => true];
+    ok($aws->policy()['role_name'] === 'cipi-server' && end($cli->ran) === 'aws policy --json', 'policy: cipi aws policy --json');
+    $cli->next = ['output' => "\e[0;31m[ERROR]\e[0m AWS is not set up — sudo cipi aws policy, then sudo cipi aws install", 'exit_code' => 1, 'success' => false];
+    $e = (string) thrown(fn () => $aws->app('shop'));
+    ok($e === 'RuntimeException: AWS is not set up — sudo cipi aws policy, then sudo cipi aws install' && $W::isNotSetUp($e) && $W::isNotSetUp('No instance metadata: this server is not an EC2 instance.') && ! $W::isNotSetUp("App 'shop' not found"), 'the CLI\'s error in its words; "not set up" and "not an EC2 instance" answer 409');
+    $cli->next = ['output' => 'AWS: not set up', 'exit_code' => 0, 'success' => true];
+    ok(str_contains((string) thrown(fn () => $aws->server()), 'returned no JSON'), 'no JSON back: said so');
+    $real = (new ReflectionClass(CipiApi\Services\CipiCliService::class))->newInstanceWithoutConstructor();
+    ok($real->commandIsPermitted('aws status --json') && $real->commandIsPermitted('aws policy --json') && $real->commandIsPermitted('aws install') && $real->commandIsPermitted("aws doctor 'shop' --json")
+        && $real->commandIsPermitted("aws mail 'shop' on --domain='example.com'") && $real->commandIsPermitted("aws storage 'shop' sync --from='x'") && $real->commandIsPermitted("aws keys 'shop' rotate"), 'the API may run aws status, policy, install, doctor, mail, storage, keys');
+    ok(! $real->commandIsPermitted("aws mail 'shop' destroy --confirm='shop'") && ! $real->commandIsPermitted("aws storage 'shop' destroy --confirm=shop") && ! $real->commandIsPermitted("aws storage  'shop'  destroy")
+        && ! $real->commandIsPermitted('aws uninstall') && ! $real->commandIsPermitted('aws uninstall --force') && ! $real->commandIsPermitted('aws policy') && $real->commandIsPermitted("aws storage 'destroy' off"), 'never destroy nor uninstall, whatever the spacing; an app called destroy is still an app');
+    $abil = (string) file_get_contents($root . '/src/Services/CipiJobAbilities.php');
+    $jobsOk = true; foreach (['aws-install', 'aws-mail-on', 'aws-mail-off', 'aws-storage-on', 'aws-storage-off', 'aws-storage-sync', 'aws-keys-rotate'] as $jt) { $jobsOk = $jobsOk && str_contains($abil, "'{$jt}' => 'aws-manage'"); }
+    ok($jobsOk, 'every AWS job needs aws-manage to be read');
+    $routes = (string) file_get_contents($root . '/routes/api.php');
+    $rOk = true;
+    foreach ([
+        "Route::get('/aws', [AwsController::class, 'server'])->middleware('ability:aws-view')",
+        "Route::get('/aws/policy', [AwsController::class, 'policy'])->middleware('ability:aws-view')",
+        "Route::post('/aws/install', [AwsController::class, 'install'])->middleware('ability:aws-manage')",
+        "Route::get('/apps/{name}/aws', [AwsController::class, 'show'])->middleware('ability:aws-view')",
+        "Route::get('/apps/{name}/aws/doctor', [AwsController::class, 'doctor'])->middleware('ability:aws-view')",
+        "Route::post('/apps/{name}/aws/mail', [AwsController::class, 'mailOn'])->middleware('ability:aws-manage')",
+        "Route::delete('/apps/{name}/aws/mail', [AwsController::class, 'mailOff'])->middleware('ability:aws-manage')",
+        "Route::post('/apps/{name}/aws/storage', [AwsController::class, 'storageOn'])->middleware('ability:aws-manage')",
+        "Route::delete('/apps/{name}/aws/storage', [AwsController::class, 'storageOff'])->middleware('ability:aws-manage')",
+        "Route::post('/apps/{name}/aws/storage/sync', [AwsController::class, 'sync'])->middleware('ability:aws-manage')",
+        "Route::post('/apps/{name}/aws/keys/rotate', [AwsController::class, 'rotate'])->middleware('ability:aws-manage')",
+    ] as $r) { $rOk = $rOk && str_contains($routes, $r); }
+    $awsLines = implode("\n", preg_grep('/AwsController::class|\/aws/', explode("\n", $routes)));
+    ok($rOk && substr_count($routes, "AwsController::class") === 11 && ! str_contains($awsLines, 'destroy') && ! str_contains($awsLines, 'uninstall'), 'routes: reads with aws-view, changes with aws-manage; none deletes');
+    $cfg = (string) file_get_contents($root . '/config/cipi.php');
+    ok(str_contains($cfg, "'aws-view' =>") && str_contains($cfg, "'aws-manage' =>"), 'abilities aws-view and aws-manage');
+    $ctl = (string) file_get_contents($root . '/src/Http/Controllers/AwsController.php');
+    ok(str_contains($ctl, "CipiAwsService::isNotSetUp(\$e->getMessage()) ? 409 : 503") && str_contains($ctl, "'status' => 'pending'], 202)") && str_contains($ctl, "], 422)"), 'controller: 409 when AWS is not set up, 503 otherwise; changes are jobs (202); bad input 422');
+    $mcp = (string) file_get_contents($root . '/src/Mcp/Servers/CipiServer.php');
+    preg_match('/protected array \$tools = \[(.*?)\];/s', $mcp, $tm);
+    $tSt = (string) file_get_contents($root . '/src/Mcp/Tools/AwsStatusTool.php');
+    $tMa = (string) file_get_contents($root . '/src/Mcp/Tools/AwsMailTool.php');
+    $tSo = (string) file_get_contents($root . '/src/Mcp/Tools/AwsStorageTool.php');
+    ok(str_contains($mcp, 'AwsStatusTool::class') && str_contains($mcp, 'AwsMailTool::class') && str_contains($mcp, 'AwsStorageTool::class')
+        && str_contains($tSt, '#[IsReadOnly]') && str_contains($tSt, "tokenCan('aws-view')") && str_contains($tMa, "tokenCan('aws-manage')") && str_contains($tSo, "tokenCan('aws-manage')")
+        && ! str_contains($tMa . $tSo, 'destroy') && substr_count($tm[1] ?? '', '::class') < 120, 'MCP: AwsStatus (read-only, aws-view), AwsMail and AwsStorage (aws-manage), no destroy; every tool still on one page of tools/list');
+    $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    ok(isset($spec['paths']['/aws']['get'], $spec['paths']['/aws/policy']['get'], $spec['paths']['/aws/install']['post'], $spec['paths']['/apps/{name}/aws']['get'], $spec['paths']['/apps/{name}/aws/doctor']['get'],
+            $spec['paths']['/apps/{name}/aws/mail']['post'], $spec['paths']['/apps/{name}/aws/mail']['delete'], $spec['paths']['/apps/{name}/aws/storage']['post'], $spec['paths']['/apps/{name}/aws/storage']['delete'],
+            $spec['paths']['/apps/{name}/aws/storage/sync']['post'], $spec['paths']['/apps/{name}/aws/keys/rotate']['post'], $spec['components']['schemas']['AwsAppResponse'], $spec['components']['schemas']['AwsServerResponse'])
+        && in_array('AWS', array_column($spec['tags'], 'name'), true) && $spec['info']['version'] === '1.58.0', 'OpenAPI 1.58.0: the AWS paths, schemas and tag');
+    $refsOk = true;
+    array_walk_recursive($spec, function ($v, $k) use (&$refsOk, $spec) {
+        if ($k === '$ref' && str_starts_with($v, '#/')) { $n = $spec; foreach (explode('/', substr($v, 2)) as $seg) { if (! isset($n[$seg])) { $refsOk = false; return; } $n = $n[$seg]; } }
+    });
+    ok($refsOk, 'OpenAPI: every $ref resolves');
+    $JT = CipiApi\Services\CipiJobTimeout::class;
+    ok($JT::forCommand($aws->syncCommand('shop', ['from' => 'storage/app/public'])) === $JT::DEPLOY_SECONDS && $JT::forCommand($aws->syncCommand('blog', [])) === $JT::DEPLOY_SECONDS
+        && $JT::forCommand($aws->storageOnCommand('shop', [])) === $JT::SECONDS && $JT::forCommand($aws->mailOnCommand('shop', ['domain' => 'example.com'])) === $JT::SECONDS && $JT::forCommand("aws storage 'sync' off") === $JT::SECONDS,
+        'a copy to the bucket has the time of a transfer (2 hours); the rest of aws, ten minutes');
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);

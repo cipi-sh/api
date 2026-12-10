@@ -5,6 +5,7 @@ use CipiApi\Http\Controllers\AppDisableFunctionsController;
 use CipiApi\Http\Controllers\AppJitController;
 use CipiApi\Http\Controllers\AppSbomController;
 use CipiApi\Http\Controllers\AuditLogController;
+use CipiApi\Http\Controllers\AwsController;
 use CipiApi\Http\Controllers\AppLimitsController;
 use CipiApi\Http\Controllers\AppLogsController;
 use CipiApi\Http\Controllers\AppStatusController;
@@ -416,6 +417,20 @@ Route::prefix('api')->middleware(['cipi.audit', 'cipi.ip', 'auth:sanctum'])->gro
     // The audit trail of the API (1.57.0): what was changed, read or refused, and the hash chain.
     Route::get('/audit-log', [AuditLogController::class, 'index'])->middleware('ability:audit-view');
     Route::get('/audit-log/verify', [AuditLogController::class, 'verify'])->middleware('ability:audit-view');
+
+    // AWS — SES mail and S3 storage for an app (Cipi CLI ≥ 5.30.0, a server on EC2). Reading is sync;
+    // what calls AWS is a job. Nothing here deletes an identity, a bucket or AWS from the server.
+    Route::get('/aws', [AwsController::class, 'server'])->middleware('ability:aws-view');
+    Route::get('/aws/policy', [AwsController::class, 'policy'])->middleware('ability:aws-view');
+    Route::post('/aws/install', [AwsController::class, 'install'])->middleware('ability:aws-manage');
+    Route::get('/apps/{name}/aws', [AwsController::class, 'show'])->middleware('ability:aws-view');
+    Route::get('/apps/{name}/aws/doctor', [AwsController::class, 'doctor'])->middleware('ability:aws-view');
+    Route::post('/apps/{name}/aws/mail', [AwsController::class, 'mailOn'])->middleware('ability:aws-manage');
+    Route::delete('/apps/{name}/aws/mail', [AwsController::class, 'mailOff'])->middleware('ability:aws-manage');
+    Route::post('/apps/{name}/aws/storage', [AwsController::class, 'storageOn'])->middleware('ability:aws-manage');
+    Route::delete('/apps/{name}/aws/storage', [AwsController::class, 'storageOff'])->middleware('ability:aws-manage');
+    Route::post('/apps/{name}/aws/storage/sync', [AwsController::class, 'sync'])->middleware('ability:aws-manage');
+    Route::post('/apps/{name}/aws/keys/rotate', [AwsController::class, 'rotate'])->middleware('ability:aws-manage');
 
     // API client IP whitelist (Cipi CLI ≥ 5.0.8) — default * = allow all
     Route::get('/ip-whitelist', [IpWhitelistController::class, 'show'])->middleware('ability:ip-whitelist-view');

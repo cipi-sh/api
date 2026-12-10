@@ -14335,6 +14335,624 @@
                     }
                 }
             }
+        },
+        "/aws": {
+            "get": {
+                "tags": [
+                    "AWS"
+                ],
+                "summary": "AWS on this server",
+                "description": "`cipi aws status --json`: whether the server is an EC2 instance and AWS is set up (`installed`), the account, the region, the role, when it was set up, whether the metadata guard is on (only root may use the instance role), the names of the two IAM policies, and every app with SES or S3 on. When AWS is not set up the answer is still 200, with `installed: false`. Synchronous. Requires `aws-view` ability.",
+                "operationId": "awsServer",
+                "responses": {
+                    "200": {
+                        "description": "The state",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AwsServerResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "409": {
+                        "description": "AWS is not set up on this server, or the server is not an EC2 instance (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Cipi CLI error, or a core without AWS (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/aws/policy": {
+            "get": {
+                "tags": [
+                    "AWS"
+                ],
+                "summary": "The IAM policies to create",
+                "description": "`cipi aws policy --json`: the two policies the account owner creates once in IAM, with this server's account and region filled in. `boundary_policy` (named `boundary_name`) is the most any app of this server can ever do: SES sending and its own bucket. `server_policy` goes on the role (named `role_name`) attached to the instance: it lets Cipi create IAM users only under `/cipi/` and only with that boundary, and never change or remove it. 409 when the server is not an EC2 instance. Synchronous. Requires `aws-view` ability.",
+                "operationId": "awsPolicy",
+                "responses": {
+                    "200": {
+                        "description": "The state",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AwsPolicyResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "409": {
+                        "description": "AWS is not set up on this server, or the server is not an EC2 instance (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Cipi CLI error, or a core without AWS (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/aws/install": {
+            "post": {
+                "tags": [
+                    "AWS"
+                ],
+                "summary": "Set up AWS on the server",
+                "description": "`cipi aws install`: checks that the instance role is there and can do what Cipi needs, installs the AWS CLI, and turns on the metadata guard — a firewall rule that lets only root reach the instance metadata, so no app user can borrow the role. Run it again after changing the role. Removing AWS from the server is `sudo cipi aws uninstall` at its shell only. Async job `aws-install`; poll `GET /api/jobs/{id}`. Requires `aws-manage` ability.",
+                "operationId": "awsInstall",
+                "responses": {
+                    "202": {
+                        "description": "Job dispatched",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobAcceptedResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "422": {
+                        "description": "Invalid input: a domain, a prefix, a folder (message in `error`), or a field missing (`errors`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "A core without AWS (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/apps/{name}/aws": {
+            "get": {
+                "tags": [
+                    "AWS"
+                ],
+                "summary": "An app's SES and S3",
+                "description": "`cipi aws status <app> --json`: how the app is wired (`target`: `laravel`, `symfony`, `wp-dotenv` for Bedrock, `wp-config` for classic WordPress), its IAM user and access key id (never the secret), its SES identity — domain, verified, DKIM status and the three CNAME records to add at the DNS, whether the account is still in the SES sandbox and its daily quota — and its bucket (`public` prefixes, whether it is attached). `mail` and `storage` are null when off. Synchronous. Requires `aws-view` ability.",
+                "operationId": "appAwsShow",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/AppName"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The state",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AwsAppResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "description": "AWS is not set up on this server, or the server is not an EC2 instance (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Cipi CLI error, or a core without AWS (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/apps/{name}/aws/doctor": {
+            "get": {
+                "tags": [
+                    "AWS"
+                ],
+                "summary": "What the app's code still needs",
+                "description": "`cipi aws doctor <app> --json`: one check per line — the Composer packages (Laravel: `aws/aws-sdk-php`, `league/flysystem-aws-s3-v3`; Symfony: `symfony/amazon-mailer`), the WordPress plugins (WP Offload SES, WP Offload Media), the metadata guard, whether the domain is verified in SES, a cached config — each with a hint. `ok` is false when any check fails. Synchronous. Requires `aws-view` ability.",
+                "operationId": "appAwsDoctor",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/AppName"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The state",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AwsDoctorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "description": "AWS is not set up on this server, or the server is not an EC2 instance (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Cipi CLI error, or a core without AWS (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/apps/{name}/aws/mail": {
+            "post": {
+                "tags": [
+                    "AWS"
+                ],
+                "summary": "Send the app's mail through SES",
+                "description": "`cipi aws mail <app> on --domain=<domain> [--force]`: the SES identity for the domain (with DKIM), the app's own IAM user and key, and the settings the app reads — Laravel `MAIL_MAILER=ses`, Symfony `MAILER_DSN=ses+api://…`, WordPress the keys of WP Offload SES. Previous values are kept and put back by off. Keys the app already has for AWS are refused unless `force`. Then add the DKIM records: `GET /apps/{name}/aws`. Async job `aws-mail-on`; poll `GET /api/jobs/{id}`. Requires `aws-manage` ability.",
+                "operationId": "appAwsMailOn",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/AppName"
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AwsMailOnRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "202": {
+                        "description": "Job dispatched",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobAcceptedResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "description": "Invalid input: a domain, a prefix, a folder (message in `error`), or a field missing (`errors`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "A core without AWS (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "tags": [
+                    "AWS"
+                ],
+                "summary": "Stop sending the app's mail through SES",
+                "description": "`cipi aws mail <app> off`: the app's mail settings go back to what they were; the SES identity stays. Deleting the identity is `sudo cipi aws mail <app> destroy` at the server's shell only. Async job `aws-mail-off`; poll `GET /api/jobs/{id}`. Requires `aws-manage` ability.",
+                "operationId": "appAwsMailOff",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/AppName"
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Job dispatched",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobAcceptedResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "description": "Invalid input: a domain, a prefix, a folder (message in `error`), or a field missing (`errors`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "A core without AWS (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/apps/{name}/aws/storage": {
+            "post": {
+                "tags": [
+                    "AWS"
+                ],
+                "summary": "Keep the app's files on an S3 bucket of its own",
+                "description": "`cipi aws storage <app> on --public=<prefixes>|none [--force]`: a bucket `cipi-<app>-<random>` in the server's region (versioning, old versions kept 30 days, ACLs off, HTTPS only), readable by anyone only under the `public` prefixes given, and the settings the app reads — Laravel `FILESYSTEM_DISK=s3` and `AWS_BUCKET`, Symfony `AWS_BUCKET`, WordPress the settings of WP Offload Media. Call it again to change the public prefixes: those given replace the bucket's, none given makes it all private. Files already on the server are not moved: `POST /apps/{name}/aws/storage/sync`. Async job `aws-storage-on`; poll `GET /api/jobs/{id}`. Requires `aws-manage` ability.",
+                "operationId": "appAwsStorageOn",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/AppName"
+                    }
+                ],
+                "requestBody": {
+                    "required": false,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AwsStorageOnRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "202": {
+                        "description": "Job dispatched",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobAcceptedResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "description": "Invalid input: a domain, a prefix, a folder (message in `error`), or a field missing (`errors`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "A core without AWS (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "tags": [
+                    "AWS"
+                ],
+                "summary": "Back to the server's disk",
+                "description": "`cipi aws storage <app> off`: the app's settings go back to what they were; the bucket and every file in it stay. Deleting the bucket (refused while it holds files) is `sudo cipi aws storage <app> destroy` at the server's shell only. Async job `aws-storage-off`; poll `GET /api/jobs/{id}`. Requires `aws-manage` ability.",
+                "operationId": "appAwsStorageOff",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/AppName"
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Job dispatched",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobAcceptedResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "description": "Invalid input: a domain, a prefix, a folder (message in `error`), or a field missing (`errors`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "A core without AWS (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/apps/{name}/aws/storage/sync": {
+            "post": {
+                "tags": [
+                    "AWS"
+                ],
+                "summary": "Copy the app's files to its bucket",
+                "description": "`cipi aws storage <app> sync --from=<folder> [--to=<prefix>]`: copies a folder inside the app's `~/shared` to the bucket, under the prefix given; nothing is deleted on either side, and a copy that stops resumes when run again. Classic WordPress: `wp-content/uploads` by default. The job may run for two hours, like a transfer between servers. Async job `aws-storage-sync`; poll `GET /api/jobs/{id}`. Requires `aws-manage` ability.",
+                "operationId": "appAwsStorageSync",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/AppName"
+                    }
+                ],
+                "requestBody": {
+                    "required": false,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AwsStorageSyncRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "202": {
+                        "description": "Job dispatched",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobAcceptedResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "description": "Invalid input: a domain, a prefix, a folder (message in `error`), or a field missing (`errors`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "A core without AWS (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/apps/{name}/aws/keys/rotate": {
+            "post": {
+                "tags": [
+                    "AWS"
+                ],
+                "summary": "Rotate the app's AWS access key",
+                "description": "`cipi aws keys <app> rotate`: a new key for the app's IAM user is written where the app reads it, then the old one is deleted. A Laravel app with a cached config picks it up at the next deploy. Async job `aws-keys-rotate`; poll `GET /api/jobs/{id}`. Requires `aws-manage` ability.",
+                "operationId": "appAwsKeysRotate",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/AppName"
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Job dispatched",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobAcceptedResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "description": "Invalid input: a domain, a prefix, a folder (message in `error`), or a field missing (`errors`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "A core without AWS (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     },
     "components": {
@@ -21491,6 +22109,338 @@
                         "description": "Libraries other packages still use: nothing removed"
                     }
                 }
+            },
+            "AwsServerResponse": {
+                "type": "object",
+                "properties": {
+                    "data": {
+                        "type": "object",
+                        "properties": {
+                            "installed": {
+                                "type": "boolean",
+                                "description": "`cipi aws install` has run"
+                            },
+                            "ec2": {
+                                "type": "boolean",
+                                "description": "The server is an EC2 instance (instance metadata answered)"
+                            },
+                            "account": {
+                                "type": "string",
+                                "nullable": true,
+                                "example": "123456789012"
+                            },
+                            "region": {
+                                "type": "string",
+                                "nullable": true,
+                                "example": "eu-south-1"
+                            },
+                            "role": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "The instance role found at install"
+                            },
+                            "installed_at": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "date-time"
+                            },
+                            "guard": {
+                                "type": "boolean",
+                                "description": "Only root can reach the instance metadata"
+                            },
+                            "boundary_policy": {
+                                "type": "string",
+                                "example": "cipi-app-boundary"
+                            },
+                            "suggested_role": {
+                                "type": "string",
+                                "example": "cipi-server"
+                            },
+                            "apps": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "app": {
+                                            "type": "string"
+                                        },
+                                        "mail": {
+                                            "type": "string",
+                                            "nullable": true,
+                                            "description": "SES domain"
+                                        },
+                                        "mail_attached": {
+                                            "type": "boolean"
+                                        },
+                                        "bucket": {
+                                            "type": "string",
+                                            "nullable": true
+                                        },
+                                        "storage_attached": {
+                                            "type": "boolean"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "AwsPolicyResponse": {
+                "type": "object",
+                "properties": {
+                    "data": {
+                        "type": "object",
+                        "properties": {
+                            "account": {
+                                "type": "string"
+                            },
+                            "region": {
+                                "type": "string"
+                            },
+                            "boundary_name": {
+                                "type": "string",
+                                "example": "cipi-app-boundary"
+                            },
+                            "role_name": {
+                                "type": "string",
+                                "example": "cipi-server"
+                            },
+                            "boundary_policy": {
+                                "type": "object",
+                                "description": "IAM policy document: the permissions boundary of every app user"
+                            },
+                            "server_policy": {
+                                "type": "object",
+                                "description": "IAM policy document for the instance role"
+                            }
+                        }
+                    }
+                }
+            },
+            "AwsAppMail": {
+                "type": "object",
+                "nullable": true,
+                "properties": {
+                    "domain": {
+                        "type": "string"
+                    },
+                    "attached": {
+                        "type": "boolean",
+                        "description": "The app's settings point at SES"
+                    },
+                    "created": {
+                        "type": "boolean",
+                        "description": "Cipi created the identity (an existing one is reused)"
+                    },
+                    "found": {
+                        "type": "boolean",
+                        "description": "The identity exists in SES"
+                    },
+                    "verified": {
+                        "type": "boolean"
+                    },
+                    "dkim_status": {
+                        "type": "string",
+                        "nullable": true,
+                        "example": "PENDING"
+                    },
+                    "records": {
+                        "type": "array",
+                        "description": "The DKIM CNAME records to add at the DNS",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "type": {
+                                    "type": "string",
+                                    "example": "CNAME"
+                                },
+                                "name": {
+                                    "type": "string"
+                                },
+                                "value": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "sandbox": {
+                        "type": "boolean",
+                        "nullable": true,
+                        "description": "The account can only send to verified addresses; production access is asked for in the SES console"
+                    },
+                    "max_24h": {
+                        "type": "integer",
+                        "nullable": true,
+                        "description": "Messages a day the account may send"
+                    }
+                }
+            },
+            "AwsAppStorage": {
+                "type": "object",
+                "nullable": true,
+                "properties": {
+                    "bucket": {
+                        "type": "string",
+                        "example": "cipi-shop-3f9a1c2e"
+                    },
+                    "public": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "example": [
+                            "avatars/",
+                            "media/"
+                        ]
+                    },
+                    "attached": {
+                        "type": "boolean",
+                        "description": "The app's settings point at the bucket"
+                    },
+                    "created": {
+                        "type": "boolean"
+                    }
+                }
+            },
+            "AwsAppResponse": {
+                "type": "object",
+                "properties": {
+                    "data": {
+                        "type": "object",
+                        "properties": {
+                            "app": {
+                                "type": "string"
+                            },
+                            "target": {
+                                "type": "string",
+                                "enum": [
+                                    "laravel",
+                                    "symfony",
+                                    "wp-dotenv",
+                                    "wp-config",
+                                    "unsupported"
+                                ]
+                            },
+                            "region": {
+                                "type": "string"
+                            },
+                            "user": {
+                                "type": "string",
+                                "nullable": true,
+                                "example": "cipi-shop"
+                            },
+                            "key_id": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "Access key id; the secret is never returned"
+                            },
+                            "mail": {
+                                "$ref": "#/components/schemas/AwsAppMail"
+                            },
+                            "storage": {
+                                "$ref": "#/components/schemas/AwsAppStorage"
+                            }
+                        }
+                    }
+                }
+            },
+            "AwsDoctorResponse": {
+                "type": "object",
+                "properties": {
+                    "data": {
+                        "type": "object",
+                        "properties": {
+                            "app": {
+                                "type": "string"
+                            },
+                            "target": {
+                                "type": "string"
+                            },
+                            "ok": {
+                                "type": "boolean"
+                            },
+                            "checks": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "status": {
+                                            "type": "string",
+                                            "enum": [
+                                                "ok",
+                                                "fail",
+                                                "warn",
+                                                "info"
+                                            ]
+                                        },
+                                        "item": {
+                                            "type": "string"
+                                        },
+                                        "hint": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "AwsMailOnRequest": {
+                "type": "object",
+                "required": [
+                    "domain"
+                ],
+                "properties": {
+                    "domain": {
+                        "type": "string",
+                        "example": "example.com",
+                        "description": "The domain the app sends from"
+                    },
+                    "force": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Replace AWS keys the app already has"
+                    }
+                }
+            },
+            "AwsStorageOnRequest": {
+                "type": "object",
+                "properties": {
+                    "public": {
+                        "type": "array",
+                        "maxItems": 10,
+                        "items": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9][a-z0-9._/-]{0,126}/$"
+                        },
+                        "example": [
+                            "avatars/"
+                        ],
+                        "description": "Prefixes anyone may read; empty or left out: none"
+                    },
+                    "force": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Replace AWS keys the app already has"
+                    }
+                }
+            },
+            "AwsStorageSyncRequest": {
+                "type": "object",
+                "properties": {
+                    "from": {
+                        "type": "string",
+                        "example": "storage/app/public",
+                        "description": "A folder inside the app's ~/shared (classic WordPress: wp-content/uploads by default)"
+                    },
+                    "to": {
+                        "type": "string",
+                        "example": "media/",
+                        "description": "The prefix in the bucket, ending with /"
+                    }
+                }
             }
         },
         "responses": {
@@ -21674,6 +22624,10 @@
         {
             "name": "Firewall",
             "description": "UFW rules, fail2ban and CrowdSec (Cipi 5.14.0+). Abilities `firewall-view` / `firewall-manage`. The ports the server is reached on, Zero Trust locks and the address of the caller are never closed from here."
+        },
+        {
+            "name": "AWS",
+            "description": "SES mail and S3 storage for Laravel, Symfony and WordPress apps on a Cipi server that runs on EC2. Abilities `aws-view` / `aws-manage`. Each app gets an IAM user of its own, held by a permissions boundary the account owner creates and Cipi cannot change; the instance role is for root only. Deleting an SES identity or a bucket, and removing AWS from the server, are the server's shell only."
         }
     ]
 }

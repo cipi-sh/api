@@ -146,6 +146,17 @@ class CipiCliService
         // Cipi CLI ≥ 5.28.1: list and add only — `ini disable remove` is the server's.
         'ini disable list ',
         'ini disable add ',
+        // Cipi CLI ≥ 5.30.0: AWS for an app — SES and S3. Read, install, on and
+        // off, sync, rotate. Never `destroy` nor `aws uninstall`: refused by
+        // DENIED_PATTERNS below and by the CLI for www-data (`aws uninstall`
+        // is not in the sudoers either).
+        'aws status',
+        'aws policy --json',
+        'aws install',
+        'aws doctor ',
+        'aws mail ',
+        'aws storage ',
+        'aws keys ',
         'frankenphp status',
         'frankenphp upgrade',
         // Cipi CLI ≥ 5.11.0 (API sudoers ≥ 5.11.0). Not openmetrics, prune, reset.
@@ -439,8 +450,22 @@ class CipiCliService
         return implode("\n", array_map('rtrim', $lines));
     }
 
+    /**
+     * Never run, whatever prefix lets them in: deleting an app's SES identity
+     * or bucket, and removing AWS from the server, stay the server's shell.
+     */
+    private const DENIED_PATTERNS = [
+        '/^aws\s+(mail|storage)\s+\S+\s+destroy(\s|$)/',
+        '/^aws\s+uninstall(\s|$)/',
+    ];
+
     private function isAllowed(string $command): bool
     {
+        foreach (self::DENIED_PATTERNS as $denied) {
+            if (preg_match($denied, $command) === 1) {
+                return false;
+            }
+        }
         foreach (self::ALLOWED_COMMANDS as $allowed) {
             if (str_starts_with($command, $allowed)) {
                 return true;
