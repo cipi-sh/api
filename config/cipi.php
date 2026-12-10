@@ -84,6 +84,8 @@ return [
         'yml-view' => 'Read cipi.yml status and plan',
         'yml-manage' => 'Apply cipi.yml, turn auto-apply on/off',
         'status-view' => 'Server status',
+        'aws-view' => 'View AWS on this server: EC2 or not, the account, the role, the metadata guard, the IAM policies to create; an app\'s SES identity (DKIM records, sandbox) and S3 bucket, and what its code still needs',
+        'aws-manage' => 'Set up AWS on the server (the role checked, a firewall rule letting only root use it); turn an app\'s SES mail and S3 storage on and off, copy its files to its bucket, rotate its access key — never delete an identity, a bucket or AWS from the server',
         'audit-view' => 'Read the audit trail of the API: what was changed, read or refused through the panel, the API and MCP — by which token, from which address — and verify its hash chain',
         'updates-view' => 'View how the server updates Cipi: the release signature check, the delay, the trusted keys, what is waiting',
         'updates-manage' => 'Turn the release signature check and the update delay on or off (trusting the shipped keys takes their fingerprint)',
