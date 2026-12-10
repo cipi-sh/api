@@ -31,7 +31,7 @@ class CipiJobTimeout
      */
     public static function forCommand(string $command): int
     {
-        return self::isDeploy($command) || self::isTransfer($command) || self::isPreviewCreate($command) ? self::DEPLOY_SECONDS : self::SECONDS;
+        return self::isDeploy($command) || self::isTransfer($command) || self::isPreviewCreate($command) || self::isBucketCopy($command) ? self::DEPLOY_SECONDS : self::SECONDS;
     }
 
     /** `preview create …`: an app is made, and then deployed for the first time — as long as a deploy may take. */
@@ -44,6 +44,12 @@ class CipiJobTimeout
     public static function isTransfer(string $command): bool
     {
         return str_starts_with(trim($command), 'sync push ');
+    }
+
+    /** `aws storage <app> sync …`: an app's files copied to its bucket — as long as a transfer may take. */
+    public static function isBucketCopy(string $command): bool
+    {
+        return preg_match('/^aws storage \S+ sync(\s|$)/', trim($command)) === 1;
     }
 
     /** `deploy <app>` and nothing after it: a rollback, an unlock or a status is quick. */

@@ -2423,6 +2423,10 @@ namespace {
         if ($k === '$ref' && str_starts_with($v, '#/')) { $n = $spec; foreach (explode('/', substr($v, 2)) as $seg) { if (! isset($n[$seg])) { $refsOk = false; return; } $n = $n[$seg]; } }
     });
     ok($refsOk, 'OpenAPI: every $ref resolves');
+    $JT = CipiApi\Services\CipiJobTimeout::class;
+    ok($JT::forCommand($aws->syncCommand('shop', ['from' => 'storage/app/public'])) === $JT::DEPLOY_SECONDS && $JT::forCommand($aws->syncCommand('blog', [])) === $JT::DEPLOY_SECONDS
+        && $JT::forCommand($aws->storageOnCommand('shop', [])) === $JT::SECONDS && $JT::forCommand($aws->mailOnCommand('shop', ['domain' => 'example.com'])) === $JT::SECONDS && $JT::forCommand("aws storage 'sync' off") === $JT::SECONDS,
+        'a copy to the bucket has the time of a transfer (2 hours); the rest of aws, ten minutes');
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);

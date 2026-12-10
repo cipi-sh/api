@@ -14838,7 +14838,7 @@
                     "AWS"
                 ],
                 "summary": "Copy the app's files to its bucket",
-                "description": "`cipi aws storage <app> sync --from=<folder> [--to=<prefix>]`: copies a folder inside the app's `~/shared` to the bucket, under the prefix given; nothing is deleted on either side, and a copy that stops resumes when run again. Classic WordPress: `wp-content/uploads` by default. Async job `aws-storage-sync`; poll `GET /api/jobs/{id}`. Requires `aws-manage` ability.",
+                "description": "`cipi aws storage <app> sync --from=<folder> [--to=<prefix>]`: copies a folder inside the app's `~/shared` to the bucket, under the prefix given; nothing is deleted on either side, and a copy that stops resumes when run again. Classic WordPress: `wp-content/uploads` by default. The job may run for two hours, like a transfer between servers. Async job `aws-storage-sync`; poll `GET /api/jobs/{id}`. Requires `aws-manage` ability.",
                 "operationId": "appAwsStorageSync",
                 "parameters": [
                     {
