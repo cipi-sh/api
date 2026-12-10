@@ -11,8 +11,9 @@ use Symfony\Component\HttpFoundation\Response;
  * The audit trail of the API and MCP (1.57.0). First in the API's and MCP's
  * middleware, so a request the IP allowlist or the token refuses is recorded
  * too. After the response: the token that made it, its address, the panel
- * user it says it is acting for (X-Cipi-Actor — claimed, not verified), the
- * app, the job it queued. Never a body.
+ * user it says it is acting for (X-Cipi-Actor — claimed, not verified) and
+ * that person's address (X-Cipi-Actor-Ip, 1.58.0 — claimed too: the panel
+ * calls the API from its own server), the app, the job it queued. Never a body.
  */
 class RecordAuditTrail
 {
@@ -92,6 +93,7 @@ class RecordAuditTrail
             'ip' => $request->ip(),
             'ua' => mb_substr((string) $request->userAgent(), 0, 160),
             'actor' => CipiAuditTrailService::sanitizeActor($request->header('X-Cipi-Actor')),
+            'actor_ip' => CipiAuditTrailService::sanitizeActorIp($request->header('X-Cipi-Actor-Ip')),
             'app' => $app,
             'job_id' => $jobId,
             'tool' => $tool,

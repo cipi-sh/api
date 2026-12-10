@@ -51,7 +51,7 @@ namespace {
     function config(string $k, mixed $d = null): mixed { return $GLOBALS['CFG'][$k] ?? $d; }
     function env(string $k, mixed $d = null): mixed { return $d; }
     $src = ($argv[1] ?? dirname(__DIR__)) . '/src/Services/';
-    foreach (['CipiCliService', 'CipiVersionService', 'CipiValidationService', 'CipiDbUploadService', 'CipiBackupCliService', 'CipiDeployHistoryCliService', 'CipiServerStatusService', 'CipiAppJitService', 'CipiAppDisableFunctionsService', 'CipiFrankenPhpService', 'CipiOutputParser', 'CipiMetricsService', 'CipiNotificationsService', 'CipiIpWhitelistService', 'CipiFirewallService', 'CipiJobAbilities', 'CipiPackageCliService', 'CipiLogReader', 'CipiAppLogsService', 'CipiAppSbomService', 'CipiAuditTrailService'] as $c) {
+    foreach (['CipiCliService', 'CipiVersionService', 'CipiValidationService', 'CipiDbUploadService', 'CipiBackupCliService', 'CipiDeployHistoryCliService', 'CipiServerStatusService', 'CipiAppJitService', 'CipiAppDisableFunctionsService', 'CipiFrankenPhpService', 'CipiOutputParser', 'CipiMetricsService', 'CipiNotificationsService', 'CipiIpWhitelistService', 'CipiFirewallService', 'CipiJobAbilities', 'CipiPackageCliService', 'CipiLogReader', 'CipiAppLogsService', 'CipiAppSbomService', 'CipiAuditTrailService', 'CipiServerAuditService', 'CipiAuditFeedService'] as $c) {
         require $src . $c . '.php';
     }
 
@@ -2273,6 +2273,75 @@ namespace {
         && substr_count($tm[1] ?? '', '::class') < 120, 'MCP: AppSbom (read-only) and AuditLog (read-only, audit-view too); every tool still on one page of tools/list');
     $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
     ok(version_compare($spec['info']['version'], '1.57.0', '>=') && isset($spec['paths']['/apps/{name}/sbom']['get'], $spec['paths']['/audit-log']['get'], $spec['paths']['/audit-log/verify']['get'], $spec['components']['schemas']['AuditLogRecord'], $spec['components']['schemas']['AppSbomSummaryResponse']), 'OpenAPI 1.57.0: /apps/{name}/sbom, /audit-log, /audit-log/verify, their schemas');
+
+    echo "--- Who changed what, everywhere (1.58.0, Cipi 5.30.0)\n";
+    ok($A::sanitizeActorIp('203.0.113.9') === '203.0.113.9' && $A::sanitizeActorIp('2001:db8::1') === '2001:db8::1'
+        && $A::sanitizeActorIp('203.0.113.9, 10.0.0.1') === null && $A::sanitizeActorIp("1.2.3.4\n") === '1.2.3.4' && $A::sanitizeActorIp('x') === null && $A::sanitizeActorIp(['1.1.1.1']) === null,
+        'X-Cipi-Actor-Ip: one IP address, or nothing');
+    $c2 = $A::canonical(['v' => 1, 'seq' => 8, 'ts' => 't', 'event' => 'api.request', 'ip' => '127.0.0.1', 'actor' => 'jane@acme.test', 'actor_ip' => '203.0.113.9', 'app' => 'shop']);
+    ok($c2 === '{"v":1,"seq":8,"ts":"t","event":"api.request","ip":"127.0.0.1","actor":"jane@acme.test","actor_ip":"203.0.113.9","app":"shop"}', 'canonical: actor_ip after actor');
+    ok($c === $A::canonical(['prev' => null, 'app' => 'shop', 'v' => 1, 'seq' => 7, 'ts' => '2026-12-09T10:00:00Z', 'event' => 'api.request', 'method' => 'POST', 'path' => '/api/apps/shop/deploy', 'status' => 202, 'token' => ['id' => 3, 'name' => 'gui'], 'actor' => null, 'actor_ip' => null, 'body' => 'SECRET']), 'a record without actor_ip: the same as before 1.58.0 (the chain of older records holds)');
+    ok(str_contains($mw, "'actor_ip' => CipiAuditTrailService::sanitizeActorIp(\$request->header('X-Cipi-Actor-Ip'))") && str_contains($mw, "'ip' => \$request->ip()"), 'middleware: the address the API saw and, next to it, the one the client claims');
+    $svc2 = (string) file_get_contents($root . '/src/Services/CipiAuditTrailService.php');
+    ok(str_contains($svc2, "\$w->where('path', 'not like', '/api/audit-log%')->orWhere('event', '!=', 'api.read');"), 'include_audit_reads=0: who opened the trail left out (a refusal stays)');
+
+    $SV = CipiApi\Services\CipiServerAuditService::class;
+    ok($SV::listCommand(7, 50) === 'audit list --json --days=7 --per-page=50 --page=1 --not-origin=api', 'cipi audit list: without what the API did (it has its own records)');
+    ok($SV::listCommand(9999, 99999, 'shop', 'jane@laptop', true) === "audit list --json --days=3650 --per-page=5000 --page=1 --app='shop' --operator='jane@laptop'", 'bounds, --app and --operator quoted, the API\'s too with source=server');
+    $cli = new FakeCli;
+    ok($cli->commandIsPermitted('audit list --json --days=7') && $cli->commandIsPermitted('audit verify --json') && ! $cli->commandIsPermitted('audit purge'), 'the CLI allow-list: audit list and audit verify, nothing else');
+    $srvOld = new CipiApi\Services\CipiServerAuditService(new FakeCli, new FakeVersion('5.29.0'));
+    ok(! $srvOld->available() && str_contains((string) $srvOld->unavailableReason(), 'Cipi 5.30.0') && str_contains((string) $srvOld->unavailableReason(), 'Cipi 5.29.0'), 'Cipi 5.29.0: no server records, and why');
+    ok($srvOld->verify()['chain'] === 'unavailable', 'verify on an older Cipi: unavailable');
+    $srv = new CipiApi\Services\CipiServerAuditService($cli, new FakeVersion('5.30.0'));
+    $cli->next = ['output' => json_encode(['data' => [
+        ['seq' => 5, 'ts' => '2026-12-10T00:35:00Z', 'event' => 'cli.action', 'action' => 'APP DELETED: shop', 'command' => 'cipi app delete shop', 'app' => 'shop', 'origin' => 'ssh', 'operator' => 'cipi', 'sudo_user' => 'cipi', 'ip' => '203.0.113.9', 'key' => 'jane@laptop', 'key_fp' => 'SHA256:x', 'pid' => 9, 'prev' => 'abc', 'source' => 'server'],
+        ['seq' => 3, 'ts' => '2026-12-10T00:31:00Z', 'action' => 'FIREWALL BLOCK 198.51.100.7', 'command' => 'cipi firewall block 198.51.100.7', 'origin' => 'cron', 'operator' => 'root'],
+    ], 'meta' => ['total' => 2, 'ledger' => true]]), 'exit_code' => 0, 'success' => true];
+    $got = $srv->newest(7, 50);
+    ok(end($cli->ran) === 'audit list --json --days=7 --per-page=50 --page=1 --not-origin=api' && $got['total'] === 2 && $got['records'][0]['source'] === 'server' && $got['records'][0]['event'] === 'cli.action'
+        && $got['records'][0]['key'] === 'jane@laptop' && ! isset($got['records'][0]['prev']) && ! isset($got['records'][0]['pid']), 'server records: source server, event cli.action, who and from where — not the chain\'s own fields');
+    $cli->next = ['output' => '{"records":4,"first_seq":1,"last_seq":4,"chain":"ok","broken_at":null,"reason":null}', 'exit_code' => 0, 'success' => true];
+    ok($srv->verify() === ['records' => 4, 'first_seq' => 1, 'last_seq' => 4, 'chain' => 'ok', 'broken_at' => null, 'reason' => null], 'cipi audit verify --json');
+
+    $F = CipiApi\Services\CipiAuditFeedService::class;
+    ok($F::sides([]) === ['api', 'server'] && $F::sides(['source' => 'server']) === ['server'] && $F::sides(['source' => 'api']) === ['api'], 'source: all (default), api, server');
+    ok($F::sides(['token' => 'gui']) === ['api'] && $F::sides(['status' => '4xx']) === ['api'] && $F::sides(['event' => 'auth.denied']) === ['api'] && $F::sides(['event' => 'cli.action']) === ['server'], 'filters only one side knows narrow the list to it');
+    $m = $F::mergePage(
+        [['source' => 'api', 'seq' => 14, 'ts' => '2026-12-10T00:34:43Z'], ['source' => 'api', 'seq' => 8, 'ts' => '2026-12-10T00:32:16Z']],
+        [['source' => 'server', 'seq' => 5, 'ts' => '2026-12-10T00:35:00Z'], ['source' => 'server', 'seq' => 4, 'ts' => '2026-12-10T00:32:16Z']], 1, 3);
+    ok(array_map(fn ($r) => $r['source'] . $r['seq'], $m) === ['server5', 'api14', 'server4'], 'merged newest first; the same second: the server\'s first');
+    ok(array_map(fn ($r) => $r['source'] . $r['seq'], $F::mergePage($m, [], 2, 2)) === ['server4'], 'page 2');
+
+    $trail = new class extends CipiApi\Services\CipiAuditTrailService {
+        public array $asked = [];
+        public function list(array $f): array { $this->asked[] = ['list', $f]; return ['data' => [['source' => 'api', 'seq' => 1, 'ts' => '2026-12-10T00:00:00Z']], 'meta' => ['page' => 1, 'per_page' => 50, 'total' => 1, 'days' => 7]]; }
+        public function newest(array $f, int $limit): array { $this->asked[] = ['newest', $f, $limit]; return ['records' => [['source' => 'api', 'seq' => 14, 'ts' => '2026-12-10T00:34:43Z']], 'total' => 14]; }
+        public function verify(): array { return ['records' => 14, 'first_seq' => 1, 'last_seq' => 14, 'chain' => 'ok', 'broken_at' => null, 'reason' => null]; }
+    };
+    $cli->next = ['output' => json_encode(['data' => [['seq' => 5, 'ts' => '2026-12-10T00:35:00Z', 'origin' => 'ssh', 'ip' => '203.0.113.9', 'action' => 'APP DELETED: shop']], 'meta' => ['total' => 1, 'ledger' => true]]), 'exit_code' => 0, 'success' => true];
+    $feed = new CipiApi\Services\CipiAuditFeedService($trail, $srv);
+    $out = $feed->list(['days' => 7, 'page' => 2, 'per_page' => 10, 'include_audit_reads' => false]);
+    ok(end($cli->ran) === 'audit list --json --days=7 --per-page=20 --page=1 --not-origin=api' && $trail->asked[0][0] === 'newest' && $trail->asked[0][2] === 20
+        && $out['meta']['total'] === 15 && $out['meta']['source'] === 'all' && $out['meta']['sources']['server']['available'] === true && $out['meta']['sources']['api']['total'] === 14 && $out['data'] === [],
+        'all: the newest page×per_page of each side, totals added, page 2 of 15 records empty here');
+    $out = $feed->list(['days' => 7]);
+    ok(array_column($out['data'], 'source') === ['server', 'api'] && $out['data'][0]['ip'] === '203.0.113.9', 'all, page 1: the SSH change first, then the panel\'s');
+    $out = $feed->list(['days' => 7, 'actor' => 'Jane (cipi-cli)']);
+    ok($out['meta']['sources']['server']['total'] === 0 && array_column($out['data'], 'source') === ['api'], 'an actor the server cannot have: none of its records');
+    $out = $feed->list(['days' => 7, 'token' => 'gui']);
+    ok($trail->asked[count($trail->asked) - 1][0] === 'list' && ($out['meta']['sources']['server']['filtered_out'] ?? false) === true, 'a token filter: the API\'s list alone, said');
+    $feedOld = new CipiApi\Services\CipiAuditFeedService($trail, $srvOld);
+    $out = $feedOld->list(['days' => 7]);
+    ok($out['meta']['sources']['server']['available'] === false && str_contains($out['meta']['sources']['server']['reason'], 'self-update') && array_column($out['data'], 'source') === ['api'], 'Cipi 5.29.0: the API\'s records, and why the server\'s are not there');
+    $cli->next = ['output' => '{"records":2,"first_seq":1,"last_seq":2,"chain":"ok","broken_at":null,"reason":null}', 'exit_code' => 0, 'success' => true];
+    $v = $feed->verify();
+    ok($v['chain'] === 'ok' && $v['records'] === 14 && $v['server']['chain'] === 'ok' && $v['server']['records'] === 2, 'verify: the API\'s chain where it was, the server\'s under server');
+    $ctl2 = (string) file_get_contents($root . '/src/Http/Controllers/AuditLogController.php');
+    ok(str_contains($ctl2, "'source' => 'nullable|string|in:all,api,server'") && str_contains($ctl2, "'include_audit_reads' => 'nullable|boolean'") && str_contains($ctl2, 'in:api.request,api.read,mcp.call,auth.denied,cli.action'), 'controller: source, include_audit_reads, event cli.action');
+    $tool2 = (string) file_get_contents($root . '/src/Mcp/Tools/AuditLogTool.php');
+    ok(str_contains($tool2, 'CipiAuditFeedService $feed') && str_contains($tool2, "'source' => \$schema->string()->enum(['all', 'api', 'server'])"), 'MCP AuditLog: the same list, source too');
+    ok(version_compare($spec['info']['version'], '1.58.0', '>=') && isset($spec['components']['schemas']['AuditLogServerRecord']) && in_array('server', $spec['paths']['/audit-log']['get']['parameters'][array_search('source', array_column($spec['paths']['/audit-log']['get']['parameters'], 'name'))]['schema']['enum'] ?? [], true), 'OpenAPI 1.58.0: source, the server record');
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);

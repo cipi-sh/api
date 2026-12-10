@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.58.0] - 2026-12-10
+
+For Cipi 5.30.0: what was changed over SSH shows next to what was changed through the panel, and the panel's records say where the person was, not where the panel is.
+
+### Added
+
+- **The server's ledger in `GET /api/audit-log`.** Cipi 5.30.0 records every change made through cipi, whoever asked — `sudo cipi …` over SSH, cron, systemd timers, a console, the API itself — in `/var/log/cipi/actions.jsonl`, root's and hash-chained, with the user PAM logged in, the SSH key and address of the session and the command without its secrets (`cipi audit`). The API reads it with `cipi audit list --json` (read-only, new on the allow-list and in Cipi's sudoers).
+  - **`source=all`** (the default) merges the two, newest first: the API's records carry `source: api`, the server's `source: server` and `event: cli.action` with `origin` (`ssh`, `cron`, `systemd`, `console`, `local`), `operator`, `sudo_user`, `key`, `key_fp`, `ip`, `app`, `action`, `command`, `host`. The server's records of origin `api` are left out: they are the API's own, which say more (the token, who was signed in). **`source=api`** and **`source=server`** read one side — `server` with every origin.
+  - Filters only the API knows — `token`, `method`, `status`, an API `event` — list the API's records alone; `event=cli.action` the server's. `app`, `actor` (the server's `operator` or `key`), `ip` and `days` apply to both.
+  - `meta.sources` says what each side holds: `api.total`; `server.available`, `server.total` and, on a Cipi older than 5.30.0, `server.reason` — the API's records are listed as before. Paging goes through the newest 5000 records of each side (`meta.truncated` past that).
+- **`X-Cipi-Actor-Ip`**: the address of the person behind the client, recorded as **`actor_ip`** next to the address the API saw. The panel calls the API from its own server — often `127.0.0.1` — and cipi/gui 4.23.0 sends the browser's address. Claimed, like `X-Cipi-Actor`: one IP address or nothing. Records written before it keep their stored form, so their chain holds.
+- **`include_audit_reads=0`**: who opened the trail itself is left out of the list (still recorded; a refusal stays in).
+- **`GET /api/audit-log/verify`** checks the server's chain too: `data.server` (`records`, `first_seq`, `last_seq`, `chain` — `ok`, `broken`, `empty`, or `unavailable` with its reason). The API's own fields are where they were.
+- MCP **`AuditLog`**: the same list — `source`, `event: cli.action` — and both chains with `verify: true`.
+- OpenAPI 1.58.0 (`AuditLogServerRecord`, `source`, `include_audit_reads`, `actor_ip`). `tests/standalone.php`: 1020 checks.
+
 ## [1.57.0] - 2026-12-09
 
 For Cipi 5.29.0: the SBOM of an app, and an audit trail of everything done through the panel, the API and MCP — what NIS2 and the Italian Garante's rules on system administrators ask a hosting platform to show.

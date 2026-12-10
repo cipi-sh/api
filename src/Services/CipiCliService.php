@@ -289,6 +289,10 @@ class CipiCliService
         // Cipi CLI ≥ 5.29.0: the SBOM of an app — read-only, on standard
         // output (the CLI refuses --output from www-data).
         'app sbom ',
+        // Cipi CLI ≥ 5.30.0: the server's ledger of changes (SSH, cron, the
+        // panel itself) and its hash chain — read-only.
+        'audit list ',
+        'audit verify ',
     ];
 
     /**
