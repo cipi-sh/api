@@ -157,6 +157,20 @@ class CipiCliService
         'aws mail ',
         'aws storage ',
         'aws keys ',
+        // Cipi CLI ≥ 5.31.0: Lambda for a Laravel app. Never `serverless run`
+        // (artisan on Lambda) nor `serverless uninstall`: refused by
+        // DENIED_PATTERNS below, not in the sudoers either.
+        'serverless status',
+        'serverless setup',
+        'serverless doctor ',
+        'serverless logs ',
+        'serverless eject ',
+        'serverless enable ',
+        'serverless disable ',
+        'serverless deploy ',
+        'serverless env sync ',
+        'serverless cutover ',
+        'serverless failback ',
         'frankenphp status',
         'frankenphp upgrade',
         // Cipi CLI ≥ 5.11.0 (API sudoers ≥ 5.11.0). Not openmetrics, prune, reset.
@@ -452,11 +466,13 @@ class CipiCliService
 
     /**
      * Never run, whatever prefix lets them in: deleting an app's SES identity
-     * or bucket, and removing AWS from the server, stay the server's shell.
+     * or bucket, removing AWS or Lambda from the server, and artisan on
+     * Lambda stay the server's shell.
      */
     private const DENIED_PATTERNS = [
         '/^aws\s+(mail|storage)\s+\S+\s+destroy(\s|$)/',
         '/^aws\s+uninstall(\s|$)/',
+        '/^serverless\s+(run|uninstall)(\s|$)/',
     ];
 
     private function isAllowed(string $command): bool

@@ -51,7 +51,7 @@ namespace {
     function config(string $k, mixed $d = null): mixed { return $GLOBALS['CFG'][$k] ?? $d; }
     function env(string $k, mixed $d = null): mixed { return $d; }
     $src = ($argv[1] ?? dirname(__DIR__)) . '/src/Services/';
-    foreach (['CipiCliService', 'CipiVersionService', 'CipiValidationService', 'CipiDbUploadService', 'CipiBackupCliService', 'CipiDeployHistoryCliService', 'CipiServerStatusService', 'CipiAppJitService', 'CipiAppDisableFunctionsService', 'CipiFrankenPhpService', 'CipiOutputParser', 'CipiMetricsService', 'CipiNotificationsService', 'CipiIpWhitelistService', 'CipiFirewallService', 'CipiJobAbilities', 'CipiPackageCliService', 'CipiLogReader', 'CipiAppLogsService', 'CipiAppSbomService', 'CipiAuditTrailService', 'CipiServerAuditService', 'CipiAuditFeedService', 'CipiAwsService'] as $c) {
+    foreach (['CipiCliService', 'CipiVersionService', 'CipiValidationService', 'CipiDbUploadService', 'CipiBackupCliService', 'CipiDeployHistoryCliService', 'CipiServerStatusService', 'CipiAppJitService', 'CipiAppDisableFunctionsService', 'CipiFrankenPhpService', 'CipiOutputParser', 'CipiMetricsService', 'CipiNotificationsService', 'CipiIpWhitelistService', 'CipiFirewallService', 'CipiJobAbilities', 'CipiPackageCliService', 'CipiLogReader', 'CipiAppLogsService', 'CipiAppSbomService', 'CipiAuditTrailService', 'CipiServerAuditService', 'CipiAuditFeedService', 'CipiAwsService', 'CipiServerlessService'] as $c) {
         require $src . $c . '.php';
     }
 
@@ -2417,7 +2417,7 @@ namespace {
     ok(isset($spec['paths']['/aws']['get'], $spec['paths']['/aws/policy']['get'], $spec['paths']['/aws/install']['post'], $spec['paths']['/apps/{name}/aws']['get'], $spec['paths']['/apps/{name}/aws/doctor']['get'],
             $spec['paths']['/apps/{name}/aws/mail']['post'], $spec['paths']['/apps/{name}/aws/mail']['delete'], $spec['paths']['/apps/{name}/aws/storage']['post'], $spec['paths']['/apps/{name}/aws/storage']['delete'],
             $spec['paths']['/apps/{name}/aws/storage/sync']['post'], $spec['paths']['/apps/{name}/aws/keys/rotate']['post'], $spec['components']['schemas']['AwsAppResponse'], $spec['components']['schemas']['AwsServerResponse'])
-        && in_array('AWS', array_column($spec['tags'], 'name'), true) && $spec['info']['version'] === '1.58.0', 'OpenAPI 1.58.0: the AWS paths, schemas and tag');
+        && in_array('AWS', array_column($spec['tags'], 'name'), true) && version_compare($spec['info']['version'], '1.58.0', '>='), 'OpenAPI 1.58.0+: the AWS paths, schemas and tag');
     $refsOk = true;
     array_walk_recursive($spec, function ($v, $k) use (&$refsOk, $spec) {
         if ($k === '$ref' && str_starts_with($v, '#/')) { $n = $spec; foreach (explode('/', substr($v, 2)) as $seg) { if (! isset($n[$seg])) { $refsOk = false; return; } $n = $n[$seg]; } }
@@ -2427,6 +2427,97 @@ namespace {
     ok($JT::forCommand($aws->syncCommand('shop', ['from' => 'storage/app/public'])) === $JT::DEPLOY_SECONDS && $JT::forCommand($aws->syncCommand('blog', [])) === $JT::DEPLOY_SECONDS
         && $JT::forCommand($aws->storageOnCommand('shop', [])) === $JT::SECONDS && $JT::forCommand($aws->mailOnCommand('shop', ['domain' => 'example.com'])) === $JT::SECONDS && $JT::forCommand("aws storage 'sync' off") === $JT::SECONDS,
         'a copy to the bucket has the time of a transfer (2 hours); the rest of aws, ten minutes');
+
+    echo "--- Lambda: cipi serverless (1.59.0, Cipi 5.31.0)\n";
+    $L = CipiApi\Services\CipiServerlessService::class;
+    $cli = new FakeCli;
+    $sls = new $L($cli, new FakeVersion('5.31.0'));
+    ok($sls->enableCommand('shop', ['mode' => 'offload', 'routes' => ['/pdf/', '/exports/', '/pdf/'], 'memory' => 2048, 'timeout' => 60, 'concurrency' => 20])
+        === "serverless enable 'shop' --mode='offload' --routes='/pdf/,/exports/' --memory=2048 --timeout=60 --concurrency=20", 'enable offload: routes once each, the numbers as numbers');
+    ok($sls->enableCommand('shop', ['mode' => 'primary', 'assets' => ['build', 'favicon.ico'], 'routes_vps' => [], 'origin' => 'Origin.Example.com', 'nat' => 'gateway'])
+        === "serverless enable 'shop' --mode='primary' --assets='build,favicon.ico' --routes-vps='none' --origin='origin.example.com' --nat='gateway'"
+        && $sls->enableCommand('shop', ['mode' => 'primary']) === "serverless enable 'shop' --mode='primary'", 'enable primary: assets, routes_vps (empty: none), origin lower-cased; left out: kept');
+    ok($sls->disableCommand('shop') === "serverless disable 'shop'" && $sls->deployCommand('shop') === "serverless deploy 'shop'" && $sls->deployCommand('shop', ['force' => true]) === "serverless deploy 'shop' --force"
+        && $sls->envSyncCommand('shop') === "serverless env sync 'shop'" && $sls->cutoverCommand('shop') === "serverless cutover 'shop'" && $sls->failbackCommand('shop') === "serverless failback 'shop'"
+        && $sls->setupCommand([]) === 'serverless setup' && $sls->setupCommand(['nat' => 'gateway']) === "serverless setup --nat='gateway'", 'disable, deploy (--force), env sync, cutover, failback, setup (--nat)');
+    ok($sls->inputError(['mode' => 'offload', 'routes' => ['/pdf/', '/a/b/']]) === null && $sls->inputError(['mode' => 'offload', 'routes' => ['/pdf']]) !== null && $sls->inputError(['mode' => 'offload', 'routes' => ['/']]) !== null
+        && $sls->inputError(['mode' => 'offload', 'routes' => ['/a/../b/']]) !== null && $sls->inputError(['mode' => 'offload', 'routes' => ["/a/';id;'/"]]) !== null && $sls->inputError(['mode' => 'offload', 'routes' => ['/a%20b/']]) !== null,
+        'routes: a prefix with both slashes; not /, no .., no quote, no %-escape');
+    ok($sls->inputError(['mode' => 'primary', 'timeout' => 28]) === null && str_contains((string) $sls->inputError(['mode' => 'primary', 'timeout' => 29]), 'at most 28')
+        && $sls->inputError(['mode' => 'offload', 'timeout' => 900]) === null, 'timeout: 28 in primary mode (API Gateway), 900 in offload');
+    ok(str_contains((string) $sls->inputError(['mode' => 'offload', 'assets' => ['build']]), 'primary mode') && str_contains((string) $sls->inputError(['mode' => 'primary', 'routes' => ['/pdf/']]), 'offload mode')
+        && $sls->inputError(['mode' => 'primary', 'assets' => ['../etc']]) !== null && $sls->inputError(['mode' => 'primary', 'routes_vps' => ['/.well-known/x/']]) !== null
+        && $sls->inputError(['mode' => 'primary', 'origin' => 'not a host']) !== null && $sls->inputError(['mode' => 'primary', 'assets' => ['build', 'css/filament'], 'routes_vps' => ['/exports/'], 'origin' => 'origin.example.com']) === null,
+        'each mode its own settings; assets in public/, routes_vps not Let\'s Encrypt\'s, origin a hostname');
+    $old = new $L(new FakeCli, new FakeVersion('5.30.0'));
+    ok(str_contains((string) $old->inputError(['mode' => 'offload']), 'needs Cipi 5.31.0+') && str_contains((string) thrown(fn () => $old->server()), 'needs Cipi 5.31.0+'), 'an older core: refused before anything runs or is queued');
+    $cli->next = ['output' => json_encode(['setup' => true, 'nat' => 'instance', 'cidr' => '172.31.255.192/26', 'proxy' => true, 'ports' => [3306], 'apps' => [['app' => 'shop', 'mode' => 'offload', 'version' => '3']]]), 'exit_code' => 0, 'success' => true];
+    ok($sls->server()['apps'][0]['version'] === '3' && end($cli->ran) === 'serverless status --json', 'server: cipi serverless status --json');
+    $cli->next = ['output' => json_encode(['app' => 'shop', 'enabled' => true, 'mode' => 'offload', 'alias_version' => '3', 'in_sync' => true, 'routes' => ['/pdf/']]), 'exit_code' => 0, 'success' => true];
+    ok($sls->app('shop')['alias_version'] === '3' && end($cli->ran) === "serverless status 'shop' --json", 'app: cipi serverless status <app> --json');
+    $cli->next = ['output' => '{"app":"shop","mode":"primary","ok":false,"checks":[]}', 'exit_code' => 0, 'success' => true];
+    ok($sls->doctor('shop', 'primary')['ok'] === false && end($cli->ran) === "serverless doctor 'shop' --json --mode=primary" && $sls->doctor('shop')['app'] === 'shop' && end($cli->ran) === "serverless doctor 'shop' --json", 'doctor, with --mode=primary when asked');
+    $cli->next = ['output' => "2026-12-10T10:00:00 START\n2026-12-10T10:00:01 END\n", 'exit_code' => 0, 'success' => true];
+    $lg = $sls->logs('shop', ['since' => '2h', 'function' => 'artisan']);
+    ok($lg['lines'] === ['2026-12-10T10:00:00 START', '2026-12-10T10:00:01 END'] && end($cli->ran) === "serverless logs 'shop' --since='2h' --function='artisan'", 'logs: the lines, --since and --function quoted');
+    $cli->next = ['output' => "service: cipi-shop\n", 'exit_code' => 0, 'success' => true];
+    ok($sls->eject('shop')['yaml'] === "service: cipi-shop\n" && end($cli->ran) === "serverless eject 'shop'", 'eject: the serverless.yml as text');
+    $cli->next = ['output' => "\e[0;31m[ERROR]\e[0m Lambda is not on for 'shop' — sudo cipi serverless enable shop", 'exit_code' => 1, 'success' => false];
+    $e = (string) thrown(fn () => $sls->app('shop'));
+    ok(str_contains($e, "Lambda is not on for 'shop'") && $L::isNotSetUp($e) && $L::isNotSetUp('Lambda is not set up on this server') && ! $L::isNotSetUp("App 'shop' not found"), 'the CLI\'s error in its words; not set up and off answer 409');
+    $real = new CipiApi\Services\CipiCliService;
+    ok($real->commandIsPermitted('serverless status --json') && $real->commandIsPermitted("serverless enable 'shop' --mode='offload' --routes='/pdf/'") && $real->commandIsPermitted("serverless disable 'shop'")
+        && $real->commandIsPermitted("serverless deploy 'shop' --force") && $real->commandIsPermitted("serverless env sync 'shop'") && $real->commandIsPermitted("serverless cutover 'shop'") && $real->commandIsPermitted("serverless failback 'shop'")
+        && $real->commandIsPermitted("serverless logs 'shop' --since='1h' --function='web'") && $real->commandIsPermitted("serverless eject 'shop'") && $real->commandIsPermitted("serverless doctor 'shop' --json") && $real->commandIsPermitted("serverless setup --nat='gateway'"),
+        'the API may run status, setup, doctor, logs, eject, enable, disable, deploy, env sync, cutover, failback');
+    ok(! $real->commandIsPermitted("serverless run 'shop' -- migrate") && ! $real->commandIsPermitted('serverless uninstall') && ! $real->commandIsPermitted('serverless  uninstall') && ! $real->commandIsPermitted("serverless run shop") && ! $real->commandIsPermitted('serverless env shop'),
+        'never artisan on Lambda nor uninstall, whatever the spacing');
+    $abil = (string) file_get_contents($root . '/src/Services/CipiJobAbilities.php');
+    $jobsOk = true; foreach (['serverless-setup', 'serverless-enable', 'serverless-disable', 'serverless-deploy', 'serverless-env-sync', 'serverless-cutover', 'serverless-failback'] as $jt) { $jobsOk = $jobsOk && str_contains($abil, "'{$jt}' => 'serverless-manage'"); }
+    ok($jobsOk, 'every Lambda job needs serverless-manage to be read');
+    $routes = (string) file_get_contents($root . '/routes/api.php');
+    $rOk = true;
+    foreach ([
+        "Route::get('/serverless', [ServerlessController::class, 'server'])->middleware('ability:serverless-view')",
+        "Route::post('/serverless/setup', [ServerlessController::class, 'setup'])->middleware('ability:serverless-manage')",
+        "Route::get('/apps/{name}/serverless', [ServerlessController::class, 'show'])->middleware('ability:serverless-view')",
+        "Route::get('/apps/{name}/serverless/doctor', [ServerlessController::class, 'doctor'])->middleware('ability:serverless-view')",
+        "Route::get('/apps/{name}/serverless/logs', [ServerlessController::class, 'logs'])->middleware('ability:serverless-view')",
+        "Route::get('/apps/{name}/serverless/eject', [ServerlessController::class, 'eject'])->middleware('ability:serverless-view')",
+        "Route::post('/apps/{name}/serverless', [ServerlessController::class, 'enable'])->middleware('ability:serverless-manage')",
+        "Route::delete('/apps/{name}/serverless', [ServerlessController::class, 'disable'])->middleware('ability:serverless-manage')",
+        "Route::post('/apps/{name}/serverless/deploy', [ServerlessController::class, 'deploy'])->middleware('ability:serverless-manage')",
+        "Route::post('/apps/{name}/serverless/env/sync', [ServerlessController::class, 'envSync'])->middleware('ability:serverless-manage')",
+        "Route::post('/apps/{name}/serverless/cutover', [ServerlessController::class, 'cutover'])->middleware('ability:serverless-manage')",
+        "Route::post('/apps/{name}/serverless/failback', [ServerlessController::class, 'failback'])->middleware('ability:serverless-manage')",
+    ] as $r) { $rOk = $rOk && str_contains($routes, $r); }
+    ok($rOk && substr_count($routes, 'ServerlessController::class') === 12 && ! preg_match('/serverless\/(run|uninstall)/', $routes), 'routes: reads with serverless-view, changes with serverless-manage; no run, no uninstall');
+    $cfg = (string) file_get_contents($root . '/config/cipi.php');
+    ok(str_contains($cfg, "'serverless-view' =>") && str_contains($cfg, "'serverless-manage' =>"), 'abilities serverless-view and serverless-manage');
+    $ctl = (string) file_get_contents($root . '/src/Http/Controllers/ServerlessController.php');
+    ok(str_contains($ctl, "CipiServerlessService::isNotSetUp(\$e->getMessage()) ? 409 : 503") && str_contains($ctl, "'status' => 'pending'], 202)") && str_contains($ctl, "], 422)"), 'controller: 409 when not set up, 503 otherwise; changes are jobs (202); bad input 422');
+    $mcp = (string) file_get_contents($root . '/src/Mcp/Servers/CipiServer.php');
+    preg_match('/protected array \$tools = \[(.*?)\];/s', $mcp, $tm);
+    $tSl = (string) file_get_contents($root . '/src/Mcp/Tools/ServerlessTool.php');
+    ok(str_contains($mcp, 'ServerlessTool::class') && str_contains($tSl, "'serverless-manage' : 'serverless-view'") && ! str_contains($tSl, 'enableCommand') && ! str_contains($tSl, 'cutoverCommand')
+        && substr_count($tm[1] ?? '', '::class') < 120, 'MCP: one Serverless tool — status, doctor, logs (view), deploy, env_sync (manage); no enable, disable or cutover; still one page of tools/list');
+    $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    ok(isset($spec['paths']['/serverless']['get'], $spec['paths']['/serverless/setup']['post'], $spec['paths']['/apps/{name}/serverless']['get'], $spec['paths']['/apps/{name}/serverless']['post'], $spec['paths']['/apps/{name}/serverless']['delete'],
+            $spec['paths']['/apps/{name}/serverless/doctor']['get'], $spec['paths']['/apps/{name}/serverless/logs']['get'], $spec['paths']['/apps/{name}/serverless/eject']['get'], $spec['paths']['/apps/{name}/serverless/deploy']['post'],
+            $spec['paths']['/apps/{name}/serverless/env/sync']['post'], $spec['paths']['/apps/{name}/serverless/cutover']['post'], $spec['paths']['/apps/{name}/serverless/failback']['post'],
+            $spec['components']['schemas']['ServerlessAppResponse'], $spec['components']['schemas']['ServerlessServerResponse'], $spec['components']['schemas']['ServerlessEnableRequest'],
+            $spec['components']['schemas']['AwsPolicyResponse']['properties']['data']['properties']['server_lambda_policy'])
+        && in_array('Serverless', array_column($spec['tags'], 'name'), true) && $spec['info']['version'] === '1.59.0', 'OpenAPI 1.59.0: the Lambda paths, schemas, tag; the Lambda policy in aws/policy');
+    $refsOk = true;
+    array_walk_recursive($spec, function ($v, $k) use (&$refsOk, $spec) {
+        if ($k === '$ref' && str_starts_with($v, '#/')) { $n = $spec; foreach (explode('/', substr($v, 2)) as $seg) { if (! isset($n[$seg])) { $refsOk = false; return; } $n = $n[$seg]; } }
+    });
+    ok($refsOk, 'OpenAPI: every $ref resolves');
+    $JT = CipiApi\Services\CipiJobTimeout::class;
+    ok($JT::forCommand($sls->enableCommand('shop', ['mode' => 'offload', 'routes' => ['/pdf/']])) === $JT::DEPLOY_SECONDS && $JT::forCommand($sls->disableCommand('shop')) === $JT::DEPLOY_SECONDS
+        && $JT::forCommand($sls->deployCommand('shop')) === $JT::DEPLOY_SECONDS && $JT::forCommand($sls->envSyncCommand('shop')) === $JT::DEPLOY_SECONDS && $JT::forCommand($sls->setupCommand([])) === $JT::DEPLOY_SECONDS
+        && $JT::forCommand($sls->cutoverCommand('shop')) === $JT::SECONDS && $JT::forCommand($sls->failbackCommand('shop')) === $JT::SECONDS,
+        'a deploy to Lambda, a network, CloudFront deleted: two hours; cutover and failback: ten minutes');
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);

@@ -73,6 +73,7 @@ use CipiApi\Mcp\Tools\AuditLogTool;
 use CipiApi\Mcp\Tools\AwsMailTool;
 use CipiApi\Mcp\Tools\AwsStatusTool;
 use CipiApi\Mcp\Tools\AwsStorageTool;
+use CipiApi\Mcp\Tools\ServerlessTool;
 use CipiApi\Mcp\Tools\ApiLogShowTool;
 use CipiApi\Mcp\Tools\AppArtisanTool;
 use CipiApi\Mcp\Tools\AppAuthJsonCreateTool;
@@ -210,6 +211,7 @@ class CipiServer extends Server
         AwsStatusTool::class,
         AwsMailTool::class,
         AwsStorageTool::class,
+        ServerlessTool::class,
         DeployStatusTool::class,
         SearchStatusTool::class,
         SearchEnableTool::class,

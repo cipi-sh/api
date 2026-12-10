@@ -31,7 +31,17 @@ class CipiJobTimeout
      */
     public static function forCommand(string $command): int
     {
-        return self::isDeploy($command) || self::isTransfer($command) || self::isPreviewCreate($command) || self::isBucketCopy($command) ? self::DEPLOY_SECONDS : self::SECONDS;
+        return self::isDeploy($command) || self::isTransfer($command) || self::isPreviewCreate($command) || self::isBucketCopy($command) || self::isLambda($command) ? self::DEPLOY_SECONDS : self::SECONDS;
+    }
+
+    /**
+     * `serverless setup|enable|disable|deploy|env sync …`: a release packaged and
+     * published, a network or a NAT gateway created, CloudFront disabled and
+     * deleted (AWS takes a quarter of an hour) — as long as a deploy may take.
+     */
+    public static function isLambda(string $command): bool
+    {
+        return preg_match('/^serverless (setup|enable|disable|deploy|env sync)(\s|$)/', trim($command)) === 1;
     }
 
     /** `preview create …`: an app is made, and then deployed for the first time — as long as a deploy may take. */
