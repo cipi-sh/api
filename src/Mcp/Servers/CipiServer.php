@@ -72,6 +72,7 @@ use CipiApi\Mcp\Tools\AppSbomTool;
 use CipiApi\Mcp\Tools\AuditLogTool;
 use CipiApi\Mcp\Tools\AwsMailTool;
 use CipiApi\Mcp\Tools\AwsStatusTool;
+use CipiApi\Mcp\Tools\AwsDataTool;
 use CipiApi\Mcp\Tools\AwsStorageTool;
 use CipiApi\Mcp\Tools\ServerlessTool;
 use CipiApi\Mcp\Tools\ApiLogShowTool;
@@ -135,8 +136,9 @@ class CipiServer extends Server
      * Laravel MCP paginates tools/list (default 15). Cursor does not fetch further pages,
      * so expose all Cipi tools in a single list response. Keep it above the number of
      * tools below: at 80, with 92 of them, the last twelve were never listed (1.44.0).
+     * 150 since 1.60.0 (AwsData was the 120th).
      */
-    public int $defaultPaginationLength = 120;
+    public int $defaultPaginationLength = 150;
 
     public int $maxPaginationLength = 120;
 
@@ -211,6 +213,7 @@ class CipiServer extends Server
         AwsStatusTool::class,
         AwsMailTool::class,
         AwsStorageTool::class,
+        AwsDataTool::class,
         ServerlessTool::class,
         DeployStatusTool::class,
         SearchStatusTool::class,

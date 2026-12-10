@@ -12,7 +12,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 use Laravel\Mcp\Server\Tool;
 
-#[Description('AWS on this server (cipi aws, Cipi CLI ≥ 5.30.0, a server on EC2): without name, the server — EC2 or not, set up or not, account, region, role, whether the metadata guard keeps the role to root, the apps using SES or S3. With name, that app — its SES identity (verified, the DKIM records to add, whether the region is in the SES sandbox) and its S3 bucket (public prefixes); with doctor: true, what its code still needs (packages, WordPress plugins). With policy: true, the IAM policies to create in the console (a third, server_lambda_policy, for Lambda, from a server that has it). Needs the token ability aws-view as well as mcp-access. Read-only; never a secret.')]
+#[Description('AWS on this server (cipi aws, Cipi CLI ≥ 5.30.0, a server on EC2): without name, the server — EC2 or not, set up or not, account, region, role, whether the metadata guard keeps the role to root, the apps using SES, S3, RDS, ElastiCache or SQS, and (Cipi CLI ≥ 5.32.0) the RDS and ElastiCache instances with the apps on each. With name, that app — its SES identity (verified, the DKIM records to add, whether the region is in the SES sandbox), its S3 bucket (public prefixes), its database on RDS, its cache on ElastiCache, its SQS queues (jobs waiting); with doctor: true, what its code still needs (packages, WordPress plugins). With policy: true, the IAM policies to create in the console (a third, server_lambda_policy, for Lambda, from a server that has it). Needs the token ability aws-view as well as mcp-access. Read-only; never a secret.')]
 #[IsReadOnly]
 class AwsStatusTool extends Tool
 {

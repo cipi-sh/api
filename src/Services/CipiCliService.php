@@ -157,6 +157,10 @@ class CipiCliService
         'aws mail ',
         'aws storage ',
         'aws keys ',
+        'aws database ',
+        'aws cache ',
+        'aws queues ',
+        'aws instances --json',
         // Cipi CLI ≥ 5.31.0: Lambda for a Laravel app. Never `serverless run`
         // (artisan on Lambda) nor `serverless uninstall`: refused by
         // DENIED_PATTERNS below, not in the sudoers either.

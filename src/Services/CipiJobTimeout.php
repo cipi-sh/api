@@ -31,7 +31,17 @@ class CipiJobTimeout
      */
     public static function forCommand(string $command): int
     {
-        return self::isDeploy($command) || self::isTransfer($command) || self::isPreviewCreate($command) || self::isBucketCopy($command) || self::isLambda($command) ? self::DEPLOY_SECONDS : self::SECONDS;
+        return self::isDeploy($command) || self::isTransfer($command) || self::isPreviewCreate($command) || self::isBucketCopy($command) || self::isLambda($command) || self::isAwsData($command) ? self::DEPLOY_SECONDS : self::SECONDS;
+    }
+
+    /**
+     * `aws database|cache <app> on …`: an RDS or ElastiCache instance created
+     * (5 to 15 minutes, more for RDS on some regions) and a database copied —
+     * as long as a deploy may take.
+     */
+    public static function isAwsData(string $command): bool
+    {
+        return preg_match('/^aws (database|cache) \S+ on(\s|$)/', trim($command)) === 1;
     }
 
     /**
