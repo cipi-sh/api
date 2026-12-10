@@ -378,6 +378,7 @@ Route::prefix('api')->middleware(['cipi.audit', 'cipi.ip', 'auth:sanctum'])->gro
     Route::get('/firewall/bans/{ip}', [FirewallController::class, 'banCheck'])->middleware('ability:firewall-view')->where('ip', '[0-9A-Fa-f:.]+');
     Route::post('/firewall/crowdsec/enable', [FirewallController::class, 'crowdsecEnable'])->middleware('ability:firewall-manage');
     Route::post('/firewall/crowdsec/disable', [FirewallController::class, 'crowdsecDisable'])->middleware('ability:firewall-manage');
+    Route::post('/firewall/crowdsec/rescue', [FirewallController::class, 'crowdsecRescue'])->middleware('ability:firewall-manage');
     Route::post('/firewall/crowdsec/allowlist', [FirewallController::class, 'crowdsecAllow'])->middleware('ability:firewall-manage');
     Route::delete('/firewall/crowdsec/allowlist', [FirewallController::class, 'crowdsecUnallow'])->middleware('ability:firewall-manage');
     // The visitor's address behind Cloudflare (Cipi CLI ≥ 5.15.0): `real_ip` in GET /firewall.

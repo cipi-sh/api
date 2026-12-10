@@ -630,7 +630,7 @@ namespace {
     ok(str_contains((string) thrown(fn () => (new $F($cli2, new FakeVersion('5.14.0'), new CipiApi\Services\CipiIpWhitelistService($cli2)))->status()), 'invalid JSON'), 'status: invalid JSON is an error, never an empty firewall');
     $routes = file_get_contents(dirname($src, 2) . '/routes/api.php');
     // 1.45.0 adds the three real-ip routes, firewall-manage too; 1.59.0 GET /firewall/bans/{ip}, firewall-view.
-    ok(substr_count($routes, "FirewallController::class") === 19 && str_contains($routes, "Route::get('/firewall', [FirewallController::class, 'status'])->middleware('ability:firewall-view')") && substr_count($routes, "->middleware('ability:firewall-view')") >= 2 && substr_count($routes, "->middleware('ability:firewall-manage')") === 17, 'routes: the two reads with firewall-view, the seventeen changes with firewall-manage');
+    ok(substr_count($routes, "FirewallController::class") === 20 && str_contains($routes, "Route::get('/firewall', [FirewallController::class, 'status'])->middleware('ability:firewall-view')") && substr_count($routes, "->middleware('ability:firewall-view')") >= 2 && substr_count($routes, "->middleware('ability:firewall-manage')") === 18, 'routes: the two reads with firewall-view, the eighteen changes with firewall-manage');
     $cfg = file_get_contents(dirname($src, 2) . '/config/cipi.php');
     ok(str_contains($cfg, "'firewall-view' =>") && str_contains($cfg, "'firewall-manage' =>"), 'abilities firewall-view and firewall-manage');
     ok(isset($spec['paths']['/firewall']['get'], $spec['paths']['/firewall/rules']['post'], $spec['paths']['/firewall/rules']['delete'], $spec['paths']['/firewall/blocks']['delete'], $spec['paths']['/firewall/attempts']['put'], $spec['paths']['/firewall/bans']['delete'], $spec['paths']['/firewall/crowdsec/enable']['post'], $spec['paths']['/firewall/crowdsec/allowlist']['delete'], $sc['FirewallStatus'], $sc['FirewallRule']) && version_compare($spec['info']['version'], '1.44.0', '>='), 'OpenAPI 1.44.0+: the firewall routes and schemas');
@@ -2638,6 +2638,44 @@ namespace {
         if ($k === '$ref' && str_starts_with($v, '#/')) { $n = $spec; foreach (explode('/', substr($v, 2)) as $seg) { if (! isset($n[$seg])) { $refsOk = false; return; } $n = $n[$seg]; } }
     });
     ok($refsOk, 'OpenAPI: every $ref resolves');
+
+    echo "--- CrowdSec without its rescue listener (1.60.0, Cipi 5.32.0, issue #627)\n";
+    $F = CipiApi\Services\CipiFirewallService::class;
+    ok($F::crowdsecEnableCommand('203.0.113.9', false) === "crowdsec enable --no-rescue --allow='203.0.113.9'"
+        && $F::crowdsecEnableCommand('203.0.113.9', false, true) === "crowdsec enable --no-rescue --console-access --allow='203.0.113.9'"
+        && $F::crowdsecEnableCommand('', true) === 'crowdsec enable --rescue' && $F::crowdsecEnableCommand('', null, true) === 'crowdsec enable',
+        'enable: --no-rescue (with --console-access when said), --rescue, or the server\'s choice; console access only with no rescue');
+    $perm = new CipiApi\Services\CipiCliService;
+    ok($perm->commandIsPermitted($F::crowdsecEnableCommand('203.0.113.9', false, true)) && $perm->commandIsPermitted('crowdsec rescue on')
+        && $perm->commandIsPermitted('crowdsec rescue off') && $perm->commandIsPermitted('crowdsec rescue off --console-access')
+        && ! $perm->commandIsPermitted('crowdsec rescue token') && ! $perm->commandIsPermitted('crowdsec rescue rotate'),
+        'whitelisted: rescue on and off; never the token or its rotation');
+    $cliR = new FakeCli; $fwR = new $F($cliR, new FakeVersion('5.32.0'), new CipiApi\Services\CipiIpWhitelistService(new FakeCli));
+    $cliR->next = ['output' => "\e[32m✓\e[0m Rescue off: no listener, no port, no token", 'exit_code' => 0, 'success' => true];
+    ok($fwR->crowdsecRescue(false, true) === 'Rescue off: no listener, no port, no token' && $fwR->crowdsecRescue(true) !== '' && $fwR->crowdsecRescue(false) !== ''
+        && $cliR->ran === ['crowdsec rescue off --console-access', 'crowdsec rescue on', 'crowdsec rescue off'], 'rescue: on, off, off with the console named: ' . json_encode($cliR->ran));
+    $cliR->next = ['output' => "\e[0;31m[ERROR]\e[0m No way back after a ban without the rescue: CrowdSec drops every packet from a banned address, the panel's too.\n  Any of these is one:", 'exit_code' => 1, 'success' => false];
+    ok(str_starts_with((string) thrown(fn () => $fwR->crowdsecRescue(false)), 'InvalidArgumentException: No way back after a ban without the rescue'), "off with no way back: the CLI's refusal, a 422 with its words");
+    $oldR = new $F(new FakeCli, new FakeVersion('5.31.0'), new CipiApi\Services\CipiIpWhitelistService(new FakeCli));
+    ok(str_starts_with((string) thrown(fn () => $oldR->crowdsecRescue(false)), 'RuntimeException: CrowdSec without its rescue listener needs Cipi 5.32.0+'), 'an older core: refused before anything runs (it would start the listener all the same)');
+    $stR = $F::normalizeStatus(['crowdsec' => ['installed' => true, 'rescue' => 'off', 'rescue_off' => true, 'rescue_console_access' => false,
+        'recovery' => [['kind' => 'mesh', 'detail' => 'Tailscale: SSH from any device of the network'], ['kind' => 'other', 'detail' => 'x'], 'junk', ['kind' => 'allowlist']]]]);
+    ok($stR['crowdsec']['rescue'] === 'off' && $stR['crowdsec']['rescue_off'] === true && $stR['crowdsec']['rescue_console_access'] === false
+        && $stR['crowdsec']['recovery'] === [['kind' => 'mesh', 'detail' => 'Tailscale: SSH from any device of the network'], ['kind' => 'allowlist', 'detail' => '']],
+        'status: rescue off, and the ways back typed (an unknown kind dropped)');
+    $st0 = $F::normalizeStatus(['crowdsec' => ['installed' => true]]);
+    ok($st0['crowdsec']['rescue_off'] === false && $st0['crowdsec']['recovery'] === [] && $st0['crowdsec']['rescue_console_access'] === false, '…an older core: false and none');
+    $routesR = (string) file_get_contents($root . '/routes/api.php');
+    $ctlR = (string) file_get_contents($root . '/src/Http/Controllers/FirewallController.php');
+    ok(str_contains($routesR, "Route::post('/firewall/crowdsec/rescue', [FirewallController::class, 'crowdsecRescue'])->middleware('ability:firewall-manage');")
+        && str_contains($ctlR, "'enabled' => 'required|boolean', 'console_access' => 'nullable|boolean'") && str_contains($ctlR, "'rescue' => 'nullable|boolean', 'console_access' => 'nullable|boolean'")
+        && str_contains($ctlR, "console_access goes with rescue: false.") && str_contains($ctlR, '$this->firewall->requireRescueChoice();'),
+        'routes and controller: POST /firewall/crowdsec/rescue (firewall-manage); enable takes rescue and console_access, checked; an older core refused for them');
+    $specR = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    $csProps = $specR['components']['schemas']['FirewallStatus']['properties']['crowdsec']['properties'] ?? [];
+    ok(isset($specR['paths']['/firewall/crowdsec/rescue']['post'], $specR['paths']['/firewall/crowdsec/enable']['post']['requestBody']['content']['application/json']['schema']['properties']['rescue'], $csProps['rescue_off'], $csProps['recovery'], $csProps['rescue_console_access'])
+        && $specR['paths']['/firewall/crowdsec/rescue']['post']['requestBody']['content']['application/json']['schema']['required'] === ['enabled'],
+        'OpenAPI: the rescue route, enable\'s body, the new fields of the status');
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);

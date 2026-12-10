@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [1.60.0] - 2026-12-10
 
-For Cipi 5.32.0: an app's database on RDS, its cache on ElastiCache for Valkey and its jobs on SQS (`cipi aws database|cache|queues`), from the API and MCP.
+For Cipi 5.32.0: an app's database on RDS, its cache on ElastiCache for Valkey and its jobs on SQS (`cipi aws database|cache|queues`), from the API and MCP; and CrowdSec without its rescue listener (cipi-sh/cipi#627).
 
 ### Added
 
@@ -19,6 +19,16 @@ For Cipi 5.32.0: an app's database on RDS, its cache on ElastiCache for Valkey a
   - Input is checked first: a class `db.*` for RDS and `cache.*` for ElastiCache, queue names, `replace` not with `copy: false`. An older Cipi gets `422` and is told which version it needs.
   - Nothing is ever deleted from here. `aws database|cache|queues <app> destroy` and `aws instances destroy` are the server's shell only, and the CLI allow-list has `aws instances --json` and no `destroy`.
 - **MCP**: `AwsData` (`service`: database, cache or queues; `action`: on or off; ability `aws-manage`; database off needs `yes`). `AwsStatus` describes the new parts of its answer.
+- **CrowdSec without its rescue listener** (ability `firewall-manage`, Cipi 5.32.0+, cipi-sh/cipi#627):
+  - `POST /api/firewall/crowdsec/enable` takes `rescue`:
+    - `false` leaves the listener off (`--no-rescue`): no port, no token. `console_access: true` says that the provider's console is the way back after a ban.
+    - `true` starts the listener again.
+    - Left out, the server keeps its choice.
+  - `POST /api/firewall/crowdsec/rescue` (`enabled`, `console_access`) turns the listener on or off on a server where CrowdSec runs. It is synchronous and answers with the firewall after it.
+  - Turning it off without another way back after a ban, and without `console_access`, is refused by the CLI: a `422`, or a failed job for enable. Other ways back are a mesh network, SSH through the Cloudflare Tunnel, or an allowlisted address, such as the panel's own, which enable allowlists.
+  - An older core gets `503` for these: it would start the listener all the same.
+  - `GET /api/firewall` has `crowdsec.rescue_off`, `rescue_console_access` and `recovery` (the ways back after a ban, each with `kind` `mesh`, `cloudflare-ssh` or `allowlist` and a `detail`). `rescue` can be `off`.
+  - The CLI allow-list has `crowdsec rescue on|off`. `crowdsec rescue token|rotate` stays off it.
 
 ### Changed
 

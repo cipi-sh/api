@@ -15,6 +15,12 @@ namespace CipiApi\Services;
  *
  * What the API adds on top: it never blocks the address the request comes
  * from (the panel would lose the server), and enabling CrowdSec allowlists it.
+ *
+ * CrowdSec's rescue listener can be left off (Cipi 5.32.0): the CLI refuses
+ * unless there is another way back after a ban — a mesh network, SSH through
+ * the Cloudflare Tunnel, an allowlisted address such as the panel's — or
+ * `console_access` says the provider's console is one. Reading or rotating
+ * the token stays on the box.
  */
 class CipiFirewallService
 {
@@ -29,6 +35,9 @@ class CipiFirewallService
 
     /** `cipi ban lift --from` (one source) and `cipi ban check` (5.31.0). */
     public const BAN_MIN_CIPI = '5.31.0';
+
+    /** CrowdSec without its rescue listener: `enable --no-rescue`, `rescue on|off` (5.32.0, issue #627). */
+    public const RESCUE_MIN_CIPI = '5.32.0';
 
     /** A fail2ban jail (sshd, recidive, …) or crowdsec: what `--from` takes. */
     private const SOURCE_RE = '/^[A-Za-z0-9_.-]{1,64}$/';
@@ -178,6 +187,11 @@ class CipiFirewallService
                 'mode' => (string) ($cs['mode'] ?? ''),
                 'rescue' => (string) ($cs['rescue'] ?? 'stopped'),
                 'rescue_port' => $int($cs['rescue_port'] ?? null),
+                // Left off by the operator (Cipi 5.32.0), and the ways back after a
+                // ban other than the rescue: false and [] from an older core.
+                'rescue_off' => (bool) ($cs['rescue_off'] ?? false),
+                'rescue_console_access' => (bool) ($cs['rescue_console_access'] ?? false),
+                'recovery' => self::recovery($cs['recovery'] ?? []),
                 'allowlist' => $strings($cs['allowlist'] ?? []),
                 'decisions' => $decisions,
                 'ram_available_mb' => $int($cs['ram_available_mb'] ?? null),
@@ -489,10 +503,53 @@ class CipiFirewallService
         return $this->change($command, "cipi {$command} failed");
     }
 
-    /** `crowdsec enable`, for a job: the caller's address goes on the allowlist. */
-    public static function crowdsecEnableCommand(string $client): string
+    /**
+     * `crowdsec enable`, for a job: the caller's address goes on the allowlist.
+     * `$rescue`: true starts the rescue listener, false leaves it off, null
+     * keeps what the server was left with (on unless turned off).
+     */
+    public static function crowdsecEnableCommand(string $client, ?bool $rescue = null, bool $consoleAccess = false): string
     {
-        return 'crowdsec enable'.($client !== '' ? ' --allow='.escapeshellarg($client) : '');
+        return 'crowdsec enable'
+            .($rescue === false ? ' --no-rescue'.($consoleAccess ? ' --console-access' : '') : '')
+            .($rescue === true ? ' --rescue' : '')
+            .($client !== '' ? ' --allow='.escapeshellarg($client) : '');
+    }
+
+    /** The rescue choice needs a core that knows it: an older one would start the listener all the same. */
+    public function requireRescueChoice(): void
+    {
+        $this->version->require(self::RESCUE_MIN_CIPI, 'CrowdSec without its rescue listener');
+    }
+
+    /**
+     * The rescue listener on (a new token, mailed) or off (no port, no token).
+     * Off is refused by the CLI without another way back after a ban, unless
+     * `$consoleAccess` says the provider's console is one: a 422 with its words.
+     */
+    public function crowdsecRescue(bool $on, bool $consoleAccess = false): string
+    {
+        $this->requireRescueChoice();
+        $command = $on ? 'crowdsec rescue on' : 'crowdsec rescue off'.($consoleAccess ? ' --console-access' : '');
+
+        return $this->change($command, "cipi {$command} failed");
+    }
+
+    /**
+     * The ways back after a ban, as the CLI lists them: {kind, detail}.
+     *
+     * @return list<array{kind: string, detail: string}>
+     */
+    public static function recovery(mixed $list): array
+    {
+        $out = [];
+        foreach (is_array($list) ? $list : [] as $r) {
+            if (is_array($r) && in_array($r['kind'] ?? null, ['mesh', 'cloudflare-ssh', 'allowlist'], true)) {
+                $out[] = ['kind' => $r['kind'], 'detail' => is_string($r['detail'] ?? null) ? $r['detail'] : ''];
+            }
+        }
+
+        return $out;
     }
 
     /**
