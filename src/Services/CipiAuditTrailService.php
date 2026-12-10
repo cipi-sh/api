@@ -67,10 +67,32 @@ class CipiAuditTrailService
         return $v === '' ? null : mb_substr($v, 0, 190);
     }
 
+    /**
+     * X-Cipi-Actor-Ip — the address of the person behind the client (1.58.0):
+     * the panel calls the API from its own server, often from 127.0.0.1, and
+     * says where the browser is. A claim, like X-Cipi-Actor: kept next to the
+     * address the API saw, never instead of it. An IP address or nothing.
+     */
+    public static function sanitizeActorIp(mixed $value): ?string
+    {
+        if (! is_string($value)) {
+            return null;
+        }
+        $v = trim($value);
+        if ($v === '' || strlen($v) > 45) {
+            return null;
+        }
+
+        return filter_var($v, FILTER_VALIDATE_IP) !== false ? $v : null;
+    }
+
     /** The record as it is hashed and sent: keys in a fixed order, no hash. */
     public static function canonical(array $record): string
     {
-        $keys = ['v', 'seq', 'ts', 'event', 'method', 'path', 'route', 'status', 'token', 'ip', 'ua', 'actor', 'app', 'job_id', 'tool', 'ms', 'prev'];
+        // actor_ip (1.58.0) after actor: records written before it have no such
+        // key, and their stored form — what the chain is checked against — is
+        // never rebuilt.
+        $keys = ['v', 'seq', 'ts', 'event', 'method', 'path', 'route', 'status', 'token', 'ip', 'ua', 'actor', 'actor_ip', 'app', 'job_id', 'tool', 'ms', 'prev'];
         $out = [];
         foreach ($keys as $k) {
             if (array_key_exists($k, $record) && $record[$k] !== null && $record[$k] !== '') {
@@ -208,7 +230,51 @@ class CipiAuditTrailService
         $days = min(3650, max(1, (int) ($f['days'] ?? 7)));
         $perPage = min(200, max(1, (int) ($f['per_page'] ?? 50)));
         $page = max(1, (int) ($f['page'] ?? 1));
+        $q = $this->query($f, $days);
+        $total = (clone $q)->count();
+        $rows = $q->orderByDesc('seq')->forPage($page, $perPage)->get(['record', 'hash']);
+
+        return ['data' => self::decodeRows($rows), 'meta' => ['page' => $page, 'per_page' => $perPage, 'total' => $total, 'days' => $days]];
+    }
+
+    /**
+     * The newest $limit records of the period and how many it has: one side of
+     * a list merged with the server's ledger (CipiAuditFeedService).
+     *
+     * @return array{records: list<array>, total: int}
+     */
+    public function newest(array $f, int $limit): array
+    {
+        $days = min(3650, max(1, (int) ($f['days'] ?? 7)));
+        $q = $this->query($f, $days);
+        $total = (clone $q)->count();
+        $rows = $q->orderByDesc('seq')->limit(max(1, min(5000, $limit)))->get(['record', 'hash']);
+
+        return ['records' => self::decodeRows($rows), 'total' => $total];
+    }
+
+    /** @return list<array> */
+    protected static function decodeRows(iterable $rows): array
+    {
+        $data = [];
+        foreach ($rows as $r) {
+            $rec = json_decode((string) $r->record, true) ?: [];
+            unset($rec['prev']);
+            $data[] = ['source' => 'api'] + $rec + ['hash' => $r->hash];
+        }
+
+        return $data;
+    }
+
+    /** The filtered query of the period. include_audit_reads=false leaves out who opened the trail itself. */
+    protected function query(array $f, int $days)
+    {
         $q = DB::table(self::TABLE)->where('created_at', '>=', gmdate('Y-m-d H:i:s', time() - $days * 86400));
+        if (array_key_exists('include_audit_reads', $f) && ! filter_var($f['include_audit_reads'], FILTER_VALIDATE_BOOLEAN)) {
+            $q->where(function ($w) {
+                $w->where('path', 'not like', '/api/audit-log%')->orWhere('event', '!=', 'api.read');
+            });
+        }
         foreach (['token' => 'token_name', 'app' => 'app', 'event' => 'event', 'actor' => 'actor', 'ip' => 'ip'] as $in => $col) {
             if (isset($f[$in]) && $f[$in] !== '') {
                 $q->where($col, (string) $f[$in]);
@@ -225,16 +291,8 @@ class CipiAuditTrailService
                 $q->where('status', (int) $s);
             }
         }
-        $total = (clone $q)->count();
-        $rows = $q->orderByDesc('seq')->forPage($page, $perPage)->get(['record', 'hash']);
-        $data = [];
-        foreach ($rows as $r) {
-            $rec = json_decode((string) $r->record, true) ?: [];
-            unset($rec['prev']);
-            $data[] = $rec + ['hash' => $r->hash];
-        }
 
-        return ['data' => $data, 'meta' => ['page' => $page, 'per_page' => $perPage, 'total' => $total, 'days' => $days]];
+        return $q;
     }
 
     /** The whole chain, walked in chunks. */
