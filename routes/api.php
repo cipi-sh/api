@@ -374,6 +374,8 @@ Route::prefix('api')->middleware(['cipi.audit', 'cipi.ip', 'auth:sanctum'])->gro
     Route::delete('/firewall/blocks', [FirewallController::class, 'unblock'])->middleware('ability:firewall-manage');
     Route::put('/firewall/attempts', [FirewallController::class, 'attempts'])->middleware('ability:firewall-manage');
     Route::delete('/firewall/bans', [FirewallController::class, 'unban'])->middleware('ability:firewall-manage');
+    // Where an address is banned, and until when (Cipi CLI ≥ 5.31.0); DELETE takes `from` for one source.
+    Route::get('/firewall/bans/{ip}', [FirewallController::class, 'banCheck'])->middleware('ability:firewall-view')->where('ip', '[0-9A-Fa-f:.]+');
     Route::post('/firewall/crowdsec/enable', [FirewallController::class, 'crowdsecEnable'])->middleware('ability:firewall-manage');
     Route::post('/firewall/crowdsec/disable', [FirewallController::class, 'crowdsecDisable'])->middleware('ability:firewall-manage');
     Route::post('/firewall/crowdsec/allowlist', [FirewallController::class, 'crowdsecAllow'])->middleware('ability:firewall-manage');

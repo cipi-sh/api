@@ -558,6 +558,65 @@ namespace {
     foreach (['firewall deny 22', 'crowdsec disable', 'crowdsec rescue token', 'crowdsec refresh', 'firewall status', 'firewall list'] as $c) {
         ok(! $perm->commandIsPermitted($c), "not whitelisted: {$c}");
     }
+
+    echo "--- ban lift --from, ban check (Cipi 5.31.0)\n";
+    $cli31 = new FakeCli;
+    $fw31 = new $F($cli31, new FakeVersion('5.31.0'), new CipiApi\Services\CipiIpWhitelistService($cli31));
+    $cli31->next = ['output' => "  Lifted the ban of 203.0.113.7 in fail2ban:recidive (repeat offenders)\n\e[32m✓\e[0m Ban lifted: 203.0.113.7 (recidive)", 'exit_code' => 0, 'success' => true];
+    $out31 = $fw31->unban('203.0.113.7', 'recidive');
+    $cli31->next = ['output' => 'Ban lifted: 203.0.113.7', 'exit_code' => 0, 'success' => true]; $fw31->unban('203.0.113.7');
+    $cli31->next = ['output' => 'Ban lifted', 'exit_code' => 0, 'success' => true]; $fw31->unban('203.0.113.0/24', 'crowdsec');
+    ok(array_slice($cli31->ran, -3) === ["ban lift '203.0.113.7' --from='recidive'", "ban unban '203.0.113.7'", "ban lift '203.0.113.0/24' --from='crowdsec'"],
+        'one source: ban lift --from, quoted; every source: ban unban, as before: ' . json_encode(array_slice($cli31->ran, -3)));
+    ok(str_contains($out31, 'Ban lifted: 203.0.113.7 (recidive)') && ! str_contains($out31, "\e"), "lift: the CLI's lines, no colours");
+    $cli31->next = ['output' => "\e[1;33m[WARN]\e[0m 203.0.113.7 is not banned in recidive\n  Still banned:\n    ● fail2ban:sshd (failed SSH logins)  22h left", 'exit_code' => 0, 'success' => true];
+    ok(str_contains((string) thrown(fn () => $fw31->unban('203.0.113.7', 'recidive')), '203.0.113.7 is not banned in recidive'), 'not banned in that source: 422');
+    $cli31->next = ['output' => "[ERROR] No jail 'nosuch' — the jails: recidive, sshd", 'exit_code' => 1, 'success' => false];
+    ok(str_starts_with((string) thrown(fn () => $fw31->unban('203.0.113.7', 'nosuch')), "InvalidArgumentException: No jail 'nosuch' — the jails: recidive, sshd"), "an unknown jail: the CLI's refusal, 422");
+    ok($F::isSource('recidive') && $F::isSource('sshd') && $F::isSource('crowdsec') && $F::isSource('nginx-http-auth')
+        && ! $F::isSource('rec;id') && ! $F::isSource('../x') && ! $F::isSource('') && ! $F::isSource('a b') && ! $F::isSource(str_repeat('a', 65)), 'from: a jail name or crowdsec, nothing else');
+    $old31 = new $F(new FakeCli, new FakeVersion('5.30.0'), new CipiApi\Services\CipiIpWhitelistService(new FakeCli));
+    ok(str_starts_with((string) thrown(fn () => $old31->unban('203.0.113.7', 'recidive')), 'RuntimeException: Lifting one ban of an address (cipi ban lift --from) needs Cipi 5.31.0+'), 'one source on an older core: 503 before anything runs');
+    ok(str_starts_with((string) thrown(fn () => $old31->checkBan('203.0.113.7')), 'RuntimeException'), '…check too');
+    $cliOld = new FakeCli; $old31b = new $F($cliOld, new FakeVersion('5.30.0'), new CipiApi\Services\CipiIpWhitelistService($cliOld));
+    $cliOld->next = ['output' => 'IP 1.2.3.4 unbanned', 'exit_code' => 0, 'success' => true]; $old31b->unban('1.2.3.4');
+    ok($cliOld->ran === ["ban unban '1.2.3.4'"], 'every source on an older core: ban unban, as it always worked');
+    $cli31->next = ['output' => json_encode(['ip' => '203.0.113.7', 'banned' => true, 'fail2ban' => true, 'crowdsec' => true, 'bans' => [
+        ['source' => 'fail2ban', 'jail' => 'recidive', 'repeat_offenders' => true, 'since' => '2026-12-10 10:00:00', 'until' => '2026-12-17 10:00:00', 'bantime' => 604800, 'left' => 601200, 'permanent' => false],
+        ['source' => 'fail2ban', 'jail' => 'sshd', 'repeat_offenders' => false, 'since' => '2026-12-10 10:00:00', 'until' => null, 'bantime' => -1, 'left' => null, 'permanent' => true],
+        ['source' => 'crowdsec', 'reason' => 'crowdsecurity/ssh-bf', 'duration' => '3h59m', 'origin' => 'crowdsec', 'extra' => 'x'],
+    ]]), 'exit_code' => 0, 'success' => true];
+    $chk = $fw31->checkBan('203.0.113.7');
+    ok(end($cli31->ran) === "ban check '203.0.113.7' --json" && $chk['banned'] === true && count($chk['bans']) === 3
+        && $chk['bans'][0] === ['source' => 'fail2ban', 'jail' => 'recidive', 'repeat_offenders' => true, 'since' => '2026-12-10 10:00:00', 'until' => '2026-12-17 10:00:00', 'bantime' => 604800, 'left' => 601200, 'permanent' => false]
+        && $chk['bans'][1]['permanent'] === true && $chk['bans'][1]['left'] === null
+        && $chk['bans'][2] === ['source' => 'crowdsec', 'reason' => 'crowdsecurity/ssh-bf', 'duration' => '3h59m', 'origin' => 'crowdsec'], 'check: each source typed, nothing else passed through');
+    $cli31->next = ['output' => '{"ip":"192.0.2.1","banned":false,"bans":[],"fail2ban":true,"crowdsec":false}', 'exit_code' => 0, 'success' => true];
+    ok($fw31->checkBan('192.0.2.1') === ['ip' => '192.0.2.1', 'banned' => false, 'bans' => [], 'fail2ban' => true, 'crowdsec' => false], 'check: an address nobody banned');
+    $cli31->next = ['output' => '[ERROR] Neither fail2ban nor CrowdSec is running', 'exit_code' => 1, 'success' => false];
+    ok(str_starts_with((string) thrown(fn () => $fw31->checkBan('192.0.2.1')), 'InvalidArgumentException: Neither fail2ban nor CrowdSec is running'), "check: the CLI's refusal, 422");
+    $st31 = $F::normalizeStatus(['fail2ban' => ['jails' => [
+        ['jail' => 'recidive', 'banned' => ['203.0.113.7'], 'count' => 1, 'repeat_offenders' => true, 'bans' => [['ip' => '203.0.113.7', 'since' => '2026-12-10 10:00:00', 'until' => '2026-12-17 10:00:00', 'bantime' => 604800, 'left' => 601200, 'permanent' => false, 'x' => 1]]],
+        ['jail' => 'sshd', 'banned' => ['198.51.100.20'], 'count' => 1],
+    ]]]);
+    $jr = $st31['fail2ban']['jails'];
+    ok($jr[0]['repeat_offenders'] === true && $jr[0]['bans'] === [['ip' => '203.0.113.7', 'since' => '2026-12-10 10:00:00', 'until' => '2026-12-17 10:00:00', 'bantime' => 604800, 'left' => 601200, 'permanent' => false]]
+        && $jr[1]['repeat_offenders'] === false && $jr[1]['bans'] === [['ip' => '198.51.100.20', 'since' => null, 'until' => null, 'bantime' => null, 'left' => null, 'permanent' => false]],
+        'firewall status: each jail with repeat_offenders and its bans; an older core: the addresses, no times');
+    ok($F::normalizeStatus(['fail2ban' => ['jails' => [['jail' => 'recidive', 'banned' => []]]]])['fail2ban']['jails'][0]['repeat_offenders'] === true, '…recidive is the repeat offenders, even from an older core');
+    ok($perm->commandIsPermitted("ban lift '203.0.113.7' --from='recidive'") && $perm->commandIsPermitted("ban check '203.0.113.7' --json") && $perm->commandIsPermitted("ban unban '203.0.113.7'")
+        && ! $perm->commandIsPermitted('ban list'), 'whitelisted: ban lift, ban check, ban unban — not ban list');
+    $routes31 = file_get_contents(dirname($src, 2) . '/routes/api.php');
+    ok(str_contains($routes31, "Route::get('/firewall/bans/{ip}', [FirewallController::class, 'banCheck'])->middleware('ability:firewall-view')->where('ip', '[0-9A-Fa-f:.]+');")
+        && str_contains($routes31, "Route::delete('/firewall/bans', [FirewallController::class, 'unban'])->middleware('ability:firewall-manage');"), 'routes: GET /firewall/bans/{ip} (firewall-view), DELETE /firewall/bans takes from (firewall-manage)');
+    $fc31 = file_get_contents(dirname($src, 2) . '/src/Http/Controllers/FirewallController.php');
+    ok(str_contains($fc31, "'from' => 'nullable|string|max:64'") && str_contains($fc31, 'CipiFirewallService::isSource($from)') && str_contains($fc31, "fail2ban bans addresses, not ranges"), 'controller: from checked, a range only for crowdsec');
+    $bansPath = $spec['paths']['/firewall/bans'] ?? [];
+    ok(isset($bansPath['delete']['requestBody']['content']['application/json']['schema']['properties']['from'], $spec['paths']['/firewall/bans/{ip}']['get'])
+        && isset($sc['FirewallStatus']['properties']['fail2ban']['properties']['jails']['items']['properties']['bans'], $sc['FirewallStatus']['properties']['fail2ban']['properties']['jails']['items']['properties']['repeat_offenders'], $sc['BanCheckResponse']),
+        'OpenAPI: from, GET /firewall/bans/{ip} and BanCheckResponse, each jail with repeat_offenders and bans');
+    $mcp31 = file_get_contents(dirname($src, 2) . '/src/Mcp/Tools/FirewallStatusTool.php');
+    ok(str_contains($mcp31, '$this->firewall->checkBan(') && str_contains($mcp31, "'ip' =>"), 'MCP FirewallStatus: ip, where that address is banned');
     ok(CipiApi\Services\CipiJobAbilities::forType('crowdsec-enable') === 'firewall-manage' && CipiApi\Services\CipiJobAbilities::forType('crowdsec-disable') === 'firewall-manage', 'CrowdSec jobs are read back with firewall-manage');
     $raw = '{"ufw":{"installed":true,"active":true,"default_incoming":"deny","default_outgoing":"allow","rules":[{"action":"allow","log":false,"proto":"tcp","port":"22","to":"any","from":"any","app":"","direction":"in","interface":"","comment":"","family":"both","managed_by":"","kind":"port","protected":true,"removable":false},{"action":"deny","port":"any","proto":"any","from":"192.0.2.66","family":"v4","kind":"block","removable":true},"junk"]},"protected_ports":[22,80,443,"x"],"zero_trust":{"lock_http":true},"fail2ban":{"installed":true,"running":true,"attempts":3,"attempts_default":3,"attempts_custom":null,"findtime":3600,"bantime":86400,"jails":[{"jail":"sshd","banned":["11.2.3.45"],"count":1,"total":9,"failed":2},{"x":1}]},"crowdsec":{"installed":false,"decisions":[{"ip":""}],"enable_blockers":["Only 300 MB of RAM free"]}}';
     $cli2 = new FakeCli; $cli2->next = ['output' => $raw, 'exit_code' => 0, 'success' => true];
@@ -570,8 +629,8 @@ namespace {
     $cli2->next = ['output' => 'not json', 'exit_code' => 0, 'success' => true];
     ok(str_contains((string) thrown(fn () => (new $F($cli2, new FakeVersion('5.14.0'), new CipiApi\Services\CipiIpWhitelistService($cli2)))->status()), 'invalid JSON'), 'status: invalid JSON is an error, never an empty firewall');
     $routes = file_get_contents(dirname($src, 2) . '/routes/api.php');
-    // 1.45.0 adds the three real-ip routes, firewall-manage too.
-    ok(substr_count($routes, "FirewallController::class") === 18 && str_contains($routes, "Route::get('/firewall', [FirewallController::class, 'status'])->middleware('ability:firewall-view')") && substr_count($routes, "->middleware('ability:firewall-manage')") === 17, 'routes: GET with firewall-view, the seventeen changes with firewall-manage');
+    // 1.45.0 adds the three real-ip routes, firewall-manage too; 1.59.0 GET /firewall/bans/{ip}, firewall-view.
+    ok(substr_count($routes, "FirewallController::class") === 19 && str_contains($routes, "Route::get('/firewall', [FirewallController::class, 'status'])->middleware('ability:firewall-view')") && substr_count($routes, "->middleware('ability:firewall-view')") >= 2 && substr_count($routes, "->middleware('ability:firewall-manage')") === 17, 'routes: the two reads with firewall-view, the seventeen changes with firewall-manage');
     $cfg = file_get_contents(dirname($src, 2) . '/config/cipi.php');
     ok(str_contains($cfg, "'firewall-view' =>") && str_contains($cfg, "'firewall-manage' =>"), 'abilities firewall-view and firewall-manage');
     ok(isset($spec['paths']['/firewall']['get'], $spec['paths']['/firewall/rules']['post'], $spec['paths']['/firewall/rules']['delete'], $spec['paths']['/firewall/blocks']['delete'], $spec['paths']['/firewall/attempts']['put'], $spec['paths']['/firewall/bans']['delete'], $spec['paths']['/firewall/crowdsec/enable']['post'], $spec['paths']['/firewall/crowdsec/allowlist']['delete'], $sc['FirewallStatus'], $sc['FirewallRule']) && version_compare($spec['info']['version'], '1.44.0', '>='), 'OpenAPI 1.44.0+: the firewall routes and schemas');

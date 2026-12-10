@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [1.59.0] - 2026-12-10
 
-For Cipi 5.31.0: a Laravel app on AWS Lambda (`cipi serverless`), from the API and MCP.
+For Cipi 5.31.0: a Laravel app on AWS Lambda (`cipi serverless`), from the API and MCP; and one ban of an address lifted at a time (`cipi ban lift --from`).
 
 ### Added
 
@@ -18,8 +18,12 @@ For Cipi 5.31.0: a Laravel app on AWS Lambda (`cipi serverless`), from the API a
   - `serverless setup|enable|disable|deploy|env sync` run up to two hours (a release packaged and published, CloudFront disabled and deleted); cutover and failback ten minutes.
   - Never from the API: `serverless run` (artisan on Lambda) and `serverless uninstall` — not in the allow-list, and refused by a pattern whatever the spacing.
 - MCP **`Serverless`**: `status`, `doctor`, `logs` (`serverless-view`); `deploy` (`force`) and `env_sync` as jobs (`serverless-manage`). Turning Lambda on or off and cutting over are left to the panel and the server. 119 tools.
+- **One ban lifted at a time** (Cipi 5.31.0+): `DELETE /api/firewall/bans` takes `from` — a fail2ban jail (`recidive`, the repeat offenders; `sshd`; any jail fail2ban runs) or `crowdsec` — and lifts that ban only (`cipi ban lift <ip> --from=…`, what `fail2ban-client set recidive unbanip <ip>` did by hand). Without `from`, every ban of the address, as before (`cipi ban unban`, any core). `422` when the address is not banned there, for an unknown jail (the CLI names the jails) or a range with a jail; `503` for `from` on an older core.
+- **`GET /api/firewall/bans/{ip}`** (`firewall-view`, Cipi 5.31.0+): where an address is banned now (`cipi ban check --json`) — each fail2ban jail with `since`, `until`, `bantime`, `left` (seconds) and `permanent`, `repeat_offenders` for recidive, and CrowdSec's decisions with their `reason` and `duration`; `banned: false` when nobody banned it.
+- `GET /api/firewall`: each fail2ban jail has `repeat_offenders` and `bans` (each address with its times; from an older core, the addresses with null times), next to `banned` as before.
+- MCP **`FirewallStatus`** takes `ip`: where that address is banned.
 - `GET /api/aws/policy` documents `server_lambda_policy` and its name (`cipi-server-lambda`), which Cipi 5.31.0 returns.
-- OpenAPI 1.59.0 (tag `Serverless`, `ServerlessServerResponse`, `ServerlessAppResponse`, `ServerlessEnableRequest`, …). `tests/standalone.php`: 1067 checks.
+- OpenAPI 1.59.0 (tag `Serverless`, `ServerlessServerResponse`, `ServerlessAppResponse`, `ServerlessEnableRequest`, …; `from` on `DELETE /firewall/bans`, `GET /firewall/bans/{ip}`, `BanCheckResponse`, each jail's `bans`). `tests/standalone.php`: 1085 checks.
 
 ## [1.58.0] - 2026-12-10
 
