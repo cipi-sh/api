@@ -12324,7 +12324,7 @@
                     "Firewall"
                 ],
                 "summary": "Lift a ban",
-                "description": "`cipi ban unban`: from every fail2ban jail and CrowdSec's decisions (a CIDR: a CrowdSec range). `422` when the address is not banned. Requires `firewall-manage`.",
+                "description": "Every ban of the address (`cipi ban unban`): each fail2ban jail that holds it and CrowdSec's decisions (a CIDR: a CrowdSec range). With `from`, one source only (`cipi ban lift --from`, Cipi 5.31.0+): a fail2ban jail — `recidive` (repeat offenders), `sshd`, any jail fail2ban runs — or `crowdsec`; the other bans of the address stay. Lifting a ban in a jail also clears the address's record there, so its next ban starts short. `422` when the address is not banned (there), for an unknown jail, or a range with a jail; `503` for `from` on an older core. Requires `firewall-manage`.",
                 "operationId": "firewallUnban",
                 "requestBody": {
                     "required": true,
@@ -12339,6 +12339,12 @@
                                     "ip": {
                                         "type": "string",
                                         "example": "198.51.100.20"
+                                    },
+                                    "from": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "description": "One source only: a fail2ban jail (recidive, sshd, …) or crowdsec. Left out: every ban of the address.",
+                                        "example": "recidive"
                                     }
                                 }
                             }
@@ -12374,6 +12380,66 @@
                     },
                     "503": {
                         "description": "Cipi older than 5.14.0, or the CLI could not be run (message in `error`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/firewall/bans/{ip}": {
+            "get": {
+                "tags": [
+                    "Firewall"
+                ],
+                "summary": "Where an address is banned",
+                "description": "`cipi ban check <IP> --json` (Cipi 5.31.0+): each fail2ban jail that holds the address — `recidive` is the repeat offenders, banned again and again within a day and kept out for a week — with since, until and the seconds left (`left` null and `permanent` true for a ban that never ends; times null when fail2ban cannot give them), and CrowdSec's decisions with their reason. An address nobody banned: `banned` false. Requires `firewall-view`.",
+                "operationId": "firewallBanCheck",
+                "parameters": [
+                    {
+                        "name": "ip",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "example": "203.0.113.7"
+                        },
+                        "description": "An IPv4 or IPv6 address (not a range)"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Where the address is banned now",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BanCheckResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "422": {
+                        "description": "Not an address, or refused by the CLI (neither fail2ban nor CrowdSec running)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Cipi older than 5.31.0, or the CLI could not be run",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -22202,6 +22268,50 @@
                                         },
                                         "failed": {
                                             "type": "integer"
+                                        },
+                                        "repeat_offenders": {
+                                            "type": "boolean",
+                                            "description": "The recidive jail: addresses banned again and again within a day, kept out for longer (Cipi 5.31.0+; from an older core, true for recidive)"
+                                        },
+                                        "bans": {
+                                            "type": "array",
+                                            "description": "Each ban with its times (Cipi 5.31.0+; from an older core, the addresses with null times)",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "ip": {
+                                                        "type": "string",
+                                                        "example": "203.0.113.7"
+                                                    },
+                                                    "since": {
+                                                        "type": "string",
+                                                        "nullable": true,
+                                                        "example": "2026-12-10 10:00:00",
+                                                        "description": "When the ban began, the server's local time"
+                                                    },
+                                                    "until": {
+                                                        "type": "string",
+                                                        "nullable": true,
+                                                        "example": "2026-12-17 10:00:00",
+                                                        "description": "When it ends; null for good, or when fail2ban cannot say"
+                                                    },
+                                                    "bantime": {
+                                                        "type": "integer",
+                                                        "nullable": true,
+                                                        "example": 604800,
+                                                        "description": "Seconds; -1 for good"
+                                                    },
+                                                    "left": {
+                                                        "type": "integer",
+                                                        "nullable": true,
+                                                        "example": 601200,
+                                                        "description": "Seconds left; null for good, or when fail2ban cannot say"
+                                                    },
+                                                    "permanent": {
+                                                        "type": "boolean"
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -23653,6 +23763,88 @@
                         "type": "boolean",
                         "default": false,
                         "description": "Publish again even if the release has a version"
+                    }
+                }
+            },
+            "BanCheckResponse": {
+                "type": "object",
+                "properties": {
+                    "data": {
+                        "type": "object",
+                        "properties": {
+                            "ip": {
+                                "type": "string",
+                                "example": "203.0.113.7"
+                            },
+                            "banned": {
+                                "type": "boolean"
+                            },
+                            "fail2ban": {
+                                "type": "boolean",
+                                "description": "fail2ban runs"
+                            },
+                            "crowdsec": {
+                                "type": "boolean",
+                                "description": "CrowdSec runs"
+                            },
+                            "bans": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "source": {
+                                            "type": "string",
+                                            "enum": [
+                                                "fail2ban",
+                                                "crowdsec"
+                                            ]
+                                        },
+                                        "jail": {
+                                            "type": "string",
+                                            "example": "recidive",
+                                            "description": "fail2ban"
+                                        },
+                                        "repeat_offenders": {
+                                            "type": "boolean",
+                                            "description": "fail2ban: the recidive jail"
+                                        },
+                                        "since": {
+                                            "type": "string",
+                                            "nullable": true
+                                        },
+                                        "until": {
+                                            "type": "string",
+                                            "nullable": true
+                                        },
+                                        "bantime": {
+                                            "type": "integer",
+                                            "nullable": true
+                                        },
+                                        "left": {
+                                            "type": "integer",
+                                            "nullable": true
+                                        },
+                                        "permanent": {
+                                            "type": "boolean"
+                                        },
+                                        "reason": {
+                                            "type": "string",
+                                            "example": "crowdsecurity/ssh-bf",
+                                            "description": "crowdsec"
+                                        },
+                                        "duration": {
+                                            "type": "string",
+                                            "example": "3h59m",
+                                            "description": "crowdsec"
+                                        },
+                                        "origin": {
+                                            "type": "string",
+                                            "description": "crowdsec"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

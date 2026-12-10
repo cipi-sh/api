@@ -205,6 +205,9 @@ class CipiCliService
         'firewall unblock ',
         'firewall attempts ',
         'ban unban ',
+        // Cipi CLI ≥ 5.31.0: one ban lifted (--from=<jail>|crowdsec), where an address is banned.
+        'ban lift ',
+        'ban check ',
         'crowdsec enable',
         'crowdsec disable --force',
         'crowdsec allow ',

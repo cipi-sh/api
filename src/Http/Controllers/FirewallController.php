@@ -131,16 +131,41 @@ class FirewallController extends Controller
         return $this->change(fn () => $this->firewall->attempts($n));
     }
 
-    /** Lift a ban, fail2ban's or CrowdSec's: `ip` (a CIDR for a CrowdSec range). */
+    /**
+     * Lift a ban, fail2ban's or CrowdSec's: `ip` (a CIDR for a CrowdSec range); every ban of the
+     * address, or one source with `from` — a jail (recidive, sshd, …) or crowdsec (Cipi ≥ 5.31.0).
+     */
     public function unban(Request $request): JsonResponse
     {
-        $v = $request->validate(['ip' => 'required|string|max:49']);
+        $v = $request->validate(['ip' => 'required|string|max:49', 'from' => 'nullable|string|max:64']);
         $ip = trim($v['ip']);
         if (! $this->firewall->isAddress($ip)) {
             return $this->invalid('ip', 'An IPv4/IPv6 address.');
         }
+        $from = isset($v['from']) && trim((string) $v['from']) !== '' ? trim((string) $v['from']) : null;
+        if ($from !== null && ! CipiFirewallService::isSource($from)) {
+            return $this->invalid('from', 'A jail (sshd, recidive) or crowdsec.');
+        }
+        if ($from !== null && $from !== 'crowdsec' && str_contains($ip, '/')) {
+            return $this->invalid('from', 'fail2ban bans addresses, not ranges: from=crowdsec for a range.');
+        }
 
-        return $this->change(fn () => $this->firewall->unban($ip));
+        return $this->change(fn () => $this->firewall->unban($ip, $from));
+    }
+
+    /** Where an address is banned now, and until when (Cipi ≥ 5.31.0). */
+    public function banCheck(string $ip): JsonResponse
+    {
+        if (! $this->firewall->isAddress($ip) || str_contains($ip, '/')) {
+            return $this->invalid('ip', 'An IPv4/IPv6 address.');
+        }
+        try {
+            return response()->json(['data' => $this->firewall->checkBan($ip)], 200);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        } catch (\RuntimeException $e) {
+            return response()->json(['error' => $e->getMessage()], 503);
+        }
     }
 
     public function crowdsecAllow(Request $request): JsonResponse
