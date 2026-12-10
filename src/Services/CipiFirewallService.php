@@ -27,6 +27,12 @@ class CipiFirewallService
     /** The core that reports `protocols` and lets the panel run `cipi nginx http2|http3`. */
     public const PROTOCOLS_MIN_CIPI = '5.22.0';
 
+    /** `cipi ban lift --from` (one source) and `cipi ban check` (5.31.0). */
+    public const BAN_MIN_CIPI = '5.31.0';
+
+    /** A fail2ban jail (sshd, recidive, …) or crowdsec: what `--from` takes. */
+    private const SOURCE_RE = '/^[A-Za-z0-9_.-]{1,64}$/';
+
     public function __construct(
         protected CipiCliService $cli,
         protected CipiVersionService $version,
@@ -99,12 +105,17 @@ class CipiFirewallService
         $jails = [];
         foreach (is_array($f2b['jails'] ?? null) ? $f2b['jails'] : [] as $j) {
             if (is_array($j) && is_string($j['jail'] ?? null)) {
+                $banned = $strings($j['banned'] ?? []);
                 $jails[] = [
                     'jail' => $j['jail'],
-                    'banned' => $strings($j['banned'] ?? []),
+                    'banned' => $banned,
                     'count' => (int) ($j['count'] ?? 0),
                     'total' => (int) ($j['total'] ?? 0),
                     'failed' => (int) ($j['failed'] ?? 0),
+                    // 5.31.0: recidive keeps repeat offenders out for longer; each ban with its times
+                    // (an older core: the addresses, no times).
+                    'repeat_offenders' => (bool) ($j['repeat_offenders'] ?? ($j['jail'] === 'recidive')),
+                    'bans' => self::normalizeBans($j['bans'] ?? null, $banned),
                 ];
             }
         }
@@ -315,12 +326,96 @@ class CipiFirewallService
         return $this->change('firewall attempts '.($attempts === null ? 'default' : (string) $attempts), 'cipi firewall attempts failed');
     }
 
-    /** fail2ban's jails and CrowdSec's decisions alike (`cipi ban unban`). */
-    public function unban(string $ip): string
+    /**
+     * fail2ban's jails and CrowdSec's decisions alike (`cipi ban unban`, any core), or one
+     * source with `$from` — a jail (recidive, sshd, …) or crowdsec (`cipi ban lift --from`, 5.31.0).
+     */
+    public function unban(string $ip, ?string $from = null): string
     {
-        $out = $this->change('ban unban '.escapeshellarg($ip), 'cipi ban unban failed');
-        if (str_contains($out, 'is not currently banned')) {
-            throw new \InvalidArgumentException("{$ip} is not currently banned");
+        if ($from === null) {
+            $out = $this->change('ban unban '.escapeshellarg($ip), 'cipi ban unban failed');
+            if (str_contains($out, 'is not currently banned')) {
+                throw new \InvalidArgumentException("{$ip} is not currently banned");
+            }
+
+            return $out;
+        }
+        $this->version->require(self::BAN_MIN_CIPI, 'Lifting one ban of an address (cipi ban lift --from)');
+        $out = $this->change('ban lift '.escapeshellarg($ip).' --from='.escapeshellarg($from), 'cipi ban lift failed');
+        if (str_contains($out, "is not banned in {$from}")) {
+            throw new \InvalidArgumentException("{$ip} is not banned in {$from}");
+        }
+
+        return $out;
+    }
+
+    /**
+     * Where an address is banned now (`cipi ban check --json`, 5.31.0): {ip, banned, bans: [{source:
+     * fail2ban, jail, repeat_offenders, since, until, bantime, left, permanent} | {source: crowdsec,
+     * reason, duration, origin}], fail2ban, crowdsec}.
+     */
+    public function checkBan(string $ip): array
+    {
+        $this->version->require(self::BAN_MIN_CIPI, 'Checking where an address is banned (cipi ban check)');
+        $result = $this->cli->run('ban check '.escapeshellarg($ip).' --json');
+        if ($result['exit_code'] !== 0) {
+            throw new \InvalidArgumentException(self::plain($result['output'] ?? '') ?: 'cipi ban check failed');
+        }
+        $d = json_decode(trim((string) ($result['output'] ?? '')), true);
+        if (! is_array($d)) {
+            throw new \RuntimeException('cipi ban check --json returned invalid JSON');
+        }
+        $bans = [];
+        foreach (is_array($d['bans'] ?? null) ? $d['bans'] : [] as $b) {
+            if (! is_array($b)) {
+                continue;
+            }
+            $bans[] = ($b['source'] ?? '') === 'crowdsec'
+                ? ['source' => 'crowdsec', 'reason' => (string) ($b['reason'] ?? ''), 'duration' => (string) ($b['duration'] ?? ''), 'origin' => (string) ($b['origin'] ?? '')]
+                : ['source' => 'fail2ban', 'jail' => (string) ($b['jail'] ?? ''), 'repeat_offenders' => (bool) ($b['repeat_offenders'] ?? false)]
+                    + self::banTimes($b);
+        }
+
+        return [
+            'ip' => (string) ($d['ip'] ?? $ip),
+            'banned' => $bans !== [],
+            'bans' => $bans,
+            'fail2ban' => (bool) ($d['fail2ban'] ?? false),
+            'crowdsec' => (bool) ($d['crowdsec'] ?? false),
+        ];
+    }
+
+    /** A jail or crowdsec, as `--from` takes it. */
+    public static function isSource(string $from): bool
+    {
+        return preg_match(self::SOURCE_RE, $from) === 1;
+    }
+
+    /** @return array{since: ?string, until: ?string, bantime: ?int, left: ?int, permanent: bool} */
+    private static function banTimes(array $b): array
+    {
+        return [
+            'since' => is_string($b['since'] ?? null) ? $b['since'] : null,
+            'until' => is_string($b['until'] ?? null) ? $b['until'] : null,
+            'bantime' => is_numeric($b['bantime'] ?? null) ? (int) $b['bantime'] : null,
+            'left' => is_numeric($b['left'] ?? null) ? (int) $b['left'] : null,
+            'permanent' => (bool) ($b['permanent'] ?? false),
+        ];
+    }
+
+    /** A jail's bans with their times; from the addresses alone when the core gives no times. */
+    private static function normalizeBans(mixed $bans, array $banned): array
+    {
+        $out = [];
+        foreach (is_array($bans) ? $bans : [] as $b) {
+            if (is_array($b) && is_string($b['ip'] ?? null) && $b['ip'] !== '') {
+                $out[] = ['ip' => $b['ip']] + self::banTimes($b);
+            }
+        }
+        if ($out === []) {
+            foreach ($banned as $ip) {
+                $out[] = ['ip' => $ip] + self::banTimes([]);
+            }
         }
 
         return $out;

@@ -6,6 +6,7 @@ use CipiApi\Http\Controllers\AppJitController;
 use CipiApi\Http\Controllers\AppSbomController;
 use CipiApi\Http\Controllers\AuditLogController;
 use CipiApi\Http\Controllers\AwsController;
+use CipiApi\Http\Controllers\ServerlessController;
 use CipiApi\Http\Controllers\AppLimitsController;
 use CipiApi\Http\Controllers\AppLogsController;
 use CipiApi\Http\Controllers\AppStatusController;
@@ -373,6 +374,8 @@ Route::prefix('api')->middleware(['cipi.audit', 'cipi.ip', 'auth:sanctum'])->gro
     Route::delete('/firewall/blocks', [FirewallController::class, 'unblock'])->middleware('ability:firewall-manage');
     Route::put('/firewall/attempts', [FirewallController::class, 'attempts'])->middleware('ability:firewall-manage');
     Route::delete('/firewall/bans', [FirewallController::class, 'unban'])->middleware('ability:firewall-manage');
+    // Where an address is banned, and until when (Cipi CLI ≥ 5.31.0); DELETE takes `from` for one source.
+    Route::get('/firewall/bans/{ip}', [FirewallController::class, 'banCheck'])->middleware('ability:firewall-view')->where('ip', '[0-9A-Fa-f:.]+');
     Route::post('/firewall/crowdsec/enable', [FirewallController::class, 'crowdsecEnable'])->middleware('ability:firewall-manage');
     Route::post('/firewall/crowdsec/disable', [FirewallController::class, 'crowdsecDisable'])->middleware('ability:firewall-manage');
     Route::post('/firewall/crowdsec/allowlist', [FirewallController::class, 'crowdsecAllow'])->middleware('ability:firewall-manage');
@@ -431,6 +434,21 @@ Route::prefix('api')->middleware(['cipi.audit', 'cipi.ip', 'auth:sanctum'])->gro
     Route::delete('/apps/{name}/aws/storage', [AwsController::class, 'storageOff'])->middleware('ability:aws-manage');
     Route::post('/apps/{name}/aws/storage/sync', [AwsController::class, 'sync'])->middleware('ability:aws-manage');
     Route::post('/apps/{name}/aws/keys/rotate', [AwsController::class, 'rotate'])->middleware('ability:aws-manage');
+
+    // Lambda for a Laravel app (Cipi CLI ≥ 5.31.0, AWS set up). Reading is sync; what calls AWS is a
+    // job. Nothing here runs artisan on Lambda or removes Lambda from the server.
+    Route::get('/serverless', [ServerlessController::class, 'server'])->middleware('ability:serverless-view');
+    Route::post('/serverless/setup', [ServerlessController::class, 'setup'])->middleware('ability:serverless-manage');
+    Route::get('/apps/{name}/serverless', [ServerlessController::class, 'show'])->middleware('ability:serverless-view');
+    Route::get('/apps/{name}/serverless/doctor', [ServerlessController::class, 'doctor'])->middleware('ability:serverless-view');
+    Route::get('/apps/{name}/serverless/logs', [ServerlessController::class, 'logs'])->middleware('ability:serverless-view');
+    Route::get('/apps/{name}/serverless/eject', [ServerlessController::class, 'eject'])->middleware('ability:serverless-view');
+    Route::post('/apps/{name}/serverless', [ServerlessController::class, 'enable'])->middleware('ability:serverless-manage');
+    Route::delete('/apps/{name}/serverless', [ServerlessController::class, 'disable'])->middleware('ability:serverless-manage');
+    Route::post('/apps/{name}/serverless/deploy', [ServerlessController::class, 'deploy'])->middleware('ability:serverless-manage');
+    Route::post('/apps/{name}/serverless/env/sync', [ServerlessController::class, 'envSync'])->middleware('ability:serverless-manage');
+    Route::post('/apps/{name}/serverless/cutover', [ServerlessController::class, 'cutover'])->middleware('ability:serverless-manage');
+    Route::post('/apps/{name}/serverless/failback', [ServerlessController::class, 'failback'])->middleware('ability:serverless-manage');
 
     // API client IP whitelist (Cipi CLI ≥ 5.0.8) — default * = allow all
     Route::get('/ip-whitelist', [IpWhitelistController::class, 'show'])->middleware('ability:ip-whitelist-view');

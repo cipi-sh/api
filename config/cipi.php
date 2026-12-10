@@ -86,6 +86,8 @@ return [
         'status-view' => 'Server status',
         'aws-view' => 'View AWS on this server: EC2 or not, the account, the role, the metadata guard, the IAM policies to create; an app\'s SES identity (DKIM records, sandbox) and S3 bucket, and what its code still needs',
         'aws-manage' => 'Set up AWS on the server (the role checked, a firewall rule letting only root use it); turn an app\'s SES mail and S3 storage on and off, copy its files to its bucket, rotate its access key — never delete an identity, a bucket or AWS from the server',
+        'serverless-view' => 'View Lambda on this server and for an app: the subnet, the NAT, the proxy; an app\'s mode, the version live and its release, the routes on Lambda, the certificate and CloudFront in primary mode, what the app still needs, the logs of its function, a serverless.yml for plain Bref',
+        'serverless-manage' => 'Set up Lambda on the server; turn it on (offload or primary) and off for an app, change its settings, deploy to it, sync its .env, cut over to CloudFront and back — never run artisan on Lambda nor remove Lambda from the server',
         'audit-view' => 'Read the audit trail of the API: what was changed, read or refused through the panel, the API and MCP — by which token, from which address — and verify its hash chain',
         'updates-view' => 'View how the server updates Cipi: the release signature check, the delay, the trusted keys, what is waiting',
         'updates-manage' => 'Turn the release signature check and the update delay on or off (trusting the shipped keys takes their fingerprint)',

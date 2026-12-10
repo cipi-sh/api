@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.59.0] - 2026-12-10
+
+For Cipi 5.31.0: a Laravel app on AWS Lambda (`cipi serverless`), from the API and MCP; and one ban of an address lifted at a time (`cipi ban lift --from`).
+
+### Added
+
+- **Lambda for a Laravel app** (abilities `serverless-view` / `serverless-manage`, Cipi 5.31.0+ with AWS set up):
+  - `GET /api/serverless` — the server: set up or not, the NAT (`instance`: through the server; `gateway`: an AWS NAT gateway), the functions' subnet and its CIDR, the private address, the bucket, whether the signing proxy is on, the ports open to the functions, the apps on Lambda. `POST /api/serverless/setup` (`nat`) sets it up as a job (`serverless-setup`).
+  - `GET /api/apps/{name}/serverless` — the app: `mode`, `memory`, `timeout`, `concurrency` (and `concurrency_reserved`: false when the account's quota is too low to cap it), `routes`, the version on the alias and the release it was built from, `in_sync` with the release live on EC2, PHP, architecture, Bref layer, how many secrets are in SSM; `primary`: domains, the API Gateway endpoint, the certificate with the DNS records that validate it, CloudFront's domain, `live` once cut over. `enabled: false` when Lambda is off for it.
+  - `GET …/serverless/doctor` (`mode=primary`), `…/serverless/logs` (`since`: `30m`, `2h`, `1d`; `function`: `web` or `artisan`; the last 2000 lines), `…/serverless/eject` (a `serverless.yml` for plain Bref, no secret in it).
+  - `POST /api/apps/{name}/serverless` (`serverless-enable`): `mode` `offload` with `routes` (prefixes such as `/pdf/`), or `primary` with `assets`, `routes_vps` (empty: none), `origin`; `memory` (128–10240), `timeout` (up to 900, 28 in primary mode), `concurrency` (1–1000), `nat`. What is left out keeps its value. `DELETE` (`serverless-disable`) takes the app off Lambda.
+  - `POST …/serverless/deploy` (`force`), `…/env/sync`, `…/cutover`, `…/failback`: jobs `serverless-deploy`, `serverless-env-sync`, `serverless-cutover`, `serverless-failback`.
+  - Input checked before a job is queued, as the CLI would: routes and `routes_vps` are prefixes with both slashes (not `/`, no `..`, no `%`, the characters nginx is given), each mode only its own settings, `origin` a hostname. 409 when AWS or Lambda is not set up or Lambda is off for the app, 503 on a core older than 5.31.0.
+  - `serverless setup|enable|disable|deploy|env sync` run up to two hours (a release packaged and published, CloudFront disabled and deleted); cutover and failback ten minutes.
+  - Never from the API: `serverless run` (artisan on Lambda) and `serverless uninstall` — not in the allow-list, and refused by a pattern whatever the spacing.
+- MCP **`Serverless`**: `status`, `doctor`, `logs` (`serverless-view`); `deploy` (`force`) and `env_sync` as jobs (`serverless-manage`). Turning Lambda on or off and cutting over are left to the panel and the server. 119 tools.
+- **One ban lifted at a time** (Cipi 5.31.0+): `DELETE /api/firewall/bans` takes `from` — a fail2ban jail (`recidive`, the repeat offenders; `sshd`; any jail fail2ban runs) or `crowdsec` — and lifts that ban only (`cipi ban lift <ip> --from=…`, what `fail2ban-client set recidive unbanip <ip>` did by hand). Without `from`, every ban of the address, as before (`cipi ban unban`, any core). `422` when the address is not banned there, for an unknown jail (the CLI names the jails) or a range with a jail; `503` for `from` on an older core.
+- **`GET /api/firewall/bans/{ip}`** (`firewall-view`, Cipi 5.31.0+): where an address is banned now (`cipi ban check --json`) — each fail2ban jail with `since`, `until`, `bantime`, `left` (seconds) and `permanent`, `repeat_offenders` for recidive, and CrowdSec's decisions with their `reason` and `duration`; `banned: false` when nobody banned it.
+- `GET /api/firewall`: each fail2ban jail has `repeat_offenders` and `bans` (each address with its times; from an older core, the addresses with null times), next to `banned` as before.
+- MCP **`FirewallStatus`** takes `ip`: where that address is banned.
+- `GET /api/aws/policy` documents `server_lambda_policy` and its name (`cipi-server-lambda`), which Cipi 5.31.0 returns.
+- OpenAPI 1.59.0 (tag `Serverless`, `ServerlessServerResponse`, `ServerlessAppResponse`, `ServerlessEnableRequest`, …; `from` on `DELETE /firewall/bans`, `GET /firewall/bans/{ip}`, `BanCheckResponse`, each jail's `bans`). `tests/standalone.php`: 1085 checks.
+
 ## [1.58.0] - 2026-12-10
 
 For Cipi 5.30.0: what was changed over SSH shows next to what was changed through the panel, and the panel's records say where the person was, not where the panel is.

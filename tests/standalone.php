@@ -51,7 +51,7 @@ namespace {
     function config(string $k, mixed $d = null): mixed { return $GLOBALS['CFG'][$k] ?? $d; }
     function env(string $k, mixed $d = null): mixed { return $d; }
     $src = ($argv[1] ?? dirname(__DIR__)) . '/src/Services/';
-    foreach (['CipiCliService', 'CipiVersionService', 'CipiValidationService', 'CipiDbUploadService', 'CipiBackupCliService', 'CipiDeployHistoryCliService', 'CipiServerStatusService', 'CipiAppJitService', 'CipiAppDisableFunctionsService', 'CipiFrankenPhpService', 'CipiOutputParser', 'CipiMetricsService', 'CipiNotificationsService', 'CipiIpWhitelistService', 'CipiFirewallService', 'CipiJobAbilities', 'CipiPackageCliService', 'CipiLogReader', 'CipiAppLogsService', 'CipiAppSbomService', 'CipiAuditTrailService', 'CipiServerAuditService', 'CipiAuditFeedService', 'CipiAwsService'] as $c) {
+    foreach (['CipiCliService', 'CipiVersionService', 'CipiValidationService', 'CipiDbUploadService', 'CipiBackupCliService', 'CipiDeployHistoryCliService', 'CipiServerStatusService', 'CipiAppJitService', 'CipiAppDisableFunctionsService', 'CipiFrankenPhpService', 'CipiOutputParser', 'CipiMetricsService', 'CipiNotificationsService', 'CipiIpWhitelistService', 'CipiFirewallService', 'CipiJobAbilities', 'CipiPackageCliService', 'CipiLogReader', 'CipiAppLogsService', 'CipiAppSbomService', 'CipiAuditTrailService', 'CipiServerAuditService', 'CipiAuditFeedService', 'CipiAwsService', 'CipiServerlessService'] as $c) {
         require $src . $c . '.php';
     }
 
@@ -558,6 +558,65 @@ namespace {
     foreach (['firewall deny 22', 'crowdsec disable', 'crowdsec rescue token', 'crowdsec refresh', 'firewall status', 'firewall list'] as $c) {
         ok(! $perm->commandIsPermitted($c), "not whitelisted: {$c}");
     }
+
+    echo "--- ban lift --from, ban check (Cipi 5.31.0)\n";
+    $cli31 = new FakeCli;
+    $fw31 = new $F($cli31, new FakeVersion('5.31.0'), new CipiApi\Services\CipiIpWhitelistService($cli31));
+    $cli31->next = ['output' => "  Lifted the ban of 203.0.113.7 in fail2ban:recidive (repeat offenders)\n\e[32m✓\e[0m Ban lifted: 203.0.113.7 (recidive)", 'exit_code' => 0, 'success' => true];
+    $out31 = $fw31->unban('203.0.113.7', 'recidive');
+    $cli31->next = ['output' => 'Ban lifted: 203.0.113.7', 'exit_code' => 0, 'success' => true]; $fw31->unban('203.0.113.7');
+    $cli31->next = ['output' => 'Ban lifted', 'exit_code' => 0, 'success' => true]; $fw31->unban('203.0.113.0/24', 'crowdsec');
+    ok(array_slice($cli31->ran, -3) === ["ban lift '203.0.113.7' --from='recidive'", "ban unban '203.0.113.7'", "ban lift '203.0.113.0/24' --from='crowdsec'"],
+        'one source: ban lift --from, quoted; every source: ban unban, as before: ' . json_encode(array_slice($cli31->ran, -3)));
+    ok(str_contains($out31, 'Ban lifted: 203.0.113.7 (recidive)') && ! str_contains($out31, "\e"), "lift: the CLI's lines, no colours");
+    $cli31->next = ['output' => "\e[1;33m[WARN]\e[0m 203.0.113.7 is not banned in recidive\n  Still banned:\n    ● fail2ban:sshd (failed SSH logins)  22h left", 'exit_code' => 0, 'success' => true];
+    ok(str_contains((string) thrown(fn () => $fw31->unban('203.0.113.7', 'recidive')), '203.0.113.7 is not banned in recidive'), 'not banned in that source: 422');
+    $cli31->next = ['output' => "[ERROR] No jail 'nosuch' — the jails: recidive, sshd", 'exit_code' => 1, 'success' => false];
+    ok(str_starts_with((string) thrown(fn () => $fw31->unban('203.0.113.7', 'nosuch')), "InvalidArgumentException: No jail 'nosuch' — the jails: recidive, sshd"), "an unknown jail: the CLI's refusal, 422");
+    ok($F::isSource('recidive') && $F::isSource('sshd') && $F::isSource('crowdsec') && $F::isSource('nginx-http-auth')
+        && ! $F::isSource('rec;id') && ! $F::isSource('../x') && ! $F::isSource('') && ! $F::isSource('a b') && ! $F::isSource(str_repeat('a', 65)), 'from: a jail name or crowdsec, nothing else');
+    $old31 = new $F(new FakeCli, new FakeVersion('5.30.0'), new CipiApi\Services\CipiIpWhitelistService(new FakeCli));
+    ok(str_starts_with((string) thrown(fn () => $old31->unban('203.0.113.7', 'recidive')), 'RuntimeException: Lifting one ban of an address (cipi ban lift --from) needs Cipi 5.31.0+'), 'one source on an older core: 503 before anything runs');
+    ok(str_starts_with((string) thrown(fn () => $old31->checkBan('203.0.113.7')), 'RuntimeException'), '…check too');
+    $cliOld = new FakeCli; $old31b = new $F($cliOld, new FakeVersion('5.30.0'), new CipiApi\Services\CipiIpWhitelistService($cliOld));
+    $cliOld->next = ['output' => 'IP 1.2.3.4 unbanned', 'exit_code' => 0, 'success' => true]; $old31b->unban('1.2.3.4');
+    ok($cliOld->ran === ["ban unban '1.2.3.4'"], 'every source on an older core: ban unban, as it always worked');
+    $cli31->next = ['output' => json_encode(['ip' => '203.0.113.7', 'banned' => true, 'fail2ban' => true, 'crowdsec' => true, 'bans' => [
+        ['source' => 'fail2ban', 'jail' => 'recidive', 'repeat_offenders' => true, 'since' => '2026-12-10 10:00:00', 'until' => '2026-12-17 10:00:00', 'bantime' => 604800, 'left' => 601200, 'permanent' => false],
+        ['source' => 'fail2ban', 'jail' => 'sshd', 'repeat_offenders' => false, 'since' => '2026-12-10 10:00:00', 'until' => null, 'bantime' => -1, 'left' => null, 'permanent' => true],
+        ['source' => 'crowdsec', 'reason' => 'crowdsecurity/ssh-bf', 'duration' => '3h59m', 'origin' => 'crowdsec', 'extra' => 'x'],
+    ]]), 'exit_code' => 0, 'success' => true];
+    $chk = $fw31->checkBan('203.0.113.7');
+    ok(end($cli31->ran) === "ban check '203.0.113.7' --json" && $chk['banned'] === true && count($chk['bans']) === 3
+        && $chk['bans'][0] === ['source' => 'fail2ban', 'jail' => 'recidive', 'repeat_offenders' => true, 'since' => '2026-12-10 10:00:00', 'until' => '2026-12-17 10:00:00', 'bantime' => 604800, 'left' => 601200, 'permanent' => false]
+        && $chk['bans'][1]['permanent'] === true && $chk['bans'][1]['left'] === null
+        && $chk['bans'][2] === ['source' => 'crowdsec', 'reason' => 'crowdsecurity/ssh-bf', 'duration' => '3h59m', 'origin' => 'crowdsec'], 'check: each source typed, nothing else passed through');
+    $cli31->next = ['output' => '{"ip":"192.0.2.1","banned":false,"bans":[],"fail2ban":true,"crowdsec":false}', 'exit_code' => 0, 'success' => true];
+    ok($fw31->checkBan('192.0.2.1') === ['ip' => '192.0.2.1', 'banned' => false, 'bans' => [], 'fail2ban' => true, 'crowdsec' => false], 'check: an address nobody banned');
+    $cli31->next = ['output' => '[ERROR] Neither fail2ban nor CrowdSec is running', 'exit_code' => 1, 'success' => false];
+    ok(str_starts_with((string) thrown(fn () => $fw31->checkBan('192.0.2.1')), 'InvalidArgumentException: Neither fail2ban nor CrowdSec is running'), "check: the CLI's refusal, 422");
+    $st31 = $F::normalizeStatus(['fail2ban' => ['jails' => [
+        ['jail' => 'recidive', 'banned' => ['203.0.113.7'], 'count' => 1, 'repeat_offenders' => true, 'bans' => [['ip' => '203.0.113.7', 'since' => '2026-12-10 10:00:00', 'until' => '2026-12-17 10:00:00', 'bantime' => 604800, 'left' => 601200, 'permanent' => false, 'x' => 1]]],
+        ['jail' => 'sshd', 'banned' => ['198.51.100.20'], 'count' => 1],
+    ]]]);
+    $jr = $st31['fail2ban']['jails'];
+    ok($jr[0]['repeat_offenders'] === true && $jr[0]['bans'] === [['ip' => '203.0.113.7', 'since' => '2026-12-10 10:00:00', 'until' => '2026-12-17 10:00:00', 'bantime' => 604800, 'left' => 601200, 'permanent' => false]]
+        && $jr[1]['repeat_offenders'] === false && $jr[1]['bans'] === [['ip' => '198.51.100.20', 'since' => null, 'until' => null, 'bantime' => null, 'left' => null, 'permanent' => false]],
+        'firewall status: each jail with repeat_offenders and its bans; an older core: the addresses, no times');
+    ok($F::normalizeStatus(['fail2ban' => ['jails' => [['jail' => 'recidive', 'banned' => []]]]])['fail2ban']['jails'][0]['repeat_offenders'] === true, '…recidive is the repeat offenders, even from an older core');
+    ok($perm->commandIsPermitted("ban lift '203.0.113.7' --from='recidive'") && $perm->commandIsPermitted("ban check '203.0.113.7' --json") && $perm->commandIsPermitted("ban unban '203.0.113.7'")
+        && ! $perm->commandIsPermitted('ban list'), 'whitelisted: ban lift, ban check, ban unban — not ban list');
+    $routes31 = file_get_contents(dirname($src, 2) . '/routes/api.php');
+    ok(str_contains($routes31, "Route::get('/firewall/bans/{ip}', [FirewallController::class, 'banCheck'])->middleware('ability:firewall-view')->where('ip', '[0-9A-Fa-f:.]+');")
+        && str_contains($routes31, "Route::delete('/firewall/bans', [FirewallController::class, 'unban'])->middleware('ability:firewall-manage');"), 'routes: GET /firewall/bans/{ip} (firewall-view), DELETE /firewall/bans takes from (firewall-manage)');
+    $fc31 = file_get_contents(dirname($src, 2) . '/src/Http/Controllers/FirewallController.php');
+    ok(str_contains($fc31, "'from' => 'nullable|string|max:64'") && str_contains($fc31, 'CipiFirewallService::isSource($from)') && str_contains($fc31, "fail2ban bans addresses, not ranges"), 'controller: from checked, a range only for crowdsec');
+    $bansPath = $spec['paths']['/firewall/bans'] ?? [];
+    ok(isset($bansPath['delete']['requestBody']['content']['application/json']['schema']['properties']['from'], $spec['paths']['/firewall/bans/{ip}']['get'])
+        && isset($sc['FirewallStatus']['properties']['fail2ban']['properties']['jails']['items']['properties']['bans'], $sc['FirewallStatus']['properties']['fail2ban']['properties']['jails']['items']['properties']['repeat_offenders'], $sc['BanCheckResponse']),
+        'OpenAPI: from, GET /firewall/bans/{ip} and BanCheckResponse, each jail with repeat_offenders and bans');
+    $mcp31 = file_get_contents(dirname($src, 2) . '/src/Mcp/Tools/FirewallStatusTool.php');
+    ok(str_contains($mcp31, '$this->firewall->checkBan(') && str_contains($mcp31, "'ip' =>"), 'MCP FirewallStatus: ip, where that address is banned');
     ok(CipiApi\Services\CipiJobAbilities::forType('crowdsec-enable') === 'firewall-manage' && CipiApi\Services\CipiJobAbilities::forType('crowdsec-disable') === 'firewall-manage', 'CrowdSec jobs are read back with firewall-manage');
     $raw = '{"ufw":{"installed":true,"active":true,"default_incoming":"deny","default_outgoing":"allow","rules":[{"action":"allow","log":false,"proto":"tcp","port":"22","to":"any","from":"any","app":"","direction":"in","interface":"","comment":"","family":"both","managed_by":"","kind":"port","protected":true,"removable":false},{"action":"deny","port":"any","proto":"any","from":"192.0.2.66","family":"v4","kind":"block","removable":true},"junk"]},"protected_ports":[22,80,443,"x"],"zero_trust":{"lock_http":true},"fail2ban":{"installed":true,"running":true,"attempts":3,"attempts_default":3,"attempts_custom":null,"findtime":3600,"bantime":86400,"jails":[{"jail":"sshd","banned":["11.2.3.45"],"count":1,"total":9,"failed":2},{"x":1}]},"crowdsec":{"installed":false,"decisions":[{"ip":""}],"enable_blockers":["Only 300 MB of RAM free"]}}';
     $cli2 = new FakeCli; $cli2->next = ['output' => $raw, 'exit_code' => 0, 'success' => true];
@@ -570,8 +629,8 @@ namespace {
     $cli2->next = ['output' => 'not json', 'exit_code' => 0, 'success' => true];
     ok(str_contains((string) thrown(fn () => (new $F($cli2, new FakeVersion('5.14.0'), new CipiApi\Services\CipiIpWhitelistService($cli2)))->status()), 'invalid JSON'), 'status: invalid JSON is an error, never an empty firewall');
     $routes = file_get_contents(dirname($src, 2) . '/routes/api.php');
-    // 1.45.0 adds the three real-ip routes, firewall-manage too.
-    ok(substr_count($routes, "FirewallController::class") === 18 && str_contains($routes, "Route::get('/firewall', [FirewallController::class, 'status'])->middleware('ability:firewall-view')") && substr_count($routes, "->middleware('ability:firewall-manage')") === 17, 'routes: GET with firewall-view, the seventeen changes with firewall-manage');
+    // 1.45.0 adds the three real-ip routes, firewall-manage too; 1.59.0 GET /firewall/bans/{ip}, firewall-view.
+    ok(substr_count($routes, "FirewallController::class") === 19 && str_contains($routes, "Route::get('/firewall', [FirewallController::class, 'status'])->middleware('ability:firewall-view')") && substr_count($routes, "->middleware('ability:firewall-view')") >= 2 && substr_count($routes, "->middleware('ability:firewall-manage')") === 17, 'routes: the two reads with firewall-view, the seventeen changes with firewall-manage');
     $cfg = file_get_contents(dirname($src, 2) . '/config/cipi.php');
     ok(str_contains($cfg, "'firewall-view' =>") && str_contains($cfg, "'firewall-manage' =>"), 'abilities firewall-view and firewall-manage');
     ok(isset($spec['paths']['/firewall']['get'], $spec['paths']['/firewall/rules']['post'], $spec['paths']['/firewall/rules']['delete'], $spec['paths']['/firewall/blocks']['delete'], $spec['paths']['/firewall/attempts']['put'], $spec['paths']['/firewall/bans']['delete'], $spec['paths']['/firewall/crowdsec/enable']['post'], $spec['paths']['/firewall/crowdsec/allowlist']['delete'], $sc['FirewallStatus'], $sc['FirewallRule']) && version_compare($spec['info']['version'], '1.44.0', '>='), 'OpenAPI 1.44.0+: the firewall routes and schemas');
@@ -2417,7 +2476,7 @@ namespace {
     ok(isset($spec['paths']['/aws']['get'], $spec['paths']['/aws/policy']['get'], $spec['paths']['/aws/install']['post'], $spec['paths']['/apps/{name}/aws']['get'], $spec['paths']['/apps/{name}/aws/doctor']['get'],
             $spec['paths']['/apps/{name}/aws/mail']['post'], $spec['paths']['/apps/{name}/aws/mail']['delete'], $spec['paths']['/apps/{name}/aws/storage']['post'], $spec['paths']['/apps/{name}/aws/storage']['delete'],
             $spec['paths']['/apps/{name}/aws/storage/sync']['post'], $spec['paths']['/apps/{name}/aws/keys/rotate']['post'], $spec['components']['schemas']['AwsAppResponse'], $spec['components']['schemas']['AwsServerResponse'])
-        && in_array('AWS', array_column($spec['tags'], 'name'), true) && $spec['info']['version'] === '1.58.0', 'OpenAPI 1.58.0: the AWS paths, schemas and tag');
+        && in_array('AWS', array_column($spec['tags'], 'name'), true) && version_compare($spec['info']['version'], '1.58.0', '>='), 'OpenAPI 1.58.0+: the AWS paths, schemas and tag');
     $refsOk = true;
     array_walk_recursive($spec, function ($v, $k) use (&$refsOk, $spec) {
         if ($k === '$ref' && str_starts_with($v, '#/')) { $n = $spec; foreach (explode('/', substr($v, 2)) as $seg) { if (! isset($n[$seg])) { $refsOk = false; return; } $n = $n[$seg]; } }
@@ -2427,6 +2486,97 @@ namespace {
     ok($JT::forCommand($aws->syncCommand('shop', ['from' => 'storage/app/public'])) === $JT::DEPLOY_SECONDS && $JT::forCommand($aws->syncCommand('blog', [])) === $JT::DEPLOY_SECONDS
         && $JT::forCommand($aws->storageOnCommand('shop', [])) === $JT::SECONDS && $JT::forCommand($aws->mailOnCommand('shop', ['domain' => 'example.com'])) === $JT::SECONDS && $JT::forCommand("aws storage 'sync' off") === $JT::SECONDS,
         'a copy to the bucket has the time of a transfer (2 hours); the rest of aws, ten minutes');
+
+    echo "--- Lambda: cipi serverless (1.59.0, Cipi 5.31.0)\n";
+    $L = CipiApi\Services\CipiServerlessService::class;
+    $cli = new FakeCli;
+    $sls = new $L($cli, new FakeVersion('5.31.0'));
+    ok($sls->enableCommand('shop', ['mode' => 'offload', 'routes' => ['/pdf/', '/exports/', '/pdf/'], 'memory' => 2048, 'timeout' => 60, 'concurrency' => 20])
+        === "serverless enable 'shop' --mode='offload' --routes='/pdf/,/exports/' --memory=2048 --timeout=60 --concurrency=20", 'enable offload: routes once each, the numbers as numbers');
+    ok($sls->enableCommand('shop', ['mode' => 'primary', 'assets' => ['build', 'favicon.ico'], 'routes_vps' => [], 'origin' => 'Origin.Example.com', 'nat' => 'gateway'])
+        === "serverless enable 'shop' --mode='primary' --assets='build,favicon.ico' --routes-vps='none' --origin='origin.example.com' --nat='gateway'"
+        && $sls->enableCommand('shop', ['mode' => 'primary']) === "serverless enable 'shop' --mode='primary'", 'enable primary: assets, routes_vps (empty: none), origin lower-cased; left out: kept');
+    ok($sls->disableCommand('shop') === "serverless disable 'shop'" && $sls->deployCommand('shop') === "serverless deploy 'shop'" && $sls->deployCommand('shop', ['force' => true]) === "serverless deploy 'shop' --force"
+        && $sls->envSyncCommand('shop') === "serverless env sync 'shop'" && $sls->cutoverCommand('shop') === "serverless cutover 'shop'" && $sls->failbackCommand('shop') === "serverless failback 'shop'"
+        && $sls->setupCommand([]) === 'serverless setup' && $sls->setupCommand(['nat' => 'gateway']) === "serverless setup --nat='gateway'", 'disable, deploy (--force), env sync, cutover, failback, setup (--nat)');
+    ok($sls->inputError(['mode' => 'offload', 'routes' => ['/pdf/', '/a/b/']]) === null && $sls->inputError(['mode' => 'offload', 'routes' => ['/pdf']]) !== null && $sls->inputError(['mode' => 'offload', 'routes' => ['/']]) !== null
+        && $sls->inputError(['mode' => 'offload', 'routes' => ['/a/../b/']]) !== null && $sls->inputError(['mode' => 'offload', 'routes' => ["/a/';id;'/"]]) !== null && $sls->inputError(['mode' => 'offload', 'routes' => ['/a%20b/']]) !== null,
+        'routes: a prefix with both slashes; not /, no .., no quote, no %-escape');
+    ok($sls->inputError(['mode' => 'primary', 'timeout' => 28]) === null && str_contains((string) $sls->inputError(['mode' => 'primary', 'timeout' => 29]), 'at most 28')
+        && $sls->inputError(['mode' => 'offload', 'timeout' => 900]) === null, 'timeout: 28 in primary mode (API Gateway), 900 in offload');
+    ok(str_contains((string) $sls->inputError(['mode' => 'offload', 'assets' => ['build']]), 'primary mode') && str_contains((string) $sls->inputError(['mode' => 'primary', 'routes' => ['/pdf/']]), 'offload mode')
+        && $sls->inputError(['mode' => 'primary', 'assets' => ['../etc']]) !== null && $sls->inputError(['mode' => 'primary', 'routes_vps' => ['/.well-known/x/']]) !== null
+        && $sls->inputError(['mode' => 'primary', 'origin' => 'not a host']) !== null && $sls->inputError(['mode' => 'primary', 'assets' => ['build', 'css/filament'], 'routes_vps' => ['/exports/'], 'origin' => 'origin.example.com']) === null,
+        'each mode its own settings; assets in public/, routes_vps not Let\'s Encrypt\'s, origin a hostname');
+    $old = new $L(new FakeCli, new FakeVersion('5.30.0'));
+    ok(str_contains((string) $old->inputError(['mode' => 'offload']), 'needs Cipi 5.31.0+') && str_contains((string) thrown(fn () => $old->server()), 'needs Cipi 5.31.0+'), 'an older core: refused before anything runs or is queued');
+    $cli->next = ['output' => json_encode(['setup' => true, 'nat' => 'instance', 'cidr' => '172.31.255.192/26', 'proxy' => true, 'ports' => [3306], 'apps' => [['app' => 'shop', 'mode' => 'offload', 'version' => '3']]]), 'exit_code' => 0, 'success' => true];
+    ok($sls->server()['apps'][0]['version'] === '3' && end($cli->ran) === 'serverless status --json', 'server: cipi serverless status --json');
+    $cli->next = ['output' => json_encode(['app' => 'shop', 'enabled' => true, 'mode' => 'offload', 'alias_version' => '3', 'in_sync' => true, 'routes' => ['/pdf/']]), 'exit_code' => 0, 'success' => true];
+    ok($sls->app('shop')['alias_version'] === '3' && end($cli->ran) === "serverless status 'shop' --json", 'app: cipi serverless status <app> --json');
+    $cli->next = ['output' => '{"app":"shop","mode":"primary","ok":false,"checks":[]}', 'exit_code' => 0, 'success' => true];
+    ok($sls->doctor('shop', 'primary')['ok'] === false && end($cli->ran) === "serverless doctor 'shop' --json --mode=primary" && $sls->doctor('shop')['app'] === 'shop' && end($cli->ran) === "serverless doctor 'shop' --json", 'doctor, with --mode=primary when asked');
+    $cli->next = ['output' => "2026-12-10T10:00:00 START\n2026-12-10T10:00:01 END\n", 'exit_code' => 0, 'success' => true];
+    $lg = $sls->logs('shop', ['since' => '2h', 'function' => 'artisan']);
+    ok($lg['lines'] === ['2026-12-10T10:00:00 START', '2026-12-10T10:00:01 END'] && end($cli->ran) === "serverless logs 'shop' --since='2h' --function='artisan'", 'logs: the lines, --since and --function quoted');
+    $cli->next = ['output' => "service: cipi-shop\n", 'exit_code' => 0, 'success' => true];
+    ok($sls->eject('shop')['yaml'] === "service: cipi-shop\n" && end($cli->ran) === "serverless eject 'shop'", 'eject: the serverless.yml as text');
+    $cli->next = ['output' => "\e[0;31m[ERROR]\e[0m Lambda is not on for 'shop' — sudo cipi serverless enable shop", 'exit_code' => 1, 'success' => false];
+    $e = (string) thrown(fn () => $sls->app('shop'));
+    ok(str_contains($e, "Lambda is not on for 'shop'") && $L::isNotSetUp($e) && $L::isNotSetUp('Lambda is not set up on this server') && ! $L::isNotSetUp("App 'shop' not found"), 'the CLI\'s error in its words; not set up and off answer 409');
+    $real = new CipiApi\Services\CipiCliService;
+    ok($real->commandIsPermitted('serverless status --json') && $real->commandIsPermitted("serverless enable 'shop' --mode='offload' --routes='/pdf/'") && $real->commandIsPermitted("serverless disable 'shop'")
+        && $real->commandIsPermitted("serverless deploy 'shop' --force") && $real->commandIsPermitted("serverless env sync 'shop'") && $real->commandIsPermitted("serverless cutover 'shop'") && $real->commandIsPermitted("serverless failback 'shop'")
+        && $real->commandIsPermitted("serverless logs 'shop' --since='1h' --function='web'") && $real->commandIsPermitted("serverless eject 'shop'") && $real->commandIsPermitted("serverless doctor 'shop' --json") && $real->commandIsPermitted("serverless setup --nat='gateway'"),
+        'the API may run status, setup, doctor, logs, eject, enable, disable, deploy, env sync, cutover, failback');
+    ok(! $real->commandIsPermitted("serverless run 'shop' -- migrate") && ! $real->commandIsPermitted('serverless uninstall') && ! $real->commandIsPermitted('serverless  uninstall') && ! $real->commandIsPermitted("serverless run shop") && ! $real->commandIsPermitted('serverless env shop'),
+        'never artisan on Lambda nor uninstall, whatever the spacing');
+    $abil = (string) file_get_contents($root . '/src/Services/CipiJobAbilities.php');
+    $jobsOk = true; foreach (['serverless-setup', 'serverless-enable', 'serverless-disable', 'serverless-deploy', 'serverless-env-sync', 'serverless-cutover', 'serverless-failback'] as $jt) { $jobsOk = $jobsOk && str_contains($abil, "'{$jt}' => 'serverless-manage'"); }
+    ok($jobsOk, 'every Lambda job needs serverless-manage to be read');
+    $routes = (string) file_get_contents($root . '/routes/api.php');
+    $rOk = true;
+    foreach ([
+        "Route::get('/serverless', [ServerlessController::class, 'server'])->middleware('ability:serverless-view')",
+        "Route::post('/serverless/setup', [ServerlessController::class, 'setup'])->middleware('ability:serverless-manage')",
+        "Route::get('/apps/{name}/serverless', [ServerlessController::class, 'show'])->middleware('ability:serverless-view')",
+        "Route::get('/apps/{name}/serverless/doctor', [ServerlessController::class, 'doctor'])->middleware('ability:serverless-view')",
+        "Route::get('/apps/{name}/serverless/logs', [ServerlessController::class, 'logs'])->middleware('ability:serverless-view')",
+        "Route::get('/apps/{name}/serverless/eject', [ServerlessController::class, 'eject'])->middleware('ability:serverless-view')",
+        "Route::post('/apps/{name}/serverless', [ServerlessController::class, 'enable'])->middleware('ability:serverless-manage')",
+        "Route::delete('/apps/{name}/serverless', [ServerlessController::class, 'disable'])->middleware('ability:serverless-manage')",
+        "Route::post('/apps/{name}/serverless/deploy', [ServerlessController::class, 'deploy'])->middleware('ability:serverless-manage')",
+        "Route::post('/apps/{name}/serverless/env/sync', [ServerlessController::class, 'envSync'])->middleware('ability:serverless-manage')",
+        "Route::post('/apps/{name}/serverless/cutover', [ServerlessController::class, 'cutover'])->middleware('ability:serverless-manage')",
+        "Route::post('/apps/{name}/serverless/failback', [ServerlessController::class, 'failback'])->middleware('ability:serverless-manage')",
+    ] as $r) { $rOk = $rOk && str_contains($routes, $r); }
+    ok($rOk && substr_count($routes, 'ServerlessController::class') === 12 && ! preg_match('/serverless\/(run|uninstall)/', $routes), 'routes: reads with serverless-view, changes with serverless-manage; no run, no uninstall');
+    $cfg = (string) file_get_contents($root . '/config/cipi.php');
+    ok(str_contains($cfg, "'serverless-view' =>") && str_contains($cfg, "'serverless-manage' =>"), 'abilities serverless-view and serverless-manage');
+    $ctl = (string) file_get_contents($root . '/src/Http/Controllers/ServerlessController.php');
+    ok(str_contains($ctl, "CipiServerlessService::isNotSetUp(\$e->getMessage()) ? 409 : 503") && str_contains($ctl, "'status' => 'pending'], 202)") && str_contains($ctl, "], 422)"), 'controller: 409 when not set up, 503 otherwise; changes are jobs (202); bad input 422');
+    $mcp = (string) file_get_contents($root . '/src/Mcp/Servers/CipiServer.php');
+    preg_match('/protected array \$tools = \[(.*?)\];/s', $mcp, $tm);
+    $tSl = (string) file_get_contents($root . '/src/Mcp/Tools/ServerlessTool.php');
+    ok(str_contains($mcp, 'ServerlessTool::class') && str_contains($tSl, "'serverless-manage' : 'serverless-view'") && ! str_contains($tSl, 'enableCommand') && ! str_contains($tSl, 'cutoverCommand')
+        && substr_count($tm[1] ?? '', '::class') < 120, 'MCP: one Serverless tool — status, doctor, logs (view), deploy, env_sync (manage); no enable, disable or cutover; still one page of tools/list');
+    $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    ok(isset($spec['paths']['/serverless']['get'], $spec['paths']['/serverless/setup']['post'], $spec['paths']['/apps/{name}/serverless']['get'], $spec['paths']['/apps/{name}/serverless']['post'], $spec['paths']['/apps/{name}/serverless']['delete'],
+            $spec['paths']['/apps/{name}/serverless/doctor']['get'], $spec['paths']['/apps/{name}/serverless/logs']['get'], $spec['paths']['/apps/{name}/serverless/eject']['get'], $spec['paths']['/apps/{name}/serverless/deploy']['post'],
+            $spec['paths']['/apps/{name}/serverless/env/sync']['post'], $spec['paths']['/apps/{name}/serverless/cutover']['post'], $spec['paths']['/apps/{name}/serverless/failback']['post'],
+            $spec['components']['schemas']['ServerlessAppResponse'], $spec['components']['schemas']['ServerlessServerResponse'], $spec['components']['schemas']['ServerlessEnableRequest'],
+            $spec['components']['schemas']['AwsPolicyResponse']['properties']['data']['properties']['server_lambda_policy'])
+        && in_array('Serverless', array_column($spec['tags'], 'name'), true) && $spec['info']['version'] === '1.59.0', 'OpenAPI 1.59.0: the Lambda paths, schemas, tag; the Lambda policy in aws/policy');
+    $refsOk = true;
+    array_walk_recursive($spec, function ($v, $k) use (&$refsOk, $spec) {
+        if ($k === '$ref' && str_starts_with($v, '#/')) { $n = $spec; foreach (explode('/', substr($v, 2)) as $seg) { if (! isset($n[$seg])) { $refsOk = false; return; } $n = $n[$seg]; } }
+    });
+    ok($refsOk, 'OpenAPI: every $ref resolves');
+    $JT = CipiApi\Services\CipiJobTimeout::class;
+    ok($JT::forCommand($sls->enableCommand('shop', ['mode' => 'offload', 'routes' => ['/pdf/']])) === $JT::DEPLOY_SECONDS && $JT::forCommand($sls->disableCommand('shop')) === $JT::DEPLOY_SECONDS
+        && $JT::forCommand($sls->deployCommand('shop')) === $JT::DEPLOY_SECONDS && $JT::forCommand($sls->envSyncCommand('shop')) === $JT::DEPLOY_SECONDS && $JT::forCommand($sls->setupCommand([])) === $JT::DEPLOY_SECONDS
+        && $JT::forCommand($sls->cutoverCommand('shop')) === $JT::SECONDS && $JT::forCommand($sls->failbackCommand('shop')) === $JT::SECONDS,
+        'a deploy to Lambda, a network, CloudFront deleted: two hours; cutover and failback: ten minutes');
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);

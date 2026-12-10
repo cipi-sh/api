@@ -7,7 +7,7 @@ namespace CipiApi\Services;
  * and its files on S3, on a Cipi server running on EC2.
  *
  * The server: what Cipi knows (`aws status --json`: EC2 or not, set up or not,
- * account, region, role, the metadata guard, the apps), the two IAM policies
+ * account, region, role, the metadata guard, the apps), the IAM policies
  * to create in the console (`aws policy --json`), and the set-up itself
  * (`aws install`: the role and the boundary checked, the AWS CLI installed, a
  * UFW rule letting only root reach the instance metadata).
