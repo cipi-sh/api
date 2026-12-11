@@ -2,6 +2,39 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.60.0] - 2026-12-10
+
+For Cipi 5.32.0: an app's database on RDS, its cache on ElastiCache for Valkey and its jobs on SQS (`cipi aws database|cache|queues`), from the API and MCP; and CrowdSec without its rescue listener (cipi-sh/cipi#627).
+
+### Added
+
+- **RDS, ElastiCache and SQS for an app** (abilities `aws-view` / `aws-manage`, Cipi 5.32.0+ with AWS set up):
+  - `POST /api/apps/{name}/aws/database` (`dedicated`, `class`, `storage`, `copy`, `replace`, `force`) copies the app's database to RDS and points the app at it. It uses the server's shared instance, or one of the app's own; the engine and version are the server's.
+  - `DELETE /api/apps/{name}/aws/database` goes back to the database on the server. It needs `yes: true`: what the app wrote on RDS since it moved stays there.
+  - `POST|DELETE /api/apps/{name}/aws/cache` (`dedicated`, `class`, `sessions`) moves the cache, and the sessions if asked, to ElastiCache for Valkey and back.
+  - `POST|DELETE /api/apps/{name}/aws/queues` (`names`, one to ten, the first being the default queue) moves the app's jobs to SQS queues of its own, each with a dead-letter queue, and back.
+  - `GET /api/aws/instances` lists the RDS and ElastiCache instances of the server, the apps on each, and the data network.
+  - `GET /api/apps/{name}/aws` has `database`, `cache` and `queues` (with the jobs waiting), and `GET /api/aws` the `instances`. There is never a password.
+  - The changes are async jobs (`aws-database-on|off`, `aws-cache-on|off`, `aws-queues-on|off`). Creating an instance and copying a database get two hours, like a deploy (`CipiJobTimeout::isAwsData`).
+  - Input is checked first: a class `db.*` for RDS and `cache.*` for ElastiCache, queue names, `replace` not with `copy: false`. An older Cipi gets `422` and is told which version it needs.
+  - Nothing is ever deleted from here. `aws database|cache|queues <app> destroy` and `aws instances destroy` are the server's shell only, and the CLI allow-list has `aws instances --json` and no `destroy`.
+- **MCP**: `AwsData` (`service`: database, cache or queues; `action`: on or off; ability `aws-manage`; database off needs `yes`). `AwsStatus` describes the new parts of its answer.
+- **CrowdSec without its rescue listener** (ability `firewall-manage`, Cipi 5.32.0+, cipi-sh/cipi#627):
+  - `POST /api/firewall/crowdsec/enable` takes `rescue`:
+    - `false` leaves the listener off (`--no-rescue`): no port, no token. `console_access: true` says that the provider's console is the way back after a ban.
+    - `true` starts the listener again.
+    - Left out, the server keeps its choice.
+  - `POST /api/firewall/crowdsec/rescue` (`enabled`, `console_access`) turns the listener on or off on a server where CrowdSec runs. It is synchronous and answers with the firewall after it.
+  - Turning it off without another way back after a ban, and without `console_access`, is refused by the CLI: a `422`, or a failed job for enable. Other ways back are a mesh network, SSH through the Cloudflare Tunnel, or an allowlisted address, such as the panel's own, which enable allowlists.
+  - An older core gets `503` for these: it would start the listener all the same.
+  - `GET /api/firewall` has `crowdsec.rescue_off`, `rescue_console_access` and `recovery` (the ways back after a ban, each with `kind` `mesh`, `cloudflare-ssh` or `allowlist` and a `detail`). `rescue` can be `off`.
+  - The CLI allow-list has `crowdsec rescue on|off`. `crowdsec rescue token|rotate` stays off it.
+
+### Changed
+
+- MCP `tools/list` returns up to 150 tools on its one page (it was 120; `AwsData` is the 120th).
+- `aws-view` and `aws-manage` describe the database, the cache and the queues.
+
 ## [1.59.0] - 2026-12-10
 
 For Cipi 5.31.0: a Laravel app on AWS Lambda (`cipi serverless`), from the API and MCP; and one ban of an address lifted at a time (`cipi ban lift --from`).

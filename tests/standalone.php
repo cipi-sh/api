@@ -630,7 +630,7 @@ namespace {
     ok(str_contains((string) thrown(fn () => (new $F($cli2, new FakeVersion('5.14.0'), new CipiApi\Services\CipiIpWhitelistService($cli2)))->status()), 'invalid JSON'), 'status: invalid JSON is an error, never an empty firewall');
     $routes = file_get_contents(dirname($src, 2) . '/routes/api.php');
     // 1.45.0 adds the three real-ip routes, firewall-manage too; 1.59.0 GET /firewall/bans/{ip}, firewall-view.
-    ok(substr_count($routes, "FirewallController::class") === 19 && str_contains($routes, "Route::get('/firewall', [FirewallController::class, 'status'])->middleware('ability:firewall-view')") && substr_count($routes, "->middleware('ability:firewall-view')") >= 2 && substr_count($routes, "->middleware('ability:firewall-manage')") === 17, 'routes: the two reads with firewall-view, the seventeen changes with firewall-manage');
+    ok(substr_count($routes, "FirewallController::class") === 20 && str_contains($routes, "Route::get('/firewall', [FirewallController::class, 'status'])->middleware('ability:firewall-view')") && substr_count($routes, "->middleware('ability:firewall-view')") >= 2 && substr_count($routes, "->middleware('ability:firewall-manage')") === 18, 'routes: the two reads with firewall-view, the eighteen changes with firewall-manage');
     $cfg = file_get_contents(dirname($src, 2) . '/config/cipi.php');
     ok(str_contains($cfg, "'firewall-view' =>") && str_contains($cfg, "'firewall-manage' =>"), 'abilities firewall-view and firewall-manage');
     ok(isset($spec['paths']['/firewall']['get'], $spec['paths']['/firewall/rules']['post'], $spec['paths']['/firewall/rules']['delete'], $spec['paths']['/firewall/blocks']['delete'], $spec['paths']['/firewall/attempts']['put'], $spec['paths']['/firewall/bans']['delete'], $spec['paths']['/firewall/crowdsec/enable']['post'], $spec['paths']['/firewall/crowdsec/allowlist']['delete'], $sc['FirewallStatus'], $sc['FirewallRule']) && version_compare($spec['info']['version'], '1.44.0', '>='), 'OpenAPI 1.44.0+: the firewall routes and schemas');
@@ -2220,7 +2220,7 @@ namespace {
     ok(str_contains($mcp, 'AppStatusTool::class') && str_contains($mcp, 'AppCloneTool::class') && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/AppStatusTool.php'), '#[IsReadOnly]')
         && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/AppCloneTool.php'), "\$this->jobs->dispatch('app-clone', \$plan['command'], \$plan['params'])")
         && str_contains($mcpCreate, "\$args[] = '--shared-dirs=' . escapeshellarg(\$sharedDirs);") && str_contains($mcpEdit, "\$extra['shared-dirs'] = \$sharedNew === '' ? 'none' : \$sharedNew;") && str_contains($mcpEdit, "\$extra['switch'] = \$switchNew;")
-        && substr_count($tm[1] ?? '', '::class') < 120, 'MCP: AppStatus (read-only) and AppClone, with the service the route uses; AppCreate and AppEdit take shared_dirs and switch; every tool still on the one page of tools/list');
+        && substr_count($tm[1] ?? '', '::class') < 150, 'MCP: AppStatus (read-only) and AppClone, with the service the route uses; AppCreate and AppEdit take shared_dirs and switch; every tool still on the one page of tools/list');
     $GLOBALS['CFG']['cipi.apps_json'] = $prevApps526;
 
     echo "--- PHP functions disabled per app (1.56.0, Cipi 5.28.1)\n";
@@ -2329,7 +2329,7 @@ namespace {
     ok(str_contains($mcp, 'AppSbomTool::class') && str_contains($mcp, 'AuditLogTool::class')
         && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/AppSbomTool.php'), '#[IsReadOnly]')
         && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/AuditLogTool.php'), "tokenCan('audit-view')")
-        && substr_count($tm[1] ?? '', '::class') < 120, 'MCP: AppSbom (read-only) and AuditLog (read-only, audit-view too); every tool still on one page of tools/list');
+        && substr_count($tm[1] ?? '', '::class') < 150, 'MCP: AppSbom (read-only) and AuditLog (read-only, audit-view too); every tool still on one page of tools/list');
     $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
     ok(version_compare($spec['info']['version'], '1.57.0', '>=') && isset($spec['paths']['/apps/{name}/sbom']['get'], $spec['paths']['/audit-log']['get'], $spec['paths']['/audit-log/verify']['get'], $spec['components']['schemas']['AuditLogRecord'], $spec['components']['schemas']['AppSbomSummaryResponse']), 'OpenAPI 1.57.0: /apps/{name}/sbom, /audit-log, /audit-log/verify, their schemas');
 
@@ -2459,7 +2459,7 @@ namespace {
         "Route::post('/apps/{name}/aws/keys/rotate', [AwsController::class, 'rotate'])->middleware('ability:aws-manage')",
     ] as $r) { $rOk = $rOk && str_contains($routes, $r); }
     $awsLines = implode("\n", preg_grep('/AwsController::class|\/aws/', explode("\n", $routes)));
-    ok($rOk && substr_count($routes, "AwsController::class") === 11 && ! str_contains($awsLines, 'destroy') && ! str_contains($awsLines, 'uninstall'), 'routes: reads with aws-view, changes with aws-manage; none deletes');
+    ok($rOk && substr_count($routes, "AwsController::class") === 18 && ! str_contains($awsLines, 'destroy') && ! str_contains($awsLines, 'uninstall'), 'routes: reads with aws-view, changes with aws-manage; none deletes');
     $cfg = (string) file_get_contents($root . '/config/cipi.php');
     ok(str_contains($cfg, "'aws-view' =>") && str_contains($cfg, "'aws-manage' =>"), 'abilities aws-view and aws-manage');
     $ctl = (string) file_get_contents($root . '/src/Http/Controllers/AwsController.php');
@@ -2471,7 +2471,7 @@ namespace {
     $tSo = (string) file_get_contents($root . '/src/Mcp/Tools/AwsStorageTool.php');
     ok(str_contains($mcp, 'AwsStatusTool::class') && str_contains($mcp, 'AwsMailTool::class') && str_contains($mcp, 'AwsStorageTool::class')
         && str_contains($tSt, '#[IsReadOnly]') && str_contains($tSt, "tokenCan('aws-view')") && str_contains($tMa, "tokenCan('aws-manage')") && str_contains($tSo, "tokenCan('aws-manage')")
-        && ! str_contains($tMa . $tSo, 'destroy') && substr_count($tm[1] ?? '', '::class') < 120, 'MCP: AwsStatus (read-only, aws-view), AwsMail and AwsStorage (aws-manage), no destroy; every tool still on one page of tools/list');
+        && ! str_contains($tMa . $tSo, 'destroy') && substr_count($tm[1] ?? '', '::class') < 150, 'MCP: AwsStatus (read-only, aws-view), AwsMail and AwsStorage (aws-manage), no destroy; every tool still on one page of tools/list');
     $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
     ok(isset($spec['paths']['/aws']['get'], $spec['paths']['/aws/policy']['get'], $spec['paths']['/aws/install']['post'], $spec['paths']['/apps/{name}/aws']['get'], $spec['paths']['/apps/{name}/aws/doctor']['get'],
             $spec['paths']['/apps/{name}/aws/mail']['post'], $spec['paths']['/apps/{name}/aws/mail']['delete'], $spec['paths']['/apps/{name}/aws/storage']['post'], $spec['paths']['/apps/{name}/aws/storage']['delete'],
@@ -2559,14 +2559,14 @@ namespace {
     preg_match('/protected array \$tools = \[(.*?)\];/s', $mcp, $tm);
     $tSl = (string) file_get_contents($root . '/src/Mcp/Tools/ServerlessTool.php');
     ok(str_contains($mcp, 'ServerlessTool::class') && str_contains($tSl, "'serverless-manage' : 'serverless-view'") && ! str_contains($tSl, 'enableCommand') && ! str_contains($tSl, 'cutoverCommand')
-        && substr_count($tm[1] ?? '', '::class') < 120, 'MCP: one Serverless tool — status, doctor, logs (view), deploy, env_sync (manage); no enable, disable or cutover; still one page of tools/list');
+        && substr_count($tm[1] ?? '', '::class') < 150, 'MCP: one Serverless tool — status, doctor, logs (view), deploy, env_sync (manage); no enable, disable or cutover; still one page of tools/list');
     $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
     ok(isset($spec['paths']['/serverless']['get'], $spec['paths']['/serverless/setup']['post'], $spec['paths']['/apps/{name}/serverless']['get'], $spec['paths']['/apps/{name}/serverless']['post'], $spec['paths']['/apps/{name}/serverless']['delete'],
             $spec['paths']['/apps/{name}/serverless/doctor']['get'], $spec['paths']['/apps/{name}/serverless/logs']['get'], $spec['paths']['/apps/{name}/serverless/eject']['get'], $spec['paths']['/apps/{name}/serverless/deploy']['post'],
             $spec['paths']['/apps/{name}/serverless/env/sync']['post'], $spec['paths']['/apps/{name}/serverless/cutover']['post'], $spec['paths']['/apps/{name}/serverless/failback']['post'],
             $spec['components']['schemas']['ServerlessAppResponse'], $spec['components']['schemas']['ServerlessServerResponse'], $spec['components']['schemas']['ServerlessEnableRequest'],
             $spec['components']['schemas']['AwsPolicyResponse']['properties']['data']['properties']['server_lambda_policy'])
-        && in_array('Serverless', array_column($spec['tags'], 'name'), true) && $spec['info']['version'] === '1.59.0', 'OpenAPI 1.59.0: the Lambda paths, schemas, tag; the Lambda policy in aws/policy');
+        && in_array('Serverless', array_column($spec['tags'], 'name'), true) && version_compare($spec['info']['version'], '1.59.0', '>='), 'OpenAPI 1.59.0+: the Lambda paths, schemas, tag; the Lambda policy in aws/policy');
     $refsOk = true;
     array_walk_recursive($spec, function ($v, $k) use (&$refsOk, $spec) {
         if ($k === '$ref' && str_starts_with($v, '#/')) { $n = $spec; foreach (explode('/', substr($v, 2)) as $seg) { if (! isset($n[$seg])) { $refsOk = false; return; } $n = $n[$seg]; } }
@@ -2577,6 +2577,105 @@ namespace {
         && $JT::forCommand($sls->deployCommand('shop')) === $JT::DEPLOY_SECONDS && $JT::forCommand($sls->envSyncCommand('shop')) === $JT::DEPLOY_SECONDS && $JT::forCommand($sls->setupCommand([])) === $JT::DEPLOY_SECONDS
         && $JT::forCommand($sls->cutoverCommand('shop')) === $JT::SECONDS && $JT::forCommand($sls->failbackCommand('shop')) === $JT::SECONDS,
         'a deploy to Lambda, a network, CloudFront deleted: two hours; cutover and failback: ten minutes');
+
+
+    echo "--- AWS: RDS, ElastiCache, SQS for an app (1.60.0, Cipi 5.32.0)\n";
+    $W = CipiApi\Services\CipiAwsService::class;
+    $cli = new FakeCli;
+    $aws = new $W($cli, new FakeVersion('5.32.0'));
+    ok($aws->databaseOnCommand('shop', []) === "aws database 'shop' on"
+        && $aws->databaseOnCommand('shop', ['dedicated' => true, 'class' => 'db.t4g.small', 'storage' => 50, 'replace' => true, 'force' => true]) === "aws database 'shop' on --dedicated --class='db.t4g.small' --storage=50 --replace --force"
+        && $aws->databaseOnCommand('shop', ['copy' => false, 'replace' => true]) === "aws database 'shop' on --no-copy", 'database on: dedicated, class, storage, --no-copy or --replace, --force');
+    ok($aws->databaseOffCommand('shop') === "aws database 'shop' off --yes" && $aws->cacheOffCommand('shop') === "aws cache 'shop' off" && $aws->queuesOffCommand('shop') === "aws queues 'shop' off", 'off: database (--yes, the API asked for it), cache, queues');
+    ok($aws->cacheOnCommand('shop', []) === "aws cache 'shop' on" && $aws->cacheOnCommand('shop', ['dedicated' => true, 'class' => 'cache.t4g.small', 'sessions' => true]) === "aws cache 'shop' on --dedicated --class='cache.t4g.small' --sessions"
+        && $aws->cacheOnCommand('shop', ['sessions' => false]) === "aws cache 'shop' on --no-sessions", 'cache on: dedicated, class, sessions on or off; left out: as they are');
+    ok($aws->queuesOnCommand('shop', ['names' => ['default', 'pdf', 'default']]) === "aws queues 'shop' on --names='default,pdf'", 'queues on: the names once each, in their order');
+    ok($aws->dataInputError(['_kind' => 'database', 'class' => 'db.t4g.micro']) === null && $aws->dataInputError(['_kind' => 'database', 'class' => 'cache.t4g.micro']) !== null
+        && $aws->dataInputError(['_kind' => 'database', 'class' => "db.t4g.micro';id"]) !== null && $aws->dataInputError(['_kind' => 'cache', 'class' => 'cache.t4g.micro']) === null
+        && $aws->dataInputError(['_kind' => 'cache', 'class' => 'db.t4g.micro']) !== null, 'class: db.* for RDS, cache.* for ElastiCache, nothing else');
+    ok($aws->dataInputError(['_kind' => 'queues', 'names' => ['default', 'pdf-high_1']]) === null && $aws->dataInputError(['_kind' => 'queues', 'names' => ['Bad']]) !== null
+        && $aws->dataInputError(['_kind' => 'queues', 'names' => [str_repeat('q', 37)]]) !== null && $aws->dataInputError(['_kind' => 'database', 'copy' => false, 'replace' => true]) !== null, 'queues: lower case, 36 at most; replace not with copy false');
+    $old = new $W(new FakeCli, new FakeVersion('5.31.0'));
+    ok(str_contains((string) $old->dataInputError(['_kind' => 'cache']), '5.32.0'), 'an older Cipi: refused, and says which');
+    $cli->next = ['output' => '{"network":{"vpc":"vpc-1","subnets":{"a":"s1","b":"s2"},"cidrs":{},"sg":"sg-1"},"instances":[{"id":"cipi-x-db","kind":"database","shared":true,"apps":["shop"]}]}', 'exit_code' => 0, 'success' => true];
+    $in = $aws->instances();
+    ok(end($cli->ran) === 'aws instances --json' && $in['instances'][0]['apps'] === ['shop'], 'instances: cipi aws instances --json');
+    $JT = CipiApi\Services\CipiJobTimeout::class;
+    ok($JT::forCommand($aws->databaseOnCommand('shop', [])) === $JT::DEPLOY_SECONDS && $JT::forCommand($aws->cacheOnCommand('shop', ['dedicated' => true])) === $JT::DEPLOY_SECONDS
+        && $JT::forCommand($aws->databaseOffCommand('shop')) === $JT::SECONDS && $JT::forCommand($aws->queuesOnCommand('shop', ['names' => ['default']])) === $JT::SECONDS
+        && $JT::forCommand("aws database 'on' off --yes") === $JT::SECONDS, 'an instance created and a database copied: two hours; off and queues: ten minutes');
+    $routes = (string) file_get_contents($root . '/routes/api.php');
+    $rOk = true;
+    foreach ([
+        "Route::get('/aws/instances', [AwsController::class, 'instances'])->middleware('ability:aws-view')",
+        "Route::post('/apps/{name}/aws/database', [AwsController::class, 'databaseOn'])->middleware('ability:aws-manage')",
+        "Route::delete('/apps/{name}/aws/database', [AwsController::class, 'databaseOff'])->middleware('ability:aws-manage')",
+        "Route::post('/apps/{name}/aws/cache', [AwsController::class, 'cacheOn'])->middleware('ability:aws-manage')",
+        "Route::delete('/apps/{name}/aws/cache', [AwsController::class, 'cacheOff'])->middleware('ability:aws-manage')",
+        "Route::post('/apps/{name}/aws/queues', [AwsController::class, 'queuesOn'])->middleware('ability:aws-manage')",
+        "Route::delete('/apps/{name}/aws/queues', [AwsController::class, 'queuesOff'])->middleware('ability:aws-manage')",
+    ] as $r) { $rOk = $rOk && str_contains($routes, $r); }
+    ok($rOk, 'routes: instances with aws-view; database, cache, queues on and off with aws-manage');
+    $ctl = (string) file_get_contents($root . '/src/Http/Controllers/AwsController.php');
+    ok(str_contains($ctl, "'yes' => 'accepted'") === false && str_contains((string) file_get_contents($root . '/src/Services/CipiAwsService.php'), "'yes' => 'accepted'") && str_contains($ctl, "unset(\$validated['yes'])"), 'database off: yes required, not passed on to the job');
+    $abil = (string) file_get_contents($root . '/src/Services/CipiJobAbilities.php');
+    ok(str_contains($abil, "'aws-database-on' => 'aws-manage'") && str_contains($abil, "'aws-queues-off' => 'aws-manage'"), 'the new jobs are aws-manage\'s');
+    $clis = (string) file_get_contents($root . '/src/Services/CipiCliService.php');
+    ok(str_contains($clis, "'aws database '") && str_contains($clis, "'aws cache '") && str_contains($clis, "'aws queues '") && str_contains($clis, "'aws instances --json'") && ! str_contains($clis, "'aws instances destroy"), 'CLI allow-list: database, cache, queues, instances --json — no instances destroy');
+    $mcp = (string) file_get_contents($root . '/src/Mcp/Servers/CipiServer.php');
+    $tDa = (string) file_get_contents($root . '/src/Mcp/Tools/AwsDataTool.php');
+    preg_match('/protected array \$tools = \[(.*?)\];/s', $mcp, $tm);
+    ok(str_contains($mcp, 'AwsDataTool::class') && str_contains($tDa, "tokenCan('aws-manage')") && ! str_contains($tDa, 'destroy') && str_contains($tDa, "set yes to true")
+        && substr_count($tm[1] ?? '', '::class') < 150 && str_contains($mcp, 'public int $defaultPaginationLength = 150;'), 'MCP: AwsData (aws-manage), database off needs yes, no destroy; every tool on one page');
+    $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    ok(isset($spec['paths']['/aws/instances']['get'], $spec['paths']['/apps/{name}/aws/database']['post'], $spec['paths']['/apps/{name}/aws/database']['delete'],
+            $spec['paths']['/apps/{name}/aws/cache']['post'], $spec['paths']['/apps/{name}/aws/cache']['delete'], $spec['paths']['/apps/{name}/aws/queues']['post'], $spec['paths']['/apps/{name}/aws/queues']['delete'],
+            $spec['components']['schemas']['AwsInstancesResponse'], $spec['components']['schemas']['AwsAppDatabase'])
+        && $spec['components']['schemas']['AwsDatabaseOffRequest']['required'] === ['yes'] && isset($spec['components']['schemas']['AwsAppResponse']['properties']['data']['properties']['queues'])
+        && $spec['info']['version'] === '1.60.0', 'OpenAPI 1.60.0: the paths, the schemas, yes required to go back');
+    $refsOk = true;
+    array_walk_recursive($spec, function ($v, $k) use (&$refsOk, $spec) {
+        if ($k === '$ref' && str_starts_with($v, '#/')) { $n = $spec; foreach (explode('/', substr($v, 2)) as $seg) { if (! isset($n[$seg])) { $refsOk = false; return; } $n = $n[$seg]; } }
+    });
+    ok($refsOk, 'OpenAPI: every $ref resolves');
+
+    echo "--- CrowdSec without its rescue listener (1.60.0, Cipi 5.32.0, issue #627)\n";
+    $F = CipiApi\Services\CipiFirewallService::class;
+    ok($F::crowdsecEnableCommand('203.0.113.9', false) === "crowdsec enable --no-rescue --allow='203.0.113.9'"
+        && $F::crowdsecEnableCommand('203.0.113.9', false, true) === "crowdsec enable --no-rescue --console-access --allow='203.0.113.9'"
+        && $F::crowdsecEnableCommand('', true) === 'crowdsec enable --rescue' && $F::crowdsecEnableCommand('', null, true) === 'crowdsec enable',
+        'enable: --no-rescue (with --console-access when said), --rescue, or the server\'s choice; console access only with no rescue');
+    $perm = new CipiApi\Services\CipiCliService;
+    ok($perm->commandIsPermitted($F::crowdsecEnableCommand('203.0.113.9', false, true)) && $perm->commandIsPermitted('crowdsec rescue on')
+        && $perm->commandIsPermitted('crowdsec rescue off') && $perm->commandIsPermitted('crowdsec rescue off --console-access')
+        && ! $perm->commandIsPermitted('crowdsec rescue token') && ! $perm->commandIsPermitted('crowdsec rescue rotate'),
+        'whitelisted: rescue on and off; never the token or its rotation');
+    $cliR = new FakeCli; $fwR = new $F($cliR, new FakeVersion('5.32.0'), new CipiApi\Services\CipiIpWhitelistService(new FakeCli));
+    $cliR->next = ['output' => "\e[32m✓\e[0m Rescue off: no listener, no port, no token", 'exit_code' => 0, 'success' => true];
+    ok($fwR->crowdsecRescue(false, true) === 'Rescue off: no listener, no port, no token' && $fwR->crowdsecRescue(true) !== '' && $fwR->crowdsecRescue(false) !== ''
+        && $cliR->ran === ['crowdsec rescue off --console-access', 'crowdsec rescue on', 'crowdsec rescue off'], 'rescue: on, off, off with the console named: ' . json_encode($cliR->ran));
+    $cliR->next = ['output' => "\e[0;31m[ERROR]\e[0m No way back after a ban without the rescue: CrowdSec drops every packet from a banned address, the panel's too.\n  Any of these is one:", 'exit_code' => 1, 'success' => false];
+    ok(str_starts_with((string) thrown(fn () => $fwR->crowdsecRescue(false)), 'InvalidArgumentException: No way back after a ban without the rescue'), "off with no way back: the CLI's refusal, a 422 with its words");
+    $oldR = new $F(new FakeCli, new FakeVersion('5.31.0'), new CipiApi\Services\CipiIpWhitelistService(new FakeCli));
+    ok(str_starts_with((string) thrown(fn () => $oldR->crowdsecRescue(false)), 'RuntimeException: CrowdSec without its rescue listener needs Cipi 5.32.0+'), 'an older core: refused before anything runs (it would start the listener all the same)');
+    $stR = $F::normalizeStatus(['crowdsec' => ['installed' => true, 'rescue' => 'off', 'rescue_off' => true, 'rescue_console_access' => false,
+        'recovery' => [['kind' => 'mesh', 'detail' => 'Tailscale: SSH from any device of the network'], ['kind' => 'other', 'detail' => 'x'], 'junk', ['kind' => 'allowlist']]]]);
+    ok($stR['crowdsec']['rescue'] === 'off' && $stR['crowdsec']['rescue_off'] === true && $stR['crowdsec']['rescue_console_access'] === false
+        && $stR['crowdsec']['recovery'] === [['kind' => 'mesh', 'detail' => 'Tailscale: SSH from any device of the network'], ['kind' => 'allowlist', 'detail' => '']],
+        'status: rescue off, and the ways back typed (an unknown kind dropped)');
+    $st0 = $F::normalizeStatus(['crowdsec' => ['installed' => true]]);
+    ok($st0['crowdsec']['rescue_off'] === false && $st0['crowdsec']['recovery'] === [] && $st0['crowdsec']['rescue_console_access'] === false, '…an older core: false and none');
+    $routesR = (string) file_get_contents($root . '/routes/api.php');
+    $ctlR = (string) file_get_contents($root . '/src/Http/Controllers/FirewallController.php');
+    ok(str_contains($routesR, "Route::post('/firewall/crowdsec/rescue', [FirewallController::class, 'crowdsecRescue'])->middleware('ability:firewall-manage');")
+        && str_contains($ctlR, "'enabled' => 'required|boolean', 'console_access' => 'nullable|boolean'") && str_contains($ctlR, "'rescue' => 'nullable|boolean', 'console_access' => 'nullable|boolean'")
+        && str_contains($ctlR, "console_access goes with rescue: false.") && str_contains($ctlR, '$this->firewall->requireRescueChoice();'),
+        'routes and controller: POST /firewall/crowdsec/rescue (firewall-manage); enable takes rescue and console_access, checked; an older core refused for them');
+    $specR = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    $csProps = $specR['components']['schemas']['FirewallStatus']['properties']['crowdsec']['properties'] ?? [];
+    ok(isset($specR['paths']['/firewall/crowdsec/rescue']['post'], $specR['paths']['/firewall/crowdsec/enable']['post']['requestBody']['content']['application/json']['schema']['properties']['rescue'], $csProps['rescue_off'], $csProps['recovery'], $csProps['rescue_console_access'])
+        && $specR['paths']['/firewall/crowdsec/rescue']['post']['requestBody']['content']['application/json']['schema']['required'] === ['enabled'],
+        'OpenAPI: the rescue route, enable\'s body, the new fields of the status');
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);

@@ -18,15 +18,34 @@ namespace CipiApi\Services;
  * storage turned on and off, existing files copied to the bucket, the access
  * key rotated. Those call AWS, so each is a job.
  *
- * Deleting stays the server's: no route builds `aws mail|storage destroy` or
- * `aws uninstall`, and the CLI refuses them from www-data. No answer carries a
- * secret — the CLI's JSON has the access key id, never the secret.
+ * With Cipi CLI ≥ 5.32.0, the app's database on RDS, its cache (and sessions)
+ * on ElastiCache for Valkey, its jobs on SQS (`aws database|cache|queues`):
+ * the server's shared instance or one of the app's own, created on first use
+ * — so a job, given as long as a deploy (CipiJobTimeout). `aws instances
+ * --json` lists the instances and the apps on each.
+ *
+ * Deleting stays the server's: no route builds `aws mail|storage|database|
+ * cache|queues destroy`, `aws instances destroy` or `aws uninstall`, and the
+ * CLI refuses them from www-data. No answer carries a secret — the CLI's JSON
+ * has the access key id, never the secret, and never a database or Valkey
+ * password.
  */
 class CipiAwsService
 {
     public const MIN_CIPI = '5.30.0';
 
     public const FEATURE = 'AWS (SES and S3)';
+
+    public const DATA_MIN_CIPI = '5.32.0';
+
+    public const DATA_FEATURE = 'RDS, ElastiCache and SQS for an app (cipi aws database|cache|queues)';
+
+    private const DB_CLASS_RE = '/^db\.[a-z0-9]+\.[a-z0-9]+$/';
+
+    private const CACHE_CLASS_RE = '/^cache\.[a-z0-9]+\.[a-z0-9]+$/';
+
+    /** A queue, as `<queue>-cipi-<app>` takes it: SQS_QUEUE, onQueue('…'). */
+    private const QUEUE_RE = '/^[a-z0-9][a-z0-9_-]{0,35}$/';
 
     private const DOMAIN_RE = '/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/';
 
@@ -50,6 +69,32 @@ class CipiAwsService
     public const SYNC_RULES = [
         'from' => ['nullable', 'string', 'max:255'],
         'to' => ['nullable', 'string', 'max:128'],
+    ];
+
+    /** copy false: switch without copying (an empty database the first time, what RDS holds later). */
+    public const DATABASE_RULES = [
+        'dedicated' => 'nullable|boolean',
+        'class' => ['nullable', 'string', 'max:40'],
+        'storage' => 'nullable|integer|min:20|max:6000',
+        'copy' => 'nullable|boolean',
+        'replace' => 'nullable|boolean',
+        'force' => 'nullable|boolean',
+    ];
+
+    /** Going back leaves what the app wrote on RDS since it moved there: yes says so. */
+    public const DATABASE_OFF_RULES = [
+        'yes' => 'accepted',
+    ];
+
+    public const CACHE_RULES = [
+        'dedicated' => 'nullable|boolean',
+        'class' => ['nullable', 'string', 'max:40'],
+        'sessions' => 'nullable|boolean',
+    ];
+
+    public const QUEUES_RULES = [
+        'names' => 'required|array|min:1|max:10',
+        'names.*' => ['required', 'string', 'max:36'],
     ];
 
     public function __construct(
@@ -79,6 +124,107 @@ class CipiAwsService
     public function app(string $app): array
     {
         return $this->json('aws status ' . escapeshellarg($app) . ' --json', 'cipi aws status');
+    }
+
+    /** @throws \RuntimeException on a core older than 5.32.0 */
+    public function requireData(): void
+    {
+        $this->version->require(self::DATA_MIN_CIPI, self::DATA_FEATURE);
+    }
+
+    /** `cipi aws instances --json`: {network, instances: [{id, kind, engine, version, class, shared, status, endpoint, apps}]}. */
+    public function instances(): array
+    {
+        $this->requireData();
+
+        return $this->json('aws instances --json', 'cipi aws instances');
+    }
+
+    /** Error for validated input of database, cache or queues, or null. */
+    public function dataInputError(array $input): ?string
+    {
+        try {
+            $this->requireData();
+        } catch (\RuntimeException $e) {
+            return $e->getMessage();
+        }
+        if (($input['class'] ?? null) !== null && ($input['_kind'] ?? '') === 'database' && ! preg_match(self::DB_CLASS_RE, (string) $input['class'])) {
+            return "Invalid instance class '{$input['class']}': like db.t4g.micro, db.t4g.small, db.m7g.large";
+        }
+        if (($input['class'] ?? null) !== null && ($input['_kind'] ?? '') === 'cache' && ! preg_match(self::CACHE_CLASS_RE, (string) $input['class'])) {
+            return "Invalid node type '{$input['class']}': like cache.t4g.micro, cache.t4g.small";
+        }
+        if (! empty($input['replace']) && array_key_exists('copy', $input) && $input['copy'] === false) {
+            return 'replace copies over what RDS holds: not with copy false';
+        }
+        foreach ((array) ($input['names'] ?? []) as $q) {
+            if (! preg_match(self::QUEUE_RE, (string) $q)) {
+                return "Invalid queue '{$q}': lowercase letters, digits, - and _ (36 at most)";
+            }
+        }
+
+        return null;
+    }
+
+    public function databaseOnCommand(string $app, array $input): string
+    {
+        $cmd = 'aws database ' . escapeshellarg($app) . ' on';
+        if (! empty($input['dedicated'])) {
+            $cmd .= ' --dedicated';
+        }
+        if (($input['class'] ?? null) !== null) {
+            $cmd .= ' --class=' . escapeshellarg((string) $input['class']);
+        }
+        if (($input['storage'] ?? null) !== null) {
+            $cmd .= ' --storage=' . (int) $input['storage'];
+        }
+        if (array_key_exists('copy', $input) && $input['copy'] === false) {
+            $cmd .= ' --no-copy';
+        } elseif (! empty($input['replace'])) {
+            $cmd .= ' --replace';
+        }
+
+        return $cmd . (! empty($input['force']) ? ' --force' : '');
+    }
+
+    public function databaseOffCommand(string $app): string
+    {
+        return 'aws database ' . escapeshellarg($app) . ' off --yes';
+    }
+
+    /** sessions left out: as they are now (off the first time). */
+    public function cacheOnCommand(string $app, array $input): string
+    {
+        $cmd = 'aws cache ' . escapeshellarg($app) . ' on';
+        if (! empty($input['dedicated'])) {
+            $cmd .= ' --dedicated';
+        }
+        if (($input['class'] ?? null) !== null) {
+            $cmd .= ' --class=' . escapeshellarg((string) $input['class']);
+        }
+        if (array_key_exists('sessions', $input) && $input['sessions'] !== null) {
+            $cmd .= $input['sessions'] ? ' --sessions' : ' --no-sessions';
+        }
+
+        return $cmd;
+    }
+
+    public function cacheOffCommand(string $app): string
+    {
+        return 'aws cache ' . escapeshellarg($app) . ' off';
+    }
+
+    /** The names given replace the app's list, once each, in their order (the first is SQS_QUEUE). */
+    public function queuesOnCommand(string $app, array $input): string
+    {
+        $names = array_values(array_unique(array_map('strval', (array) ($input['names'] ?? []))));
+
+        return 'aws queues ' . escapeshellarg($app) . ' on --names=' . escapeshellarg(implode(',', $names));
+    }
+
+    public function queuesOffCommand(string $app): string
+    {
+        return 'aws queues ' . escapeshellarg($app) . ' off';
     }
 
     /** `cipi aws doctor <app> --json`: {app, target, ok, checks: [{status, item, hint}]}. */

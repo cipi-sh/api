@@ -378,6 +378,7 @@ Route::prefix('api')->middleware(['cipi.audit', 'cipi.ip', 'auth:sanctum'])->gro
     Route::get('/firewall/bans/{ip}', [FirewallController::class, 'banCheck'])->middleware('ability:firewall-view')->where('ip', '[0-9A-Fa-f:.]+');
     Route::post('/firewall/crowdsec/enable', [FirewallController::class, 'crowdsecEnable'])->middleware('ability:firewall-manage');
     Route::post('/firewall/crowdsec/disable', [FirewallController::class, 'crowdsecDisable'])->middleware('ability:firewall-manage');
+    Route::post('/firewall/crowdsec/rescue', [FirewallController::class, 'crowdsecRescue'])->middleware('ability:firewall-manage');
     Route::post('/firewall/crowdsec/allowlist', [FirewallController::class, 'crowdsecAllow'])->middleware('ability:firewall-manage');
     Route::delete('/firewall/crowdsec/allowlist', [FirewallController::class, 'crowdsecUnallow'])->middleware('ability:firewall-manage');
     // The visitor's address behind Cloudflare (Cipi CLI ≥ 5.15.0): `real_ip` in GET /firewall.
@@ -434,6 +435,13 @@ Route::prefix('api')->middleware(['cipi.audit', 'cipi.ip', 'auth:sanctum'])->gro
     Route::delete('/apps/{name}/aws/storage', [AwsController::class, 'storageOff'])->middleware('ability:aws-manage');
     Route::post('/apps/{name}/aws/storage/sync', [AwsController::class, 'sync'])->middleware('ability:aws-manage');
     Route::post('/apps/{name}/aws/keys/rotate', [AwsController::class, 'rotate'])->middleware('ability:aws-manage');
+    Route::get('/aws/instances', [AwsController::class, 'instances'])->middleware('ability:aws-view');
+    Route::post('/apps/{name}/aws/database', [AwsController::class, 'databaseOn'])->middleware('ability:aws-manage');
+    Route::delete('/apps/{name}/aws/database', [AwsController::class, 'databaseOff'])->middleware('ability:aws-manage');
+    Route::post('/apps/{name}/aws/cache', [AwsController::class, 'cacheOn'])->middleware('ability:aws-manage');
+    Route::delete('/apps/{name}/aws/cache', [AwsController::class, 'cacheOff'])->middleware('ability:aws-manage');
+    Route::post('/apps/{name}/aws/queues', [AwsController::class, 'queuesOn'])->middleware('ability:aws-manage');
+    Route::delete('/apps/{name}/aws/queues', [AwsController::class, 'queuesOff'])->middleware('ability:aws-manage');
 
     // Lambda for a Laravel app (Cipi CLI ≥ 5.31.0, AWS set up). Reading is sync; what calls AWS is a
     // job. Nothing here runs artisan on Lambda or removes Lambda from the server.

@@ -157,6 +157,10 @@ class CipiCliService
         'aws mail ',
         'aws storage ',
         'aws keys ',
+        'aws database ',
+        'aws cache ',
+        'aws queues ',
+        'aws instances --json',
         // Cipi CLI ≥ 5.31.0: Lambda for a Laravel app. Never `serverless run`
         // (artisan on Lambda) nor `serverless uninstall`: refused by
         // DENIED_PATTERNS below, not in the sudoers either.
@@ -212,6 +216,10 @@ class CipiCliService
         'crowdsec disable --force',
         'crowdsec allow ',
         'crowdsec unallow ',
+        // Cipi CLI ≥ 5.32.0 (issue #627): the rescue listener on or off. Not
+        // `crowdsec rescue token|rotate`: they print and mail the token.
+        'crowdsec rescue on',
+        'crowdsec rescue off',
         // Cipi CLI ≥ 5.14.0: optional packages from the closed catalog, with
         // --yes. The CLI refuses a name outside the catalog, and ignores
         // --force and --autoremove from the panel.

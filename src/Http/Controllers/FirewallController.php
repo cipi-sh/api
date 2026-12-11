@@ -197,7 +197,19 @@ class FirewallController extends Controller
      */
     public function crowdsecEnable(Request $request): JsonResponse
     {
+        // rescue: true starts the rescue listener, false leaves it off, left out
+        // keeps the server's choice. console_access: with rescue false, the
+        // provider's console is the way back after a ban (Cipi 5.32.0).
+        $v = $request->validate(['rescue' => 'nullable|boolean', 'console_access' => 'nullable|boolean']);
+        $rescue = array_key_exists('rescue', $v) && $v['rescue'] !== null ? (bool) $v['rescue'] : null;
+        $console = (bool) ($v['console_access'] ?? false);
+        if ($console && $rescue !== false) {
+            return $this->invalid('console_access', 'console_access goes with rescue: false.');
+        }
         try {
+            if ($rescue !== null) {
+                $this->firewall->requireRescueChoice();
+            }
             $status = $this->firewall->status();
         } catch (\RuntimeException $e) {
             return response()->json(['error' => $e->getMessage()], 503);
@@ -210,9 +222,35 @@ class FirewallController extends Controller
         if ($client !== '' && ! $this->firewall->isAddress($client)) {
             $client = '';
         }
-        $job = $this->jobs->dispatch('crowdsec-enable', CipiFirewallService::crowdsecEnableCommand($client), ['allow' => $client]);
+        $job = $this->jobs->dispatch('crowdsec-enable', CipiFirewallService::crowdsecEnableCommand($client, $rescue, $console),
+            ['allow' => $client] + ($rescue === null ? [] : ['rescue' => $rescue]) + ($console ? ['console_access' => true] : []));
 
         return response()->json(['job_id' => $job->id, 'status' => 'pending'], 202);
+    }
+
+    /**
+     * CrowdSec's rescue listener on or off (Cipi 5.32.0). Synchronous: the
+     * firewall after it. Off without another way back after a ban, and
+     * without console_access, is the CLI's refusal: a 422 with its words.
+     */
+    public function crowdsecRescue(Request $request): JsonResponse
+    {
+        $v = $request->validate(['enabled' => 'required|boolean', 'console_access' => 'nullable|boolean']);
+        $on = (bool) $v['enabled'];
+        $console = (bool) ($v['console_access'] ?? false);
+        if ($on && $console) {
+            return $this->invalid('console_access', 'console_access goes with enabled: false.');
+        }
+        try {
+            $status = $this->firewall->status();
+        } catch (\RuntimeException $e) {
+            return response()->json(['error' => $e->getMessage()], 503);
+        }
+        if (! $status['crowdsec']['installed']) {
+            return response()->json(['error' => 'CrowdSec is not installed'], 409);
+        }
+
+        return $this->change(fn () => $this->firewall->crowdsecRescue($on, $console));
     }
 
     /** Flush CrowdSec's firewall rules and remove it; fail2ban stays. A job. */
