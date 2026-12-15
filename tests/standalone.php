@@ -2632,7 +2632,7 @@ namespace {
             $spec['paths']['/apps/{name}/aws/cache']['post'], $spec['paths']['/apps/{name}/aws/cache']['delete'], $spec['paths']['/apps/{name}/aws/queues']['post'], $spec['paths']['/apps/{name}/aws/queues']['delete'],
             $spec['components']['schemas']['AwsInstancesResponse'], $spec['components']['schemas']['AwsAppDatabase'])
         && $spec['components']['schemas']['AwsDatabaseOffRequest']['required'] === ['yes'] && isset($spec['components']['schemas']['AwsAppResponse']['properties']['data']['properties']['queues'])
-        && $spec['info']['version'] === '1.60.0', 'OpenAPI 1.60.0: the paths, the schemas, yes required to go back');
+        && version_compare($spec['info']['version'], '1.60.0', '>='), 'OpenAPI 1.60.0+: the paths, the schemas, yes required to go back');
     $refsOk = true;
     array_walk_recursive($spec, function ($v, $k) use (&$refsOk, $spec) {
         if ($k === '$ref' && str_starts_with($v, '#/')) { $n = $spec; foreach (explode('/', substr($v, 2)) as $seg) { if (! isset($n[$seg])) { $refsOk = false; return; } $n = $n[$seg]; } }
@@ -2676,6 +2676,50 @@ namespace {
     ok(isset($specR['paths']['/firewall/crowdsec/rescue']['post'], $specR['paths']['/firewall/crowdsec/enable']['post']['requestBody']['content']['application/json']['schema']['properties']['rescue'], $csProps['rescue_off'], $csProps['recovery'], $csProps['rescue_console_access'])
         && $specR['paths']['/firewall/crowdsec/rescue']['post']['requestBody']['content']['application/json']['schema']['required'] === ['enabled'],
         'OpenAPI: the rescue route, enable\'s body, the new fields of the status');
+
+    echo "--- certificate authorities of a private network (1.61.0, Cipi 5.33.0)\n";
+    require_once $src . 'CipiSslCaService.php';
+    $CA = CipiApi\Services\CipiSslCaService::class;
+    $pemCa = "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUQ0FDQQ==\n-----END CERTIFICATE-----\n";
+    ok($CA::pemError($pemCa) === null, 'one CA certificate: fine');
+    ok(str_contains((string) $CA::pemError($pemCa . $pemCa), '2 certificates: one CA per name'), 'two certificates: refused, said why');
+    ok(str_contains((string) $CA::pemError($pemCa . "-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----\n"), 'holds a private key'), 'a private key with it: refused before the CLI runs');
+    ok(str_contains((string) $CA::pemError('hello'), 'not a PEM certificate'), 'not PEM: refused');
+    $cliC = new FakeCli; $caS = new $CA($cliC, new FakeVersion('5.33.0'));
+    $cliC->next = ['output' => '{"name":"acme-root-ca-2026","added":true,"subject":"CN=Acme Root CA 2026","issuer":"CN=Acme Root CA 2026","expires":"2036-12-12","sha256":"3A:1F","ca":true,"self_signed":true}', 'exit_code' => 0, 'success' => true];
+    $added = $caS->trustAdd($pemCa . "\r\n", 'acme-root-ca-2026');
+    ok($added['name'] === 'acme-root-ca-2026' && $added['added'] === true && $added['ca'] === true
+        && $cliC->ran === ["ssl trust add --pem-stdin --json --name='acme-root-ca-2026'"] && $cliC->texts === [rtrim($pemCa) . "\n"],
+        'trustAdd: --pem-stdin, the name quoted, the certificate on standard input (CRLF made LF), never on the command line');
+    ok(str_contains((string) thrown(fn () => $caS->trustAdd($pemCa, 'Bad Name')), "Invalid name 'Bad Name'"), 'a name that is not one: refused here');
+    $cliC->next = ['output' => "\e[0;31m[ERROR]\e[0m That is a server's certificate, not a CA's: CN=app.internal, issued by CN=Acme\n  Trust the CA that issued it.", 'exit_code' => 1, 'success' => false];
+    ok(str_starts_with((string) thrown(fn () => $caS->trustAdd($pemCa)), "CipiApi\Services\CustomCertRefusedException: That is a server's certificate, not a CA's"), "the CLI's refusal, in its words (a 422)");
+    ok(str_contains((string) thrown(fn () => (new $CA(new FakeCli, new FakeVersion('5.32.2')))->trustList()), '5.33.0'), 'an older core: refused before anything runs');
+    $cliC->ran = []; $cliC->next = ['output' => '{"authorities":[{"name":"lab","subject":"CN=Lab CA","issuer":"CN=Lab CA","expires":"2027-12-15","sha256":"AA:BB","ca":true,"self_signed":true},"junk"],"bundle":"/etc/ssl/certs/ca-certificates.crt"}', 'exit_code' => 0, 'success' => true];
+    $list = $caS->trustList();
+    ok(count($list) === 1 && $list[0]['name'] === 'lab' && $list[0]['expires'] === '2027-12-15' && $cliC->ran === ['ssl trust list --json'], 'trustList: the authorities, junk dropped');
+    ok(str_starts_with((string) thrown(fn () => $caS->trustRemove('nothere')), 'OutOfBoundsException'), 'trustRemove of an unknown name: a 404');
+    ok($CA::acmeError('http://ca/directory', null, null) !== null && $CA::acmeError('https://ca.internal:9000/acme/acme/directory', 'kid', null) !== null
+        && $CA::acmeError('https://ca.internal:9000/acme/acme/directory', null, null) === null && $CA::acmeError('https://ca.internal/d; rm -rf /', null, null) !== null
+        && $CA::acmeError('https://ca.internal/directory', 'kid-1', 'c2VjcmV0LWhtYWMta2V5LTEyMzQ1Njc4') === null, 'acmeError: https only, a URL and nothing else, EAB both or neither');
+    $cliC->ran = []; $cliC->next = ['output' => "\e[32m✓\e[0m set\n{\"ca\":\"custom\",\"server\":\"https://ca.internal:9000/acme/acme/directory\",\"eab\":true,\"eab_kid\":\"kid-1\",\"reachable\":true,\"certificates\":[]}", 'exit_code' => 0, 'success' => true];
+    $acme = $caS->acmeSet('https://ca.internal:9000/acme/acme/directory', 'kid-1', 'c2VjcmV0LWhtYWMta2V5LTEyMzQ1Njc4');
+    ok($acme['ca'] === 'custom' && $acme['eab_kid'] === 'kid-1' && ! array_key_exists('eab_hmac', $acme)
+        && $cliC->ran === ["ssl acme set --json --server='https://ca.internal:9000/acme/acme/directory' --eab-kid='kid-1' --eab-hmac='c2VjcmV0LWhtYWMta2V5LTEyMzQ1Njc4'"],
+        'acmeSet: the values quoted; the answer read past a line before the JSON; never the HMAC key');
+    ok($CA::acme([])['ca'] === 'letsencrypt' && $CA::acme([])['server'] === null && $CA::acme([])['reachable'] === null, "acme(): Let's Encrypt when no server");
+    $perm2 = new CipiApi\Services\CipiCliService;
+    ok($perm2->commandIsPermitted('ssl trust list --json') && $perm2->commandIsPermitted("ssl trust add --pem-stdin --json --name='x'") && $perm2->commandIsPermitted("ssl trust remove 'x' --json")
+        && $perm2->commandIsPermitted('ssl acme show --json') && $perm2->commandIsPermitted('ssl acme remove --json'), 'whitelisted: ssl trust, ssl acme');
+    $routesC = (string) file_get_contents($root . '/routes/api.php');
+    ok(str_contains($routesC, "Route::post('/ssl/trust', [SslCaController::class, 'trustAdd'])->middleware('ability:ssl-manage');")
+        && str_contains($routesC, "Route::put('/ssl/acme', [SslCaController::class, 'acmeSet'])->middleware('ability:ssl-manage');")
+        && str_contains($routesC, "Route::delete('/ssl/trust/{name}', [SslCaController::class, 'trustRemove'])->middleware('ability:ssl-manage');"), 'routes: /ssl/trust and /ssl/acme, ssl-manage');
+    $mcpC = (string) file_get_contents($root . '/src/Mcp/Servers/CipiServer.php');
+    ok(str_contains($mcpC, 'SslCaShowTool::class') && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/SslCaShowTool.php'), '#[IsReadOnly]'), 'MCP: SslCaShow, read-only');
+    $specC = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    ok(isset($specC['paths']['/ssl/trust']['get'], $specC['paths']['/ssl/trust']['post'], $specC['paths']['/ssl/trust/{name}']['delete'], $specC['paths']['/ssl/acme']['put'], $specC['components']['schemas']['SslAcme']['properties']['eab_kid'])
+        && ! isset($specC['components']['schemas']['SslAcme']['properties']['eab_hmac']) && $specC['info']['version'] === '1.61.0', 'OpenAPI 1.61.0: the paths and schemas; the HMAC key only in the request');
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);

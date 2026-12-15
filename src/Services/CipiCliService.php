@@ -98,6 +98,11 @@ class CipiCliService
         // It and its private key go on standard input (runWithText,
         // --pem-stdin): never on this command line, never in a job.
         'ssl custom ',
+        // Cipi CLI ≥ 5.33.0: the CAs of your own the server trusts (the
+        // certificate on standard input, --pem-stdin), and the ACME server
+        // new certificates are asked of.
+        'ssl trust ',
+        'ssl acme ',
         // Cipi CLI ≥ 5.5.0 (API sudoers ≥ 5.5.2): `disk --json`, `disk db --json`
         'disk',
         // Cipi CLI ≥ 5.6.4 (API sudoers ≥ 5.6.4): `yml plan --json`, `yml apply --yes`, `yml auto`

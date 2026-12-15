@@ -46,6 +46,7 @@ use CipiApi\Http\Controllers\ServerDomainController;
 use CipiApi\Http\Controllers\ServiceController;
 use CipiApi\Http\Controllers\SmtpController;
 use CipiApi\Http\Controllers\SshController;
+use CipiApi\Http\Controllers\SslCaController;
 use CipiApi\Http\Controllers\SslController;
 use CipiApi\Http\Controllers\ValkeyController;
 use CipiApi\Http\Controllers\WebhookController;
@@ -236,6 +237,13 @@ Route::prefix('api')->middleware(['cipi.audit', 'cipi.ip', 'auth:sanctum'])->gro
     Route::get('/ssl/dns', [SslController::class, 'dnsList'])->middleware('ability:ssl-manage');
     Route::put('/ssl/dns', [SslController::class, 'dnsSet'])->middleware('ability:ssl-manage');
     Route::delete('/ssl/dns/{account}', [SslController::class, 'dnsRemove'])->middleware('ability:ssl-manage');
+    // Cipi ≥ 5.33.0: the CAs of your own the server trusts, and the ACME server new certificates are asked of.
+    Route::get('/ssl/trust', [SslCaController::class, 'trustList'])->middleware('ability:ssl-manage');
+    Route::post('/ssl/trust', [SslCaController::class, 'trustAdd'])->middleware('ability:ssl-manage');
+    Route::delete('/ssl/trust/{name}', [SslCaController::class, 'trustRemove'])->middleware('ability:ssl-manage');
+    Route::get('/ssl/acme', [SslCaController::class, 'acmeShow'])->middleware('ability:ssl-manage');
+    Route::put('/ssl/acme', [SslCaController::class, 'acmeSet'])->middleware('ability:ssl-manage');
+    Route::delete('/ssl/acme', [SslCaController::class, 'acmeRemove'])->middleware('ability:ssl-manage');
 
     // Databases
     Route::get('/dbs/engines', [DbController::class, 'engines'])->middleware('ability:dbs-view');

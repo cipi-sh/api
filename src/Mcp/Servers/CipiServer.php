@@ -113,6 +113,7 @@ use CipiApi\Mcp\Tools\ValkeyListTool;
 use CipiApi\Mcp\Tools\PhpListTool;
 use CipiApi\Mcp\Tools\ServerStatusTool;
 use CipiApi\Mcp\Tools\ServiceListTool;
+use CipiApi\Mcp\Tools\SslCaShowTool;
 use CipiApi\Mcp\Tools\SslCustomShowTool;
 use CipiApi\Mcp\Tools\SslDnsListTool;
 use CipiApi\Mcp\Tools\SslForceTool;
@@ -129,7 +130,7 @@ use Laravel\Mcp\Server;
 
 #[Name('Cipi Server')]
 #[Version('1.8.0')]
-#[Instructions('Cipi server management: apps (Laravel, WordPress, Symfony, Laravel Rust, Node, custom) with an environment label each (production, staging, …), the server\'s own wildcard domain (read-only here), the Git webhook of an app (who answers a push, automatic deploys on or off), previews of a branch (an app of its own under the server\'s domain, removed with the branch), aliases, www redirects, app/path redirects, prefix proxies, databases (MariaDB/PostgreSQL), resource and soft disk limits, disk usage (server, apps, databases), cipi.yml (plan, apply, auto-apply after deploy; cipi-<env>.yml per environment), SSL (HTTP-01 or Cloudflare DNS-01 / wildcard), Meilisearch, deploy audit, monitor, the firewall (UFW, fail2ban, CrowdSec — read-only here), the nginx page cache of an app (on disk or in memory), the WordPress object cache of an app (read-only here), the PHP of an Octane app, Valkey per app (read-only here), jobs, logs, and server status. Requires mcp-access token ability only.')]
+#[Instructions('Cipi server management: apps (Laravel, WordPress, Symfony, Laravel Rust, Node, custom) with an environment label each (production, staging, …), the server\'s own wildcard domain (read-only here), the Git webhook of an app (who answers a push, automatic deploys on or off), previews of a branch (an app of its own under the server\'s domain, removed with the branch), aliases, www redirects, app/path redirects, prefix proxies, databases (MariaDB/PostgreSQL), resource and soft disk limits, disk usage (server, apps, databases), cipi.yml (plan, apply, auto-apply after deploy; cipi-<env>.yml per environment), SSL (HTTP-01 or Cloudflare DNS-01 / wildcard; the ACME CA and the trusted CAs of a private network, read-only here), Meilisearch, deploy audit, monitor, the firewall (UFW, fail2ban, CrowdSec — read-only here), the nginx page cache of an app (on disk or in memory), the WordPress object cache of an app (read-only here), the PHP of an Octane app, Valkey per app (read-only here), jobs, logs, and server status. Requires mcp-access token ability only.')]
 class CipiServer extends Server
 {
     /**
@@ -246,6 +247,7 @@ class CipiServer extends Server
         SslForceTool::class,
         SslDnsListTool::class,
         SslCustomShowTool::class,
+        SslCaShowTool::class,
         JobShowTool::class,
         AppLogsTool::class,
         ApiLogShowTool::class,

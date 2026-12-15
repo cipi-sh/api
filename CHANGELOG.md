@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.61.0] - 2026-12-15
+
+For Cipi 5.33.0: the certificate authorities of a private network — the CAs of your own the server trusts (`cipi ssl trust`), and the ACME server new certificates are asked of (`cipi ssl acme`).
+
+### Added
+
+- **The CAs of your own the server trusts** (ability `ssl-manage`, Cipi 5.33.0+):
+  - `GET /api/ssl/trust` lists them: name, subject, issuer, expiry, SHA-256, whether it is a CA's and self-signed.
+  - `POST /api/ssl/trust` (`certificate`, `name` optional — from its CN when left out) adds one to the system's store, so curl and the post-deploy health check, PHP, Git, Composer and certbot trust what it signs. `201` when added, `200` with `added: false` when the same certificate was trusted already. One CA certificate per call: a private key, two certificates or a text that is not PEM are refused here (`422`) before the CLI runs; a server's certificate or an expired one by the CLI, in its words.
+  - `DELETE /api/ssl/trust/{name}` stops trusting it (`404` for a name the server does not have).
+  - The certificate reaches the CLI on standard input (`--pem-stdin`): never on a command line, in a job or in an answer.
+- **The ACME server new certificates are asked of** (ability `ssl-manage`, Cipi 5.33.0+):
+  - `GET /api/ssl/acme`: `ca` (`letsencrypt` or `custom`), `server`, `eab` and `eab_kid` (never the HMAC key), `reachable` and `error` (the server is asked for its directory on each call), `certificates` that renew from it.
+  - `PUT /api/ssl/acme` (`server`, `eab_kid` and `eab_hmac` together or neither): every certificate the server asks for from then on — apps, previews, panels, the webhooks domain — comes from that CA (step-ca, Vault PKI, EJBCA…). A URL that is not `https://`, or half an external account binding, is `422` here; a server that does not answer as an ACME server, or whose certificate the server does not trust, is `422` in the CLI's words.
+  - `DELETE /api/ssl/acme`: back to Let's Encrypt. Each certificate renews where it was issued, before and after.
+- **MCP**: `SslCaShow` — the ACME CA and the trusted CAs, read-only (trusting a CA or changing the ACME server is the REST API's or the panel's).
+- The CLI allow-list has `ssl trust ` and `ssl acme `; an older core gets `503` and is told which version it needs.
+
 ## [1.60.0] - 2026-12-10
 
 For Cipi 5.32.0: an app's database on RDS, its cache on ElastiCache for Valkey and its jobs on SQS (`cipi aws database|cache|queues`), from the API and MCP; and CrowdSec without its rescue listener (cipi-sh/cipi#627).
