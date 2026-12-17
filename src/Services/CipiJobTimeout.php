@@ -31,7 +31,7 @@ class CipiJobTimeout
      */
     public static function forCommand(string $command): int
     {
-        return self::isDeploy($command) || self::isTransfer($command) || self::isPreviewCreate($command) || self::isBucketCopy($command) || self::isLambda($command) || self::isAwsData($command) ? self::DEPLOY_SECONDS : self::SECONDS;
+        return self::isDeploy($command) || self::isTransfer($command) || self::isPreviewCreate($command) || self::isBucketCopy($command) || self::isLambda($command) || self::isAwsData($command) || self::isDbUninstall($command) ? self::DEPLOY_SECONDS : self::SECONDS;
     }
 
     /**
@@ -72,10 +72,22 @@ class CipiJobTimeout
         return preg_match('/^aws storage \S+ sync(\s|$)/', trim($command)) === 1;
     }
 
-    /** `deploy <app>` and nothing after it: a rollback, an unlock or a status is quick. */
+    /**
+     * `deploy <app>` and nothing after it but Deployer's verbosity (-v, -vv,
+     * -vvv: Cipi 5.34.0): a rollback, an unlock or a status is quick.
+     */
     public static function isDeploy(string $command): bool
     {
-        return preg_match('/^deploy \S+$/', trim($command)) === 1;
+        return preg_match('/^deploy \S+( -v{1,3})?$/', trim($command)) === 1;
+    }
+
+    /**
+     * `db uninstall <server> --remove …`: every database is dumped before the
+     * server goes — as long as the databases are large.
+     */
+    public static function isDbUninstall(string $command): bool
+    {
+        return preg_match('/^db uninstall \S+ --remove(\s|$)/', trim($command)) === 1;
     }
 
     /**
@@ -90,7 +102,7 @@ class CipiJobTimeout
             intdiv($seconds, 60)
         );
         if (self::isDeploy($command)) {
-            $app = trim(substr(trim($command), strlen('deploy ')), "'\"");
+            $app = trim((string) preg_replace('/ -v{1,3}$/', '', substr(trim($command), strlen('deploy '))), "'\"");
             $note .= sprintf(' On the server, `cipi deploy %s --status` says whether a deploy is still running, and the deploy log how far it went.', $app);
         }
 

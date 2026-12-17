@@ -5,8 +5,10 @@ namespace CipiApi\Http\Controllers;
 use CipiApi\Services\CipiDeployAuditCliService;
 use CipiApi\Services\CipiDeployHistoryCliService;
 use CipiApi\Services\CipiDeployStatusCliService;
+use CipiApi\Services\CipiDeployVerbosity;
 use CipiApi\Services\CipiJobService;
 use CipiApi\Services\CipiValidationService;
+use CipiApi\Services\CipiVersionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -19,30 +21,67 @@ class DeployController extends Controller
         protected CipiDeployAuditCliService $audit,
         protected CipiDeployStatusCliService $status,
         protected CipiDeployHistoryCliService $history,
+        protected CipiVersionService $version,
     ) {}
 
-    public function deploy(string $name): JsonResponse
+    /**
+     * `verbose` (0 to 3, optional): Deployer's -v, -vv or -vvv on this deploy
+     * (Cipi CLI ≥ 5.34.0) — what it says more is in the deploy log and in the
+     * job's output, so a deploy that waits says on which command.
+     */
+    public function deploy(Request $request, string $name): JsonResponse
     {
         if (! $this->validator->appExists($name)) {
             return response()->json(['error' => "App '{$name}' not found"], 404);
         }
+        $verbose = $this->verbosity($request);
+        if ($verbose instanceof JsonResponse) {
+            return $verbose;
+        }
 
-        $command = 'deploy ' . escapeshellarg($name);
-        $job = $this->jobs->dispatch('app-deploy', $command, ['app' => $name]);
+        $command = 'deploy ' . escapeshellarg($name) . CipiDeployVerbosity::flag($verbose);
+        $job = $this->jobs->dispatch('app-deploy', $command, ['app' => $name] + ($verbose > 0 ? ['verbose' => $verbose] : []));
 
         return response()->json(['job_id' => $job->id, 'status' => 'pending'], 202);
     }
 
-    public function rollback(string $name): JsonResponse
+    /** `verbose` as for a deploy. */
+    public function rollback(Request $request, string $name): JsonResponse
     {
         if (! $this->validator->appExists($name)) {
             return response()->json(['error' => "App '{$name}' not found"], 404);
         }
+        $verbose = $this->verbosity($request);
+        if ($verbose instanceof JsonResponse) {
+            return $verbose;
+        }
 
-        $command = 'deploy ' . escapeshellarg($name) . ' --rollback';
-        $job = $this->jobs->dispatch('app-deploy-rollback', $command, ['app' => $name]);
+        $command = 'deploy ' . escapeshellarg($name) . ' --rollback' . CipiDeployVerbosity::flag($verbose);
+        $job = $this->jobs->dispatch('app-deploy-rollback', $command, ['app' => $name] + ($verbose > 0 ? ['verbose' => $verbose] : []));
 
         return response()->json(['job_id' => $job->id, 'status' => 'pending'], 202);
+    }
+
+    /**
+     * The level of `verbose`: 0 when left out. `422` for anything that is not
+     * 0, 1, 2 or 3 — the flag is written here, never taken from the client —
+     * and `503` for a level above 0 on a core that would drop it without a word.
+     */
+    protected function verbosity(Request $request): int|JsonResponse
+    {
+        $level = CipiDeployVerbosity::level($request->input('verbose'));
+        if ($level === null) {
+            return response()->json(['error' => CipiDeployVerbosity::ERROR], 422);
+        }
+        if ($level > 0) {
+            try {
+                $this->version->require(CipiDeployVerbosity::MIN_CIPI, CipiDeployVerbosity::FEATURE);
+            } catch (\RuntimeException $e) {
+                return response()->json(['error' => $e->getMessage()], 503);
+            }
+        }
+
+        return $level;
     }
 
     public function unlock(string $name): JsonResponse

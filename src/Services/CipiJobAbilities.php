@@ -74,6 +74,7 @@ final class CipiJobAbilities
         'db-restore' => 'dbs-manage',
         'db-password' => 'dbs-manage',
         'db-install' => 'dbs-manage',
+        'db-uninstall' => 'dbs-manage',
         'php-install' => 'php-manage',
         'frankenphp-upgrade' => 'php-manage',
         'octane-php' => 'php-manage',

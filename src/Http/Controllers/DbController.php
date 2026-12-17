@@ -7,10 +7,12 @@ use CipiApi\Models\CipiJob;
 use CipiApi\Services\CipiDatabaseEnginesCliService;
 use CipiApi\Services\CipiCliService;
 use CipiApi\Services\CipiDatabaseListCliService;
+use CipiApi\Services\CipiDbUninstallService;
 use CipiApi\Services\CipiDbUploadService;
 use CipiApi\Services\CipiJobService;
 use CipiApi\Services\CipiValidationService;
 use CipiApi\Services\CipiVersionService;
+use CipiApi\Services\DbUninstallRefusedException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -28,6 +30,7 @@ class DbController extends Controller
         protected CipiDbUploadService $uploads,
         protected CipiVersionService $version,
         protected CipiCliService $cli,
+        protected CipiDbUninstallService $uninstall,
     ) {}
 
     public function engines(): JsonResponse
@@ -352,6 +355,64 @@ class DbController extends Controller
             'db install ' . escapeshellarg($engine),
             ['engine' => $engine],
         );
+
+        return response()->json(['job_id' => $job->id, 'status' => 'pending'], 202);
+    }
+
+    /**
+     * What uninstalling a database server would do (`cipi db uninstall
+     * <server> --plan --json`, Cipi CLI ≥ 5.34.0): its databases, the apps
+     * whose .env still reads it, whether it can be replaced (MariaDB ⇄ MySQL,
+     * with no databases on port 3306) and what is left after a removal.
+     * Nothing changes. `{engine}` is mariadb, mysql or pgsql — `mariadb` is
+     * also the engine id of port 3306, and means the server that runs there.
+     */
+    public function uninstallPlan(string $engine): JsonResponse
+    {
+        try {
+            return response()->json(['data' => $this->uninstall->plan($engine)], 200);
+        } catch (\InvalidArgumentException|DbUninstallRefusedException $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        } catch (\RuntimeException $e) {
+            return response()->json(['error' => $e->getMessage()], 503);
+        }
+    }
+
+    /**
+     * Replace a database server (`action: switch`) or remove it (`action:
+     * remove`, with `force` when apps still read it and `no_dump` to go
+     * without a last dump) — async, `db-uninstall`. The client has asked the
+     * person: `--yes` is sent. What the plan refuses is a `422` here, before
+     * a job is queued; the CLI checks again.
+     */
+    public function uninstallEngine(Request $request, string $engine): JsonResponse
+    {
+        $validated = $request->validate([
+            'action' => 'required|string|in:remove,switch',
+            'force' => 'nullable|boolean',
+            'no_dump' => 'nullable|boolean',
+        ]);
+        $force = (bool) ($validated['force'] ?? false);
+        $noDump = (bool) ($validated['no_dump'] ?? false);
+
+        try {
+            $ready = $this->uninstall->prepare($engine, $validated['action'], $force, $noDump);
+        } catch (\InvalidArgumentException|DbUninstallRefusedException $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        } catch (\RuntimeException $e) {
+            return response()->json(['error' => $e->getMessage()], 503);
+        }
+
+        $busy = CipiJob::whereIn('type', ['db-uninstall', 'db-install'])->whereIn('status', ['pending', 'running'])->exists();
+        if ($busy) {
+            return response()->json(['error' => 'A database server is already being installed or uninstalled'], 409);
+        }
+
+        $params = ['engine' => $ready['plan']['engine'], 'server' => $ready['name'], 'action' => $validated['action']];
+        if ($validated['action'] === 'remove') {
+            $params += ['force' => $force, 'no_dump' => $noDump];
+        }
+        $job = $this->jobs->dispatch('db-uninstall', $ready['command'], $params);
 
         return response()->json(['job_id' => $job->id, 'status' => 'pending'], 202);
     }

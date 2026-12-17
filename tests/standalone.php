@@ -2719,7 +2719,173 @@ namespace {
     ok(str_contains($mcpC, 'SslCaShowTool::class') && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/SslCaShowTool.php'), '#[IsReadOnly]'), 'MCP: SslCaShow, read-only');
     $specC = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
     ok(isset($specC['paths']['/ssl/trust']['get'], $specC['paths']['/ssl/trust']['post'], $specC['paths']['/ssl/trust/{name}']['delete'], $specC['paths']['/ssl/acme']['put'], $specC['components']['schemas']['SslAcme']['properties']['eab_kid'])
-        && ! isset($specC['components']['schemas']['SslAcme']['properties']['eab_hmac']) && $specC['info']['version'] === '1.61.0', 'OpenAPI 1.61.0: the paths and schemas; the HMAC key only in the request');
+        && ! isset($specC['components']['schemas']['SslAcme']['properties']['eab_hmac']) && version_compare($specC['info']['version'], '1.61.0', '>='), 'OpenAPI 1.61.0: the paths and schemas; the HMAC key only in the request');
+
+    echo "--- the deploy key of an app, Deployer's verbosity, a database server uninstalled (1.62.0, Cipi 5.34.0)\n";
+    foreach (['CipiDeployVerbosity', 'DeployKeyRefusedException', 'CipiDeployKeyService', 'DbUninstallRefusedException', 'CipiDatabaseEnginesCliService', 'CipiDbUninstallService', 'CipiSslCaService', 'CipiJobTimeout'] as $c) {
+        require_once $src . $c . '.php';
+    }
+    require_once $root . '/src/Exceptions/MysqlDatabaseListingUnavailableException.php';
+    $DK = CipiApi\Services\CipiDeployKeyService::class;
+    $v534 = new FakeVersion('5.34.0'); $shopOnly = new FakeLogValidator;
+    $keyJson = '{"app":"shop","public_key":"ssh-ed25519 AAAAC3Nza shop@cipi","type":"ed25519","fingerprint":"SHA256:abc","repository":"git@github.com:acme/shop.git","branch":"main","public_repository":false,"needed":true,"provider":"github","provider_label":"GitHub","token":true,"registered":true,"key_id":"100","title":"cipi:shop","where":["GitHub: repository → Settings → Deploy keys → Add deploy key"]}';
+    $kc = new FakeCli; $kc->next = ['output' => $keyJson, 'exit_code' => 0, 'success' => true];
+    $dk = new $DK($kc, $shopOnly, $v534);
+    $k = $dk->show('shop');
+    ok($kc->ran === ["app deploy-key 'shop' --json"] && $k['public_key'] === 'ssh-ed25519 AAAAC3Nza shop@cipi' && $k['fingerprint'] === 'SHA256:abc' && $k['registered'] === true && $k['token'] === true
+        && $k['key_id'] === '100' && $k['needed'] === true && count($k['where']) === 1 && $k['title'] === 'cipi:shop', 'deploy key: read with --json, every field');
+    $kc->next = ['output' => '{"app":"shop","public_key":null,"type":null,"fingerprint":null,"repository":null,"branch":null,"public_repository":false,"needed":false,"provider":null,"provider_label":null,"token":false,"registered":false,"key_id":null,"title":"cipi:shop","where":[]}', 'exit_code' => 0, 'success' => true];
+    $k = $dk->show('shop');
+    ok($k['public_key'] === null && $k['repository'] === null && $k['needed'] === false && $k['where'] === [] && $k['key_id'] === null, 'deploy key: an app without a repository — nulls, nothing to add');
+    ok(str_starts_with((string) thrown(fn () => $dk->show('nothere')), 'OutOfBoundsException'), 'deploy key of an unknown app: a 404');
+    $oldK = new FakeCli;
+    ok(str_contains((string) thrown(fn () => (new $DK($oldK, $shopOnly, new FakeVersion('5.33.0')))->show('shop')), 'needs Cipi 5.34.0+')
+        && str_contains((string) thrown(fn () => (new $DK($oldK, $shopOnly, new FakeVersion('5.33.0')))->regenerate('shop')), 'needs Cipi 5.34.0+') && $oldK->ran === [], 'deploy key on an older core: refused before anything runs (a 503)');
+    // The steps are on standard error and the answer on standard output: a synchronous call reads both, the JSON last.
+    $regen = "\e[36m→\e[0m New deploy key...\n\e[36m→\e[0m GitHub: the new key on the repository...\n\e[32m✓\e[0m New key in place\n\n"
+        . json_encode(json_decode($keyJson, true) + ['regenerated' => true, 'manual' => false, 'forge_error' => null, 'previous_fingerprint' => 'SHA256:old', 'previous_removed' => true, 'repository_access' => 'ok', 'repository_error' => null], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    $kc->ran = []; $kc->next = ['output' => $regen, 'exit_code' => 0, 'success' => true];
+    $r = $dk->regenerate('shop');
+    ok($kc->ran === ["app deploy-key 'shop' --regenerate --yes --json"] && $r['regenerated'] === true && $r['manual'] === false && $r['previous_fingerprint'] === 'SHA256:old' && $r['previous_removed'] === true
+        && $r['repository_access'] === 'ok' && $r['forge_error'] === null && $r['registered'] === true && $r['public_key'] === 'ssh-ed25519 AAAAC3Nza shop@cipi',
+        'regenerate: --yes always (the CLI never asks from here), the answer read past the steps');
+    ok(str_contains($DK::message($r), 'added to the repository on GitHub') && str_contains($DK::message($r), 'old one was removed'), 'regenerate: the message says the provider has it');
+    $refusal = "\e[36m→\e[0m New deploy key...\n\e[36m→\e[0m GitHub: the new key on the repository...\n\e[0;31m[ERROR]\e[0m GitHub did not take the new key: GitHub deploy key failed (HTTP 404): 'acme/shop' is not visible to the saved token\n\e[32m[INFO]\e[0m Nothing changed: 'shop' still reads the repository with its key (SHA256:abc)\n[INFO] Check the token (cipi git github-token <token>), then: cipi app deploy-key shop --regenerate\n[INFO] Or without GitHub — the new key made here, added to the repository by hand: cipi app deploy-key shop --regenerate --manual";
+    $kc->next = ['output' => $refusal, 'exit_code' => 1, 'success' => false];
+    $refused = null; try { $dk->regenerate('shop'); } catch (CipiApi\Services\DeployKeyRefusedException $e) { $refused = $e; }
+    ok($refused !== null && $refused->forgeRefused === true && str_starts_with($refused->getMessage(), 'GitHub did not take the new key: GitHub deploy key failed (HTTP 404)') && ! str_contains($refused->getMessage(), "\e[") && ! str_contains($refused->getMessage(), '[INFO]'),
+        'the Git provider refuses the key: a 422 with forge_refused, the error line alone, no colours');
+    $kc->ran = []; $manualJson = json_decode($keyJson, true); $manualJson['registered'] = false; $manualJson['key_id'] = null;
+    $kc->next = ['output' => "[WARN] --manual: GitHub is not asked\n" . json_encode($manualJson + ['regenerated' => true, 'manual' => true, 'forge_error' => null, 'previous_fingerprint' => 'SHA256:old', 'previous_removed' => false, 'repository_access' => null, 'repository_error' => null], JSON_PRETTY_PRINT), 'exit_code' => 0, 'success' => true];
+    $r = $dk->regenerate('shop', true);
+    ok($kc->ran === ["app deploy-key 'shop' --regenerate --yes --json --manual"] && $r['manual'] === true && $r['registered'] === false && $r['repository_access'] === null && $r['key_id'] === null
+        && str_contains($DK::message($r), 'Add it to the repository'), 'manual: the way past the refusal — the provider is not asked, the key is the person\'s to add');
+    $kc->next = ['output' => "[ERROR] A deploy of 'shop' is running, with the key in use — wait for it: cipi deploy shop --status", 'exit_code' => 1, 'success' => false];
+    $refused = null; try { $dk->regenerate('shop'); } catch (CipiApi\Services\DeployKeyRefusedException $e) { $refused = $e; }
+    ok($refused !== null && $refused->forgeRefused === false && str_contains($refused->getMessage(), 'A deploy of'), 'another refusal (a deploy is running): a 422 without forge_refused');
+    ok($DK::lastError("[ERROR] one\n[INFO] x\n[ERROR] two\n  hint") === 'two' && $DK::lastError("plain words") === 'plain words' && $DK::lastError('') === null, 'lastError: the last [ERROR] line, without its prefix');
+    $ctlK = (string) file_get_contents($root . '/src/Http/Controllers/DeployKeyController.php');
+    ok(str_contains($ctlK, "'forge_refused' => \$e->forgeRefused,") && str_contains($ctlK, "'hint' => \$e->forgeRefused ? 'manual' : null,") && str_contains($ctlK, "\$request->validate(['manual' => 'nullable|boolean'])")
+        && (bool) preg_match('/catch \(DeployKeyRefusedException \$e\).*?\], 422\);/s', $ctlK), 'controller: manual is a boolean; a refusal is a 422 with forge_refused and hint');
+
+    $DV = CipiApi\Services\CipiDeployVerbosity::class;
+    ok($DV::level(null) === 0 && $DV::level(0) === 0 && $DV::level(3) === 3 && $DV::level('2') === 2 && $DV::level(4) === null && $DV::level(-1) === null && $DV::level('-vvv') === null
+        && $DV::level('3; rm -rf /') === null && $DV::level(true) === null && $DV::level(1.5) === null && $DV::level(['3']) === null, 'verbose: 0 to 3 and nothing else');
+    ok($DV::flag(0) === '' && $DV::flag(1) === ' -v' && $DV::flag(2) === ' -vv' && $DV::flag(3) === ' -vvv' && $DV::flag(9) === '', 'verbose: the flag is one of three, written here');
+    $JT = CipiApi\Services\CipiJobTimeout::class;
+    ok($JT::forCommand("deploy 'shop' -vvv") === $JT::DEPLOY_SECONDS && $JT::forCommand("deploy 'shop' -v") === $JT::DEPLOY_SECONDS && $JT::forCommand("deploy 'shop'") === $JT::DEPLOY_SECONDS
+        && $JT::forCommand("deploy 'shop' --rollback -vv") === $JT::SECONDS && $JT::forCommand("deploy 'shop' --unlock") === $JT::SECONDS && $JT::forCommand("deploy 'shop' -vvvv") === $JT::SECONDS,
+        'a verbose deploy has its two hours all the same; a rollback stays quick');
+    ok(str_contains($JT::stoppedOutput('', "deploy 'shop' -vvv", 7200), '`cipi deploy shop --status`'), 'a verbose deploy that is stopped: the note names the app, not the flag');
+    $ctlD = (string) file_get_contents($root . '/src/Http/Controllers/DeployController.php');
+    ok(str_contains($ctlD, "\$command = 'deploy ' . escapeshellarg(\$name) . CipiDeployVerbosity::flag(\$verbose);") && str_contains($ctlD, "\$command = 'deploy ' . escapeshellarg(\$name) . ' --rollback' . CipiDeployVerbosity::flag(\$verbose);")
+        && str_contains($ctlD, 'CipiDeployVerbosity::level($request->input(\'verbose\'))') && str_contains($ctlD, '$this->version->require(CipiDeployVerbosity::MIN_CIPI, CipiDeployVerbosity::FEATURE);'),
+        'controller: deploy and rollback take verbose; refused (422) when it is not a level, and on an older core (503) above 0');
+    foreach (['AppDeployTool', 'AppDeployRollbackTool'] as $t) {
+        $toolSrc = (string) file_get_contents($root . "/src/Mcp/Tools/{$t}.php");
+        ok(str_contains($toolSrc, 'CipiDeployVerbosity::flag($verbose)') && str_contains($toolSrc, "'verbose' => \$schema->integer()"), "MCP {$t}: verbose");
+    }
+
+    $US = CipiApi\Services\CipiDbUninstallService::class;
+    $enginesJson = fn (string $server, bool $pg = false, bool $my = true) => ['output' => json_encode(['default' => 'mariadb', 'local' => $my || $pg, 'engines' => [
+        ['engine' => 'mariadb', 'status' => $my ? 'installed' : 'not_installed', 'port' => 3306, 'default' => true, 'server' => $server, 'label' => $server === 'mysql' ? 'MySQL' : 'MariaDB'],
+        ['engine' => 'pgsql', 'status' => $pg ? 'installed' : 'not_installed', 'port' => 5432, 'default' => false, 'server' => 'pgsql', 'label' => 'PostgreSQL'],
+    ]]), 'exit_code' => 0, 'success' => true];
+    $planJson = fn (array $over = []) => ['output' => json_encode($over + ['engine' => 'mariadb', 'server' => 'mariadb', 'label' => 'MariaDB', 'default' => true, 'answers' => true, 'databases' => ['shop', 'wpdb'], 'registry' => ['shop'],
+        'apps' => [['app' => 'shop', 'database' => 'local'], ['app' => 'ext', 'database' => 'prod.abc.rds.amazonaws.com'], ['app' => 'lite', 'database' => 'sqlite']], 'apps_local' => ['shop'], 'apps_elsewhere' => ['ext', 'lite'],
+        'switch' => ['to' => 'mysql', 'label' => 'MySQL', 'possible' => false], 'remove' => ['needs_force' => true, 'default_after' => null, 'engines_after' => []]], JSON_PRETTY_PRINT), 'exit_code' => 0, 'success' => true];
+    $un = function (array $answers, string $version = '5.34.0') use ($scripted, $parser, $US) {
+        $c = clone $scripted; $c->ran = []; $c->answers = $answers; $ver = new FakeVersion($version);
+
+        return [new $US($c, new CipiApi\Services\CipiDatabaseEnginesCliService($c, $parser, $ver), $ver), $c];
+    };
+    [$u, $c] = $un([$enginesJson('mariadb')]);
+    $en = (new CipiApi\Services\CipiDatabaseEnginesCliService($c, $parser, new FakeVersion('5.34.0')))->list();
+    ok($en['local'] === true && $en['default'] === 'mariadb' && count($en['engines']) === 2, 'engines: local passed through');
+    [$u, $c] = $un([['output' => '{"default":"mariadb","local":false,"engines":[{"engine":"mariadb","status":"not_installed","port":3306,"default":true,"server":"mariadb","label":"MariaDB"}]}', 'exit_code' => 0, 'success' => true]]);
+    $en = (new CipiApi\Services\CipiDatabaseEnginesCliService($c, $parser, new FakeVersion('5.34.0')))->list();
+    ok($en['local'] === false && $en['default'] === 'mariadb', 'engines: local false — no database server on this machine');
+    [$u, $c] = $un([['output' => '{"default":"mariadb","engines":[{"engine":"mariadb","status":"installed","port":3306,"default":true,"server":"mariadb","label":"MariaDB"}]}', 'exit_code' => 0, 'success' => true]]);
+    $en = (new CipiApi\Services\CipiDatabaseEnginesCliService($c, $parser, new FakeVersion('5.33.0')))->list();
+    ok($en['local'] === true, 'engines: a core that does not say local — whether an engine is installed');
+
+    [$u, $c] = $un([$enginesJson('mariadb'), $planJson()]);
+    $plan = $u->plan('mariadb');
+    ok($c->ran === ['db engines --json', "db uninstall 'mariadb' --plan --json"] && $plan['databases'] === ['shop', 'wpdb'] && $plan['apps_local'] === ['shop'] && $plan['apps'][1] === ['app' => 'ext', 'database' => 'prod.abc.rds.amazonaws.com']
+        && $plan['switch'] === ['to' => 'mysql', 'label' => 'MySQL', 'possible' => false] && $plan['remove'] === ['needs_force' => true, 'default_after' => null, 'engines_after' => []] && $plan['answers'] === true,
+        'uninstall plan: read with --plan --json, nothing changes');
+    [$u, $c] = $un([$enginesJson('mysql'), $planJson(['server' => 'mysql', 'label' => 'MySQL'])]);
+    $u->plan('mariadb');
+    ok($c->ran[1] === "db uninstall 'mysql' --plan --json", 'the engine id mariadb means the server that runs on port 3306: mysql is sent where MySQL runs');
+    [$u, $c] = $un([$enginesJson('mariadb')]);
+    ok(str_contains((string) thrown(fn () => $u->plan('mysql')), 'DbUninstallRefusedException: Port 3306 runs MariaDB, not MySQL') && count($c->ran) === 1, 'mysql where MariaDB runs: refused here (a 422)');
+    [$u, $c] = $un([$enginesJson('mariadb')]);
+    ok(str_contains((string) thrown(fn () => $u->plan('pgsql')), 'DbUninstallRefusedException: PostgreSQL is not installed') && count($c->ran) === 1, 'an engine that is not installed: refused here');
+    [$u, $c] = $un([]);
+    ok(str_starts_with((string) thrown(fn () => $u->plan('oracle; id')), 'InvalidArgumentException') && $c->ran === [], 'a name that is not mariadb, mysql or pgsql: refused before anything runs');
+    [$u, $c] = $un([], '5.33.0');
+    ok(str_contains((string) thrown(fn () => $u->plan('mariadb')), 'needs Cipi 5.34.0+') && str_contains((string) thrown(fn () => $u->prepare('mariadb', 'remove')), 'needs Cipi 5.34.0+') && $c->ran === [], 'uninstall on an older core: refused before anything runs (a 503)');
+    [$u, $c] = $un([$enginesJson('mariadb', true), $planJson(['engine' => 'pgsql', 'server' => 'pgsql', 'label' => 'PostgreSQL', 'default' => false, 'switch' => null, 'apps' => [], 'apps_local' => [], 'remove' => ['needs_force' => false, 'default_after' => 'mariadb', 'engines_after' => ['mariadb']]])]);
+    $ready = $u->prepare('pgsql', 'remove');
+    ok($ready['command'] === "db uninstall 'pgsql' --remove --yes --json" && $ready['name'] === 'pgsql' && $ready['plan']['switch'] === null && $ready['plan']['remove']['default_after'] === 'mariadb', 'remove: --yes always, the plan with it');
+    [$u, $c] = $un([$enginesJson('mariadb'), $planJson()]);
+    ok(str_contains((string) thrown(fn () => $u->prepare('mariadb', 'remove')), 'Apps still read their database on this server: shop'), 'remove while an app still reads the server, without force: refused before a job is queued');
+    [$u, $c] = $un([$enginesJson('mariadb'), $planJson()]);
+    ok($u->prepare('mariadb', 'remove', true, true)['command'] === "db uninstall 'mariadb' --remove --yes --force --no-dump --json", 'remove with force and no_dump');
+    [$u, $c] = $un([$enginesJson('mariadb'), $planJson(['answers' => false, 'apps_local' => [], 'remove' => ['needs_force' => false, 'default_after' => null, 'engines_after' => []]])]);
+    ok(str_contains((string) thrown(fn () => $u->prepare('mariadb', 'remove')), 'does not answer'), 'a server that does not answer: a removal needs no_dump');
+    [$u, $c] = $un([$enginesJson('mariadb'), $planJson()]);
+    ok(str_contains((string) thrown(fn () => $u->prepare('mariadb', 'switch')), 'cannot be replaced with MySQL: that runs only on a server with no databases on port 3306'), 'switch with databases on port 3306: refused, said why');
+    [$u, $c] = $un([$enginesJson('mariadb'), $planJson(['databases' => [], 'registry' => [], 'apps' => [], 'apps_local' => [], 'apps_elsewhere' => [], 'switch' => ['to' => 'mysql', 'label' => 'MySQL', 'possible' => true]])]);
+    ok($u->prepare('mariadb', 'switch')['command'] === "db uninstall 'mariadb' --switch --yes --json", 'switch on an empty server');
+    [$u, $c] = $un([]);
+    ok(str_contains((string) thrown(fn () => $u->prepare('mariadb', 'switch', true)), 'force and no_dump go with action: remove') && str_contains((string) thrown(fn () => $u->prepare('mariadb', 'destroy')), "Invalid action 'destroy'") && $c->ran === [], 'force with switch, an unknown action: refused');
+    [$u, $c] = $un([$enginesJson('mariadb'), ['output' => "\e[0;31m[ERROR]\e[0m MariaDB is not installed", 'exit_code' => 1, 'success' => false]]);
+    ok(str_contains((string) thrown(fn () => $u->plan('mariadb')), 'DbUninstallRefusedException: MariaDB is not installed'), "the CLI's refusal of a plan, in its words");
+
+    $removed = "→ Dumping 1 database(s)...\n✓ MariaDB removed — the command-line client stays\n[INFO] The last dumps: /var/backups/cipi-db-uninstall/mariadb-20261217120000\n"
+        . json_encode(['engine' => 'mariadb', 'action' => 'removed', 'server' => 'mariadb', 'installed' => false, 'databases' => ['shop'], 'dumps' => '/var/backups/cipi-db-uninstall/mariadb-20261217120000', 'data_kept' => '/var/lib/mysql.mariadb-removed-20261217120000', 'apps_local' => [], 'apps_elsewhere' => ['ext'], 'default' => null, 'engines' => []], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+    $res = $parser->parse('db-uninstall', $removed, true);
+    ok($res['action'] === 'removed' && $res['installed'] === false && $res['databases'] === ['shop'] && $res['dumps'] === '/var/backups/cipi-db-uninstall/mariadb-20261217120000' && $res['data_kept'] === '/var/lib/mysql.mariadb-removed-20261217120000'
+        && $res['apps_elsewhere'] === ['ext'] && $res['default'] === null && $res['engines'] === [], 'job result db-uninstall: the JSON after the steps (a job keeps standard error and standard output)');
+    $res = $parser->parse('db-uninstall', "→ Switching...\n" . '{"engine":"mariadb","action":"switched","from":"mariadb","server":"mysql","installed":true}', true);
+    ok($res === ['engine' => 'mariadb', 'action' => 'switched', 'server' => 'mysql', 'installed' => true, 'from' => 'mariadb'], 'job result db-uninstall: switched');
+    $res = $parser->parse('db-uninstall', "\e[0;31m[ERROR]\e[0m Apps still read their database on this server: shop\n  Point them elsewhere first", false);
+    ok($res === ['error' => 'Apps still read their database on this server: shop'], 'job result db-uninstall: a refusal is its error');
+    ok($JT::forCommand("db uninstall 'mariadb' --remove --yes --json") === $JT::DEPLOY_SECONDS && $JT::forCommand("db uninstall 'mariadb' --switch --yes --json") === $JT::SECONDS, 'a removal dumps every database first: two hours; a switch ten minutes');
+
+    $perm3 = new CipiApi\Services\CipiCliService;
+    ok($perm3->commandIsPermitted("app deploy-key 'shop' --json") && $perm3->commandIsPermitted($DK::regenerateCommand('shop', true)) && $perm3->commandIsPermitted("deploy 'shop' -vvv") && $perm3->commandIsPermitted("deploy 'shop' --rollback -v")
+        && $perm3->commandIsPermitted("db uninstall 'mysql' --plan --json") && $perm3->commandIsPermitted($US::command('pgsql', 'remove', true, true)) && ! $perm3->commandIsPermitted('db default pgsql') && ! $perm3->commandIsPermitted('db switch mysql'),
+        'whitelisted: app deploy-key, db uninstall; deploy -v under deploy');
+    $sudoers = dirname($root) . '/cipi/lib/cipi-api-sudoers.sh';
+    if (is_file($sudoers)) {
+        $su = (string) file_get_contents($sudoers);
+        ok(str_contains($su, '/usr/local/bin/cipi app deploy-key *') && str_contains($su, '/usr/local/bin/cipi db uninstall *') && str_contains($su, '/usr/local/bin/cipi deploy *') && str_contains($su, '/usr/local/bin/cipi db engines --json'), "the core's sudoers allow each of them");
+    }
+    ok(CipiApi\Services\CipiJobAbilities::forType('db-uninstall') === 'dbs-manage', 'job type db-uninstall: dbs-manage');
+    $routesK = (string) file_get_contents($root . '/routes/api.php');
+    ok(str_contains($routesK, "Route::get('/apps/{name}/deploy-key', [DeployKeyController::class, 'show'])->middleware('ability:apps-view,deploy-manage');")
+        && str_contains($routesK, "Route::post('/apps/{name}/deploy-key/regenerate', [DeployKeyController::class, 'regenerate'])->middleware('ability:deploy-manage');")
+        && str_contains($routesK, "Route::get('/dbs/engines/{engine}/uninstall', [DbController::class, 'uninstallPlan'])->middleware('ability:dbs-manage');")
+        && str_contains($routesK, "Route::post('/dbs/engines/{engine}/uninstall', [DbController::class, 'uninstallEngine'])->middleware('ability:dbs-manage');"), 'routes: the deploy key, the uninstall plan and job');
+    $ctlU = (string) file_get_contents($root . '/src/Http/Controllers/DbController.php');
+    ok(str_contains($ctlU, "'action' => 'required|string|in:remove,switch',") && str_contains($ctlU, "'force' => 'nullable|boolean',") && str_contains($ctlU, "'no_dump' => 'nullable|boolean',")
+        && str_contains($ctlU, "\$this->jobs->dispatch('db-uninstall', \$ready['command'], \$params);"), 'controller: action required, force and no_dump booleans, the job db-uninstall');
+    $mcpK = (string) file_get_contents($root . '/src/Mcp/Servers/CipiServer.php');
+    $toolsK = 0; foreach (['AppDeployKeyShowTool' => true, 'AppDeployKeyRegenerateTool' => false, 'DbUninstallPlanTool' => true, 'DbUninstallTool' => false] as $t => $readOnly) {
+        $toolSrc = (string) file_get_contents($root . "/src/Mcp/Tools/{$t}.php");
+        if (str_contains($mcpK, "        {$t}::class,") && str_contains($mcpK, "use CipiApi\\Mcp\\Tools\\{$t};") && str_contains($toolSrc, '#[IsReadOnly]') === $readOnly) { $toolsK++; }
+    }
+    ok($toolsK === 4 && substr_count($mcpK, 'Tool::class,') <= 150, 'MCP: AppDeployKeyShow and DbUninstallPlan read-only, AppDeployKeyRegenerate and DbUninstall not; all on one page');
+    $specK = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    $scK = $specK['components']['schemas'] ?? [];
+    ok(is_array($specK) && $specK['info']['version'] === '1.62.0' && isset($specK['paths']['/apps/{name}/deploy-key']['get'], $specK['paths']['/apps/{name}/deploy-key/regenerate']['post'], $specK['paths']['/dbs/engines/{engine}/uninstall']['get'], $specK['paths']['/dbs/engines/{engine}/uninstall']['post'],
+        $scK['DeployKey']['properties']['where'], $scK['DeployKeyRegenerateError']['properties']['forge_refused'], $scK['DbUninstallPlan']['properties']['remove'], $scK['DbUninstallRequest']['properties']['no_dump'], $scK['JobResultDbUninstall']['properties']['data_kept'],
+        $scK['DbEnginesResponse']['properties']['data']['properties']['local'], $scK['DeployVerboseRequest']['properties']['verbose'], $specK['paths']['/apps/{name}/deploy']['post']['requestBody'], $specK['paths']['/apps/{name}/deploy/rollback']['post']['requestBody'])
+        && $scK['DbUninstallRequest']['required'] === ['action'] && ! isset($scK['DeployKey']['properties']['private_key']), 'OpenAPI 1.62.0: the paths and schemas');
+    $clK = (string) file_get_contents($root . '/CHANGELOG.md'); $rdK = (string) file_get_contents($root . '/README.md');
+    ok(str_contains($clK, '## [1.62.0] - 2026-12-17') && str_contains($clK, 'For Cipi 5.34.0') && str_contains($rdK, '/api/apps/{name}/deploy-key/regenerate') && str_contains($rdK, '/api/dbs/engines/{engine}/uninstall') && str_contains($rdK, '`AppDeployKeyShow`') && str_contains($rdK, '`DbUninstall`'), 'CHANGELOG and README say it');
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);
