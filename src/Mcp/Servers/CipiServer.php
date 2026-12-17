@@ -61,6 +61,8 @@ use CipiApi\Mcp\Tools\FirewallStatusTool;
 use CipiApi\Mcp\Tools\ZtStatusTool;
 use CipiApi\Mcp\Tools\AppDeployConfigShowTool;
 use CipiApi\Mcp\Tools\AppDeployConfigUpdateTool;
+use CipiApi\Mcp\Tools\AppDeployKeyRegenerateTool;
+use CipiApi\Mcp\Tools\AppDeployKeyShowTool;
 use CipiApi\Mcp\Tools\AppDeployRollbackTool;
 use CipiApi\Mcp\Tools\AppDeployTool;
 use CipiApi\Mcp\Tools\AppDeployUnlockTool;
@@ -98,6 +100,8 @@ use CipiApi\Mcp\Tools\DbEnginesTool;
 use CipiApi\Mcp\Tools\DbListTool;
 use CipiApi\Mcp\Tools\DbPasswordTool;
 use CipiApi\Mcp\Tools\DbRestoreTool;
+use CipiApi\Mcp\Tools\DbUninstallPlanTool;
+use CipiApi\Mcp\Tools\DbUninstallTool;
 use CipiApi\Mcp\Tools\IpWhitelistShowTool;
 use CipiApi\Mcp\Tools\JobShowTool;
 use CipiApi\Mcp\Tools\FrankenPhpStatusTool;
@@ -130,7 +134,7 @@ use Laravel\Mcp\Server;
 
 #[Name('Cipi Server')]
 #[Version('1.8.0')]
-#[Instructions('Cipi server management: apps (Laravel, WordPress, Symfony, Laravel Rust, Node, custom) with an environment label each (production, staging, …), the server\'s own wildcard domain (read-only here), the Git webhook of an app (who answers a push, automatic deploys on or off), previews of a branch (an app of its own under the server\'s domain, removed with the branch), aliases, www redirects, app/path redirects, prefix proxies, databases (MariaDB/PostgreSQL), resource and soft disk limits, disk usage (server, apps, databases), cipi.yml (plan, apply, auto-apply after deploy; cipi-<env>.yml per environment), SSL (HTTP-01 or Cloudflare DNS-01 / wildcard; the ACME CA and the trusted CAs of a private network, read-only here), Meilisearch, deploy audit, monitor, the firewall (UFW, fail2ban, CrowdSec — read-only here), the nginx page cache of an app (on disk or in memory), the WordPress object cache of an app (read-only here), the PHP of an Octane app, Valkey per app (read-only here), jobs, logs, and server status. Requires mcp-access token ability only.')]
+#[Instructions('Cipi server management: apps (Laravel, WordPress, Symfony, Laravel Rust, Node, custom) with an environment label each (production, staging, …), the server\'s own wildcard domain (read-only here), the Git webhook of an app (who answers a push, automatic deploys on or off), the deploy key of an app (shown, made again), previews of a branch (an app of its own under the server\'s domain, removed with the branch), aliases, www redirects, app/path redirects, prefix proxies, databases (MariaDB/PostgreSQL; a database server replaced or removed, for apps that read theirs elsewhere), resource and soft disk limits, disk usage (server, apps, databases), cipi.yml (plan, apply, auto-apply after deploy; cipi-<env>.yml per environment), SSL (HTTP-01 or Cloudflare DNS-01 / wildcard; the ACME CA and the trusted CAs of a private network, read-only here), Meilisearch, deploy audit, monitor, the firewall (UFW, fail2ban, CrowdSec — read-only here), the nginx page cache of an app (on disk or in memory), the WordPress object cache of an app (read-only here), the PHP of an Octane app, Valkey per app (read-only here), jobs, logs, and server status. Requires mcp-access token ability only.')]
 class CipiServer extends Server
 {
     /**
@@ -167,6 +171,8 @@ class CipiServer extends Server
         AppDeployTool::class,
         AppDeployRollbackTool::class,
         AppDeployUnlockTool::class,
+        AppDeployKeyShowTool::class,
+        AppDeployKeyRegenerateTool::class,
         AppSuspendTool::class,
         AppUnsuspendTool::class,
         AppFixPermissionsTool::class,
@@ -243,6 +249,8 @@ class CipiServer extends Server
         DbBackupTool::class,
         DbRestoreTool::class,
         DbPasswordTool::class,
+        DbUninstallPlanTool::class,
+        DbUninstallTool::class,
         SslInstallTool::class,
         SslForceTool::class,
         SslDnsListTool::class,

@@ -37,6 +37,7 @@ class CipiOutputParser
             'db-restore' => $this->parseDbRestore($plain),
             'db-password' => $this->parseDbPassword($plain),
             'db-install' => $this->parseDbInstall($plain),
+            'db-uninstall' => $this->parseDbUninstall($plain),
             'php-install' => $this->parsePhpInstall($plain),
             'php-remove' => $this->parsePhpRemove($plain),
             'service-restart' => $this->parseServiceRestart($plain),
@@ -296,6 +297,42 @@ class CipiOutputParser
         }
 
         return null;
+    }
+
+    /**
+     * `cipi db uninstall <server> --remove|--switch --yes --json` (Cipi
+     * 5.34.0): the steps come first (the CLI prints them on standard error,
+     * and a job keeps both), the answer is the JSON object at the end.
+     * `action` is removed, switched or unchanged. Null when there is none: a
+     * refusal, read as the error it is.
+     */
+    protected function parseDbUninstall(string $text): ?array
+    {
+        $d = CipiSslCaService::lastJson(trim($text));
+        if (! is_array($d) || ! is_string($d['action'] ?? null) || ! is_string($d['engine'] ?? null)) {
+            return null;
+        }
+        $str = fn (string $k): ?string => is_string($d[$k] ?? null) && $d[$k] !== '' ? $d[$k] : null;
+        $strings = fn (string $k): array => array_values(array_filter((array) ($d[$k] ?? []), fn ($v) => is_string($v) && $v !== ''));
+        $result = [
+            'engine' => $d['engine'],
+            'action' => $d['action'],
+            'server' => $str('server'),
+            'installed' => (bool) ($d['installed'] ?? false),
+        ];
+        if ($d['action'] !== 'removed') {
+            return $result + ['from' => $str('from')];
+        }
+
+        return $result + [
+            'databases' => $strings('databases'),
+            'dumps' => $str('dumps'),
+            'data_kept' => $str('data_kept'),
+            'apps_local' => $strings('apps_local'),
+            'apps_elsewhere' => $strings('apps_elsewhere'),
+            'default' => $str('default'),
+            'engines' => $strings('engines'),
+        ];
     }
 
     /** `cipi package install <id> --yes` (Cipi 5.14.0): which entry, and whether it was already there. */

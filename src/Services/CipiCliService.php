@@ -334,6 +334,14 @@ class CipiCliService
         // panel itself) and its hash chain — read-only.
         'audit list ',
         'audit verify ',
+        // Cipi CLI ≥ 5.34.0: the deploy key of an app — read (--json: the
+        // public key only) and made again (--regenerate --yes, --manual when
+        // the Git provider is not to be asked); a database server replaced or
+        // removed (`db uninstall <server> --plan|--switch|--remove`, with
+        // --yes: the client asks first). Deployer's verbosity on a deploy
+        // (`deploy <app> -v|-vv|-vvv`) is under 'deploy ' above.
+        'app deploy-key ',
+        'db uninstall ',
     ];
 
     /**

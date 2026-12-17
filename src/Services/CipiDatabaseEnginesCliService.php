@@ -24,7 +24,12 @@ class CipiDatabaseEnginesCliService
      * for the engine "mariadb" (cipi db switch), and `label` its name. The
      * engine id stays "mariadb" either way.
      *
-     * @return array{default: string|null, engines: list<array{engine: string, status: string, port: int|null, default: bool, server: string, label: string}>}
+     * `local` (Cipi 5.34.0) is false when no database server is installed on
+     * the machine — the apps read theirs elsewhere (RDS), after `cipi db
+     * uninstall`. An older core does not say: it is then whether an engine
+     * is installed.
+     *
+     * @return array{default: string|null, local: bool, engines: list<array{engine: string, status: string, port: int|null, default: bool, server: string, label: string}>}
      */
     public function list(): array
     {
@@ -49,7 +54,11 @@ class CipiDatabaseEnginesCliService
                 ];
             }
 
-            return ['default' => isset($decoded['default']) ? (string) $decoded['default'] : null, 'engines' => $engines];
+            return [
+                'default' => isset($decoded['default']) ? (string) $decoded['default'] : null,
+                'local' => is_bool($decoded['local'] ?? null) ? $decoded['local'] : self::anyInstalled($engines),
+                'engines' => $engines,
+            ];
         }
 
         $result = $this->cli->run('db engines');
@@ -62,9 +71,24 @@ class CipiDatabaseEnginesCliService
 
         $parsed = $this->parser->parse('db-engines', $result['output'], true);
 
+        $engines = is_array($parsed) && is_array($parsed['engines'] ?? null) ? $parsed['engines'] : [];
+
         return [
             'default' => is_array($parsed) ? ($parsed['default'] ?? null) : null,
-            'engines' => is_array($parsed) && is_array($parsed['engines'] ?? null) ? $parsed['engines'] : [],
+            'local' => self::anyInstalled($engines),
+            'engines' => $engines,
         ];
+    }
+
+    /** @param  list<array<string, mixed>>  $engines */
+    protected static function anyInstalled(array $engines): bool
+    {
+        foreach ($engines as $e) {
+            if (($e['status'] ?? null) === 'installed') {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

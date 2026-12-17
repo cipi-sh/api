@@ -2,6 +2,33 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.62.0] - 2026-12-17
+
+For Cipi 5.34.0: the deploy key of an app, shown and made again — also when the Git provider's token may not manage the repository (`cipi app deploy-key`); Deployer's verbosity on a deploy (`cipi deploy <app> -v|-vv|-vvv`); and a database server replaced or removed (`cipi db uninstall`), for a server whose apps read their database elsewhere.
+
+### Added
+
+- **The deploy key of an app** (Cipi 5.34.0+):
+  - `GET /api/apps/{name}/deploy-key` (ability `apps-view` or `deploy-manage`): `public_key`, `type`, `fingerprint`, `repository`, `branch`, `public_repository`, `needed`, `provider`, `provider_label`, `token` (the server has that provider's token), `registered` and `key_id` (Cipi put the key on the repository), `title`, and `where` — where to add it by hand. Never the private key.
+  - `POST /api/apps/{name}/deploy-key/regenerate` (ability `deploy-manage`; `manual` optional) makes a new key in place of the app's. With the provider's token the new key is put on the repository first and the old one removed: the answer adds `regenerated`, `manual`, `previous_fingerprint`, `previous_removed`, `repository_access` (`ok`, `nobranch`, `denied` or null), `repository_error`, `forge_error`, and a `message`.
+  - When the provider does not take the key — HTTP 404 for a token that may not manage that repository's deploy keys — nothing changed, and the answer is `422` with the CLI's reason in `error`, `forge_refused: true` and `hint: "manual"`.
+  - `manual: true` is the way on: the provider is not asked, the key is made, and it is the person's to add to the repository (`registered: false`, `where`). Deploys of the app fail until it is there.
+  - Another refusal — a deploy of the app is running — is `422` with `forge_refused: false`. Both routes are synchronous; the client asks the person before a regeneration (`--yes` is always sent).
+- **Deployer's verbosity on a deploy** (ability `deploy-manage`, Cipi 5.34.0+): `POST /api/apps/{name}/deploy` and `POST /api/apps/{name}/deploy/rollback` take `verbose`, 0 to 3 — `-v`, `-vv`, `-vvv`. What Deployer says more is in the job's output and in the deploy log, so a deploy that waits says on which command. The flag is written by the API from the level: anything that is not 0, 1, 2 or 3 is `422`.
+- **A database server replaced or removed** (ability `dbs-manage`, Cipi 5.34.0+):
+  - `GET /api/dbs/engines/{engine}/uninstall` is the plan (`cipi db uninstall <server> --plan --json`) and changes nothing: `databases`, `registry`, `apps` and where each reads its database, `apps_local` (they stop working if the server is removed), `apps_elsewhere`, `switch` (`to`, `label`, `possible`; null for PostgreSQL), `remove` (`needs_force`, `default_after`, `engines_after`), `answers`.
+  - `POST /api/dbs/engines/{engine}/uninstall` (`action`: `remove` or `switch`; `force` and `no_dump` with `remove`) is an async job, `db-uninstall`. `switch` replaces MariaDB with MySQL or back, on a server with no databases on port 3306. `remove` takes the server off the machine: a last dump of every database is kept unless `no_dump`, the data directory is moved aside, the command-line client stays.
+  - `{engine}` is `mariadb`, `mysql` or `pgsql`. `mariadb` is also the engine id of port 3306: it is taken as the server that runs there, so a client that knows engine ids only can send it.
+  - What the plan refuses is `422` before a job is queued: an app still reads the server and no `force`, the server does not answer and no `no_dump`, a switch with databases on the port, an engine that is not installed, `force` or `no_dump` with `switch`. `409` while a database server is being installed or uninstalled. The CLI checks again in the job.
+  - The job's `result` is the CLI's answer: `engine`, `action` (`removed`, `switched`, `unchanged`), `server`, `installed`; for a removal `databases`, `dumps`, `data_kept`, `apps_local`, `apps_elsewhere`, `default`, `engines`; for a switch `from`. A removal has two hours, like a deploy (`CipiJobTimeout::isDbUninstall`).
+  - `GET /api/dbs/engines` has `local`: false when no database server is installed on the machine. On an older core it is whether an engine is installed.
+- **MCP**: `AppDeployKeyShow` (read-only), `AppDeployKeyRegenerate` (`manual`), `DbUninstallPlan` (read-only), `DbUninstall` (`action`, `force`, `no_dump`). `AppDeploy` and `AppDeployRollback` take `verbose`.
+- The CLI allow-list has `app deploy-key ` and `db uninstall `; `deploy <app> -v` is under `deploy `. An older core gets `503` for the deploy key, the uninstall, and a `verbose` above 0 — it would drop the option without a word — and is told which version it needs.
+
+### Changed
+
+- A deploy with `verbose` keeps the two hours of a deploy (`CipiJobTimeout::isDeploy` reads `deploy <app> -vvv` as one), and the note of a job the worker stopped still names the app.
+
 ## [1.61.0] - 2026-12-15
 
 For Cipi 5.33.0: the certificate authorities of a private network — the CAs of your own the server trusts (`cipi ssl trust`), and the ACME server new certificates are asked of (`cipi ssl acme`).

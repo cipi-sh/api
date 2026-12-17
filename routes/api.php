@@ -20,6 +20,7 @@ use CipiApi\Http\Controllers\BasicAuthController;
 use CipiApi\Http\Controllers\DbController;
 use CipiApi\Http\Controllers\DeployConfigController;
 use CipiApi\Http\Controllers\DeployController;
+use CipiApi\Http\Controllers\DeployKeyController;
 use CipiApi\Http\Controllers\DiskController;
 use CipiApi\Http\Controllers\EnvController;
 use CipiApi\Http\Controllers\FirewallController;
@@ -221,6 +222,10 @@ Route::prefix('api')->middleware(['cipi.audit', 'cipi.ip', 'auth:sanctum'])->gro
     Route::post('/apps/{name}/deploy', [DeployController::class, 'deploy'])->middleware('ability:deploy-manage');
     Route::post('/apps/{name}/deploy/rollback', [DeployController::class, 'rollback'])->middleware('ability:deploy-manage');
     Route::post('/apps/{name}/deploy/unlock', [DeployController::class, 'unlock'])->middleware('ability:deploy-manage');
+    // Cipi CLI ≥ 5.34.0: the deploy key of an app — the public key, where it goes, whether Cipi put it on
+    // the repository — and a new one in its place (`manual`: the Git provider is not asked). Synchronous.
+    Route::get('/apps/{name}/deploy-key', [DeployKeyController::class, 'show'])->middleware('ability:apps-view,deploy-manage');
+    Route::post('/apps/{name}/deploy-key/regenerate', [DeployKeyController::class, 'regenerate'])->middleware('ability:deploy-manage');
     Route::get('/apps/{name}/deploy/audit', [DeployController::class, 'audit'])->middleware('ability:deploy-manage');
     // Cipi CLI ≥ 5.8.4: is a deploy running now (whoever started it)? 503 on an older core.
     Route::get('/apps/{name}/deploy/status', [DeployController::class, 'status'])->middleware('ability:deploy-manage');
@@ -248,6 +253,9 @@ Route::prefix('api')->middleware(['cipi.audit', 'cipi.ip', 'auth:sanctum'])->gro
     // Databases
     Route::get('/dbs/engines', [DbController::class, 'engines'])->middleware('ability:dbs-view');
     Route::post('/dbs/engines/install', [DbController::class, 'installEngine'])->middleware('ability:dbs-manage');
+    // Cipi CLI ≥ 5.34.0: a database server replaced (MariaDB ⇄ MySQL) or removed — the plan first, then the job.
+    Route::get('/dbs/engines/{engine}/uninstall', [DbController::class, 'uninstallPlan'])->middleware('ability:dbs-manage');
+    Route::post('/dbs/engines/{engine}/uninstall', [DbController::class, 'uninstallEngine'])->middleware('ability:dbs-manage');
     Route::get('/dbs', [DbController::class, 'list'])->middleware('ability:dbs-view');
     Route::post('/dbs', [DbController::class, 'create'])->middleware('ability:dbs-create');
     // Dump upload in chunks, then POST /dbs/{name}/restore with upload_id (Cipi CLI ≥ 5.9.0)
