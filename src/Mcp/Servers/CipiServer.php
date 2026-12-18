@@ -166,6 +166,17 @@ use CipiApi\Mcp\Tools\WordpressUpdateTool;
 use CipiApi\Mcp\Tools\WordpressRollbackTool;
 use CipiApi\Mcp\Tools\DockerListTool;
 use CipiApi\Mcp\Tools\DockerAddTool;
+use CipiApi\Mcp\Tools\MailerStatusTool;
+use CipiApi\Mcp\Tools\MailerCheckTool;
+use CipiApi\Mcp\Tools\MailerDomainsTool;
+use CipiApi\Mcp\Tools\MailerDomainShowTool;
+use CipiApi\Mcp\Tools\MailerQueueTool;
+use CipiApi\Mcp\Tools\MailerLogTool;
+use CipiApi\Mcp\Tools\StorageStatusTool;
+use CipiApi\Mcp\Tools\StorageBucketsTool;
+use CipiApi\Mcp\Tools\StorageBucketCreateTool;
+use CipiApi\Mcp\Tools\StorageBucketShowTool;
+use CipiApi\Mcp\Tools\StorageLinkTool;
 use CipiApi\Mcp\Tools\EncryptionStatusTool;
 use Laravel\Mcp\Server\Attributes\Instructions;
 use Laravel\Mcp\Server\Attributes\Name;
@@ -174,14 +185,14 @@ use Laravel\Mcp\Server;
 
 #[Name('Cipi Server')]
 #[Version('1.9.0')]
-#[Instructions('Cipi server management: apps (Laravel, WordPress, Symfony, Laravel Rust, Node, custom) with an environment label each (production, staging, …), the server\'s own wildcard domain (read-only here), the Git webhook of an app (who answers a push, automatic deploys on or off), the deploy key of an app (shown, made again), previews of a branch (an app of its own under the server\'s domain, removed with the branch), aliases, www redirects, app/path redirects, prefix proxies, databases (MariaDB/PostgreSQL; a database server replaced or removed, for apps that read theirs elsewhere), resource and soft disk limits, disk usage (server, apps, databases), cipi.yml (plan, apply, auto-apply after deploy; cipi-<env>.yml per environment), SSL (HTTP-01 or Cloudflare DNS-01 / wildcard; the ACME CA and the trusted CAs of a private network, read-only here), Meilisearch, deploy audit, monitor, the firewall (UFW, fail2ban, CrowdSec — read-only here), the nginx page cache of an app (on disk or in memory), the WordPress object cache of an app (read-only here), the PHP of an Octane app, Valkey per app (read-only here), jobs, logs, and server status. With Cipi 6: Shield per app (rate limits, IP rules, blocked paths, bots) and its WAF, the Security Scanner (scans without the pentest profile, reports, the register of issues, errors from the logs), balancers (shown, changed, a backend drained for a deploy), the Optimizer (rules shown, previewed on a page, applied), traffic and analytics per app, point-in-time recovery of a database (always into a new one), the slow query digest, WordPress updates with a snapshot and rollback, Docker services from presets, the state of encryption at rest (read-only here). Requires mcp-access token ability only.')]
+#[Instructions('Cipi server management: apps (Laravel, WordPress, Symfony, Laravel Rust, Node, custom) with an environment label each (production, staging, …), the server\'s own wildcard domain (read-only here), the Git webhook of an app (who answers a push, automatic deploys on or off), the deploy key of an app (shown, made again), previews of a branch (an app of its own under the server\'s domain, removed with the branch), aliases, www redirects, app/path redirects, prefix proxies, databases (MariaDB/PostgreSQL; a database server replaced or removed, for apps that read theirs elsewhere), resource and soft disk limits, disk usage (server, apps, databases), cipi.yml (plan, apply, auto-apply after deploy; cipi-<env>.yml per environment), SSL (HTTP-01 or Cloudflare DNS-01 / wildcard; the ACME CA and the trusted CAs of a private network, read-only here), Meilisearch, deploy audit, monitor, the firewall (UFW, fail2ban, CrowdSec — read-only here), the nginx page cache of an app (on disk or in memory), the WordPress object cache of an app (read-only here), the PHP of an Octane app, Valkey per app (read-only here), jobs, logs, and server status. With Cipi 6: Shield per app (rate limits, IP rules, blocked paths, bots) and its WAF, the Security Scanner (scans without the pentest profile, reports, the register of issues, errors from the logs), balancers (shown, changed, a backend drained for a deploy), the Optimizer (rules shown, previewed on a page, applied), traffic and analytics per app, point-in-time recovery of a database (always into a new one), the slow query digest, WordPress updates with a snapshot and rollback, Docker services from presets, the mail service (its state, the checks of the server and of each domain\'s DNS, the queue, the delivery log — read-only here), the S3 storage (buckets shown and created, an app linked to one), the state of encryption at rest (read-only here). Requires mcp-access token ability only.')]
 class CipiServer extends Server
 {
     /**
      * Laravel MCP paginates tools/list (default 15). Cursor does not fetch further pages,
      * so expose all Cipi tools in a single list response. Keep it above the number of
      * tools below: at 80, with 92 of them, the last twelve were never listed (1.44.0).
-     * 150 since 1.60.0 (AwsData was the 120th); 220 since 1.63.0 (Cipi 6: 165 tools).
+     * 150 since 1.60.0 (AwsData was the 120th); 220 since 1.63.0 (Cipi 6: 176 tools).
      */
     public int $defaultPaginationLength = 220;
 
@@ -353,6 +364,17 @@ class CipiServer extends Server
         WordpressRollbackTool::class,
         DockerListTool::class,
         DockerAddTool::class,
+        MailerStatusTool::class,
+        MailerCheckTool::class,
+        MailerDomainsTool::class,
+        MailerDomainShowTool::class,
+        MailerQueueTool::class,
+        MailerLogTool::class,
+        StorageStatusTool::class,
+        StorageBucketsTool::class,
+        StorageBucketCreateTool::class,
+        StorageBucketShowTool::class,
+        StorageLinkTool::class,
         EncryptionStatusTool::class,
     ];
 }

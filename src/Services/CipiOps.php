@@ -39,8 +39,10 @@ namespace CipiApi\Services;
  *
  * What is not here is not reachable: no entry runs `cipi encryption` beyond
  * its status, `cipi waf uninstall`, `cipi ssh port <n> --now`, `cipi logs
- * forward syslog|off`, a Docker image that is not a preset, or `cipi db pitr
- * off --purge` — and {@see CipiCliService} refuses them whatever asks.
+ * forward syslog|off`, a Docker image that is not a preset, `cipi db pitr
+ * off --purge`, `cipi mailer uninstall`, or `cipi storage export|import|
+ * uninstall` and a storage key's secret after it was made — and
+ * {@see CipiCliService} refuses them whatever asks.
  */
 final class CipiOps
 {
@@ -91,6 +93,20 @@ final class CipiOps
         'token' => ['/^[A-Za-z0-9_-]{16,128}$/', 'a token'],
         'category' => ['/^[a-z-]{2,20}$/', 'a category: errors, exposure, dependencies…'],
         'setting' => ['/^[A-Za-z0-9_][A-Za-z0-9_:.-]{0,31}$/', 'a setting\'s value: one word'],
+        'maildomain' => ['/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/', 'a domain, in lower case (example.com)'],
+        'mailuser' => ['/^[a-z0-9][a-z0-9._-]{0,62}@[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/', 'a user of the mail service: name@domain, in lower case'],
+        'address' => ['/^[A-Za-z0-9][A-Za-z0-9._%+-]{0,63}@[A-Za-z0-9]([A-Za-z0-9.-]{1,251}[A-Za-z0-9])$/', 'an email address'],
+        'selector' => ['/^[a-z0-9]{1,32}$/', 'a DKIM selector: lower-case letters and digits'],
+        'queueid' => ['/^[0-9A-Za-z]{6,20}$/', 'a message\'s id in the queue'],
+        'login' => ['/^[A-Za-z0-9_][^\s:\x00-\x1f\x7f]{0,199}$/u', 'a user name: no space, no colon'],
+        'secret' => ['/^[^\x00-\x1f\x7f]{1,500}$/u', 'one line, 500 characters at most'],
+        'bucket' => ['/^[a-z0-9]([a-z0-9-]|\.(?!\.)){1,61}[a-z0-9]$/', 'a bucket\'s name: 3 to 63 lower-case letters, digits, - and .'],
+        'storagekey' => ['/^(GK[0-9a-f]{24}|[a-z0-9][a-z0-9._-]{0,62})$/', 'a storage key: its name, or its id (GK…)'],
+        'keyname' => ['/^[a-z0-9][a-z0-9._-]{0,62}$/', 'a key\'s name: lower-case letters, digits, . _ -'],
+        'quota' => ['/^([1-9]\d{0,6}[MGT]|none)$/', 'a size — 500M, 5G, 1T — or none'],
+        'count' => ['/^([1-9]\d{0,11}|none)$/', 'a number, or none'],
+        'origin' => ['/^(\*|https?:\/\/[A-Za-z0-9.*-]{1,253}(:\d{1,5})?)$/', 'an origin: https://app.example.com'],
+        'prefix' => ['/^[A-Za-z0-9._\/][A-Za-z0-9._\/-]{0,199}$/', 'the start of the objects\' names: tmp/, exports/2026'],
     ];
 
     private const RANGES_SHORT = 'enum:1h|6h|24h|7d|30d';
@@ -102,7 +118,7 @@ final class CipiOps
         static $ops = null;
 
         return $ops ??= self::shield() + self::secscan() + self::balancer() + self::optimizer()
-            + self::traffic() + self::databases() + self::wordpress() + self::docker() + self::server();
+            + self::traffic() + self::databases() + self::wordpress() + self::docker() + self::mailer() + self::storage() + self::server();
     }
 
     /** @return array<string, mixed>|null */
@@ -457,6 +473,142 @@ final class CipiOps
             'docker.remove' => ['route' => ['DELETE', '/docker/services/{service}'], 'ability' => 'docker-manage', 'job' => 'docker-remove',
                 'cmd' => ['docker', 'remove', '@service', ['--purge', 'purge'], '--yes'], 'in' => ['service' => 'service', 'purge' => 'bool'], 'what' => $what,
                 'doc' => 'Remove a service. Its data stays, unless purge.'],
+        ];
+    }
+
+    private static function mailer(): array
+    {
+        $what = 'Cipi Mailer';
+        $v = 'mailer-view';
+        $m = 'mailer-manage';
+
+        return [
+            'mailer.status' => ['route' => ['GET', '/mailer'], 'ability' => $v, 'cmd' => ['mailer', 'status', '--json'], 'what' => $what,
+                'doc' => 'The mail service: installed, running, its name and ports, who may reach them, the relay, how many domains and users, the queue, what was sent today.', 'mcp' => 'MailerStatus'],
+            'mailer.check' => ['route' => ['GET', '/mailer/check'], 'ability' => $v, 'cmd' => ['mailer', 'check', '?domain', '--json'], 'in' => ['domain' => 'maildomain'], 'what' => $what,
+                'doc' => 'Can this server deliver — outbound port 25, its name, reverse DNS, certificate, blocklists — and is each domain\'s DNS right: SPF, DKIM, DMARC, with the record to publish.', 'mcp' => 'MailerCheck'],
+            'mailer.install' => ['route' => ['POST', '/mailer/install'], 'ability' => $m, 'job' => 'mailer-install',
+                'cmd' => ['mailer', 'install', ['--hostname=', 'hostname'], ['--port=', 'port'], ['--implicit=', 'implicit']],
+                'in' => ['hostname' => 'maildomain', 'port' => 'int:26:65535', 'implicit' => 'setting'], 'need' => ['hostname'], 'what' => $what,
+                'doc' => 'Install the mail service (send-only Postfix, OpenDKIM): the name it answers with, the port clients sign in on (587), the implicit-TLS port (465, or off).'],
+            'mailer.port' => ['route' => ['PUT', '/mailer/port'], 'ability' => $m, 'out' => 'text', 'cmd' => ['mailer', 'port', '@port', ['--implicit=', 'implicit']],
+                'in' => ['port' => 'int:26:65535', 'implicit' => 'setting'], 'what' => $what,
+                'doc' => 'The port clients sign in on — another one where a provider blocks 587 — and the implicit-TLS port (a number, or off). Delivery to the recipients is always their port 25.'],
+            'mailer.access' => ['route' => ['PUT', '/mailer/access'], 'ability' => $m, 'out' => 'text', 'cmd' => ['mailer', 'access', '@addresses'], 'in' => ['addresses' => 'args:cidr'], 'what' => $what,
+                'doc' => 'Only these addresses and networks reach the sign-in ports.'],
+            'mailer.access.open' => ['route' => ['DELETE', '/mailer/access'], 'ability' => $m, 'out' => 'text', 'cmd' => ['mailer', 'access', 'open'], 'what' => $what,
+                'doc' => 'The sign-in ports are reached from anywhere (a user name, a password and TLS are still asked).'],
+            'mailer.power' => ['route' => ['PUT', '/mailer/enabled'], 'ability' => $m, 'out' => 'text', 'cmd' => ['mailer', ['on|off', 'enabled']], 'in' => ['enabled' => 'bool'], 'what' => $what,
+                'doc' => 'Close or reopen its ports. Domains, users and keys are kept; what is in the queue is still delivered.'],
+            'mailer.tls' => ['route' => ['POST', '/mailer/tls'], 'ability' => $m, 'job' => 'mailer-tls', 'cmd' => ['mailer', 'tls'], 'what' => $what,
+                'doc' => 'A Let\'s Encrypt certificate for the service\'s name (it has to point to this server).'],
+            'mailer.domains' => ['route' => ['GET', '/mailer/domains'], 'ability' => $v, 'cmd' => ['mailer', 'domain', 'list', '--json'], 'what' => $what,
+                'doc' => 'The domains mail is sent for: selector, daily limit, sent today, users.', 'mcp' => 'MailerDomains'],
+            'mailer.domain.add' => ['route' => ['POST', '/mailer/domains'], 'ability' => $m,
+                'cmd' => ['mailer', 'domain', 'add', '@domain', ['--limit=', 'limit'], ['--selector=', 'selector'], '--json'],
+                'in' => ['domain' => 'maildomain', 'limit' => 'int:0:9999999', 'selector' => 'selector'], 'what' => $what,
+                'doc' => 'Add a domain: its DKIM key is made, and its first user (smtp@domain). The answer holds the DNS records to publish and that user\'s password — shown this once.'],
+            'mailer.domain.show' => ['route' => ['GET', '/mailer/domains/{domain}'], 'ability' => $v, 'cmd' => ['mailer', 'domain', 'show', '@domain', '--json'], 'in' => ['domain' => 'maildomain'], 'what' => $what,
+                'doc' => 'A domain: its users, and each DNS record — SPF, DKIM, DMARC — with what to publish and whether it is there.', 'mcp' => 'MailerDomainShow'],
+            'mailer.domain.limit' => ['route' => ['PUT', '/mailer/domains/{domain}/limit'], 'ability' => $m, 'out' => 'text', 'cmd' => ['mailer', 'domain', 'limit', '@domain', '@limit'],
+                'in' => ['domain' => 'maildomain', 'limit' => 'int:0:9999999'], 'what' => $what, 'doc' => 'How many messages a day a domain may send (0: no limit).'],
+            'mailer.domain.rotate' => ['route' => ['POST', '/mailer/domains/{domain}/rotate'], 'ability' => $m, 'cmd' => ['mailer', 'domain', 'rotate', '@domain', '--json'], 'in' => ['domain' => 'maildomain'], 'what' => $what,
+                'doc' => 'A new DKIM key under a new selector. The answer holds the record to publish; the old one can go in a few days.'],
+            'mailer.domain.remove' => ['route' => ['DELETE', '/mailer/domains/{domain}'], 'ability' => $m, 'out' => 'text', 'cmd' => ['mailer', 'domain', 'remove', '@domain', '--yes'], 'in' => ['domain' => 'maildomain'], 'what' => $what,
+                'doc' => 'Remove a domain, its users and its DKIM key.'],
+            'mailer.users' => ['route' => ['GET', '/mailer/users'], 'ability' => $v, 'cmd' => ['mailer', 'user', 'list', '--json'], 'what' => $what,
+                'doc' => 'The users that sign in: domain, daily limit, sent today. Never a password.'],
+            'mailer.user.add' => ['route' => ['POST', '/mailer/users'], 'ability' => $m, 'cmd' => ['mailer', 'user', 'add', '@user', ['--limit=', 'limit'], '--json'],
+                'in' => ['user' => 'mailuser', 'limit' => 'int:0:9999999'], 'what' => $what,
+                'doc' => 'A user of a domain already added. It sends from addresses of its own domain and no other. The answer holds its password — shown this once.'],
+            'mailer.user.password' => ['route' => ['POST', '/mailer/users/{user}/password'], 'ability' => $m, 'cmd' => ['mailer', 'user', 'password', '@user', '--json'], 'in' => ['user' => 'mailuser'], 'what' => $what,
+                'doc' => 'A new password for a user: the old one stops working. Shown this once.'],
+            'mailer.user.remove' => ['route' => ['DELETE', '/mailer/users/{user}'], 'ability' => $m, 'out' => 'text', 'cmd' => ['mailer', 'user', 'remove', '@user'], 'in' => ['user' => 'mailuser'], 'what' => $what,
+                'doc' => 'A user can no longer sign in.'],
+            'mailer.relay' => ['route' => ['PUT', '/mailer/relay'], 'ability' => $m, 'out' => 'text', 'stdin' => 'password',
+                'cmd' => ['mailer', 'relay', '@host', ['--port=', 'port'], ['--user=', 'user'], '--password-stdin'],
+                'in' => ['host' => 'maildomain', 'port' => 'int:25:65535', 'user' => 'login', 'password' => 'secret'], 'need' => ['user', 'password'], 'what' => $what,
+                'doc' => 'Send everything through a relay (a provider\'s SMTP) — where the server\'s provider blocks outbound port 25. The password travels on standard input, never on a command line.'],
+            'mailer.relay.off' => ['route' => ['DELETE', '/mailer/relay'], 'ability' => $m, 'out' => 'text', 'cmd' => ['mailer', 'relay', 'off'], 'what' => $what,
+                'doc' => 'Mail leaves from this server itself again.'],
+            'mailer.test' => ['route' => ['POST', '/mailer/test'], 'ability' => $m, 'cmd' => ['mailer', 'test', '@from', '@to', '--json'], 'in' => ['from' => 'mailuser', 'to' => 'address'], 'what' => $what,
+                'doc' => 'Send a test message from an address of one of the domains, and say how its delivery went.'],
+            'mailer.queue' => ['route' => ['GET', '/mailer/queue'], 'ability' => $v, 'cmd' => ['mailer', 'queue', '--json'], 'what' => $what,
+                'doc' => 'What waits to be delivered: sender, recipients, the reason of the last attempt.', 'mcp' => 'MailerQueue'],
+            'mailer.queue.flush' => ['route' => ['POST', '/mailer/queue/flush'], 'ability' => $m, 'out' => 'text', 'cmd' => ['mailer', 'queue', 'flush'], 'what' => $what,
+                'doc' => 'Try every waiting message again now.'],
+            'mailer.queue.delete' => ['route' => ['DELETE', '/mailer/queue/{id}'], 'ability' => $m, 'out' => 'text', 'cmd' => ['mailer', 'queue', 'delete', '@id'], 'in' => ['id' => 'queueid'], 'what' => $what,
+                'doc' => 'Delete one message from the queue.'],
+            'mailer.queue.clear' => ['route' => ['DELETE', '/mailer/queue'], 'ability' => $m, 'out' => 'text', 'cmd' => ['mailer', 'queue', 'delete', '--all'], 'what' => $what,
+                'doc' => 'Delete everything from the queue.'],
+            'mailer.log' => ['route' => ['GET', '/mailer/log'], 'ability' => $v, 'cmd' => ['mailer', 'log', ['--lines=', 'lines'], ['--domain=', 'domain'], ['--hours=', 'hours'], '--json'],
+                'in' => ['lines' => 'int:1:2000', 'domain' => 'maildomain', 'hours' => 'int:1:720'], 'what' => $what,
+                'doc' => 'The deliveries: when, from, to, sent / deferred / bounced, the receiving server\'s answer — and totals by domain. No message\'s content is kept.', 'mcp' => 'MailerLog'],
+        ];
+    }
+
+    private static function storage(): array
+    {
+        $what = 'Cipi Storage';
+        $v = 'storage-view';
+        $m = 'storage-manage';
+        $bk = ['bucket' => 'bucket'];
+
+        return [
+            'storage.status' => ['route' => ['GET', '/storage'], 'ability' => $v, 'cmd' => ['storage', 'status', '--json'], 'what' => $what,
+                'doc' => 'The S3 storage of the server (Garage): installed, running, its endpoint, and every bucket — what it holds, its quota, who reaches it, public or not.', 'mcp' => 'StorageStatus'],
+            'storage.install' => ['route' => ['POST', '/storage/install'], 'ability' => $m, 'job' => 'storage-install', 'cmd' => ['storage', 'install'], 'what' => $what,
+                'doc' => 'Install the storage: Garage, one node, S3 on 127.0.0.1:3900 — reached by the apps of the server, and by nothing else until asked.'],
+            'storage.buckets' => ['route' => ['GET', '/storage/buckets'], 'ability' => $v, 'cmd' => ['storage', 'bucket', 'list', '--json'], 'what' => $what,
+                'doc' => 'The buckets and their totals.', 'mcp' => 'StorageBuckets'],
+            'storage.bucket.create' => ['route' => ['POST', '/storage/buckets'], 'ability' => $m, 'out' => 'text',
+                'cmd' => ['storage', 'bucket', 'create', '@name', ['--quota=', 'quota'], ['--max-objects=', 'max_objects']],
+                'in' => ['name' => 'bucket', 'quota' => 'quota', 'max_objects' => 'int:1:999999999999'], 'what' => $what,
+                'doc' => 'A bucket, private: no key reaches it until one is allowed or an app linked.', 'mcp' => 'StorageBucketCreate'],
+            'storage.bucket.show' => ['route' => ['GET', '/storage/buckets/{bucket}'], 'ability' => $v, 'cmd' => ['storage', 'bucket', 'show', '@bucket', '--json'], 'in' => $bk, 'what' => $what,
+                'doc' => 'A bucket: objects, bytes, quota, its apps, its keys and their scopes, lifecycle rules, CORS origins, public or not and on which domain.', 'mcp' => 'StorageBucketShow'],
+            'storage.bucket.quota' => ['route' => ['PUT', '/storage/buckets/{bucket}/quota'], 'ability' => $m, 'out' => 'text',
+                'cmd' => ['storage', 'bucket', 'quota', '@bucket', '@quota', ['--max-objects=', 'max_objects']], 'in' => $bk + ['quota' => 'quota', 'max_objects' => 'count'], 'what' => $what,
+                'doc' => 'The most a bucket may hold: a size (or none), and a number of objects (or none).'],
+            'storage.bucket.delete' => ['route' => ['DELETE', '/storage/buckets/{bucket}'], 'ability' => $m, 'out' => 'text', 'cmd' => ['storage', 'bucket', 'delete', '@bucket', '--yes'], 'in' => $bk, 'what' => $what,
+                'doc' => 'Delete a bucket. It has to be empty: nothing deletes objects on your behalf.'],
+            'storage.keys' => ['route' => ['GET', '/storage/keys'], 'ability' => $v, 'cmd' => ['storage', 'key', 'list', '--json'], 'what' => $what,
+                'doc' => 'The keys and what each may do on each bucket. Never a secret.'],
+            'storage.key.create' => ['route' => ['POST', '/storage/keys'], 'ability' => $m, 'cmd' => ['storage', 'key', 'create', '@name', '--json'], 'in' => ['name' => 'keyname'], 'what' => $what,
+                'doc' => 'A key for something that is not an app of this server. The answer holds its secret — shown this once. It reaches no bucket until allowed.'],
+            'storage.key.show' => ['route' => ['GET', '/storage/keys/{key}'], 'ability' => $v, 'cmd' => ['storage', 'key', 'show', '@key'], 'in' => ['key' => 'storagekey'], 'what' => $what,
+                'doc' => 'A key and its scope on each bucket (the secret is read at the server\'s shell).'],
+            'storage.key.delete' => ['route' => ['DELETE', '/storage/keys/{key}'], 'ability' => $m, 'out' => 'text', 'cmd' => ['storage', 'key', 'delete', '@key', '--yes'], 'in' => ['key' => 'storagekey'], 'what' => $what,
+                'doc' => 'Delete a key: it opens nothing any more.'],
+            'storage.allow' => ['route' => ['PUT', '/storage/buckets/{bucket}/keys/{key}'], 'ability' => $m, 'out' => 'text', 'cmd' => ['storage', 'allow', '@bucket', '@key', ['--scope=', 'scope']],
+                'in' => $bk + ['key' => 'storagekey', 'scope' => 'enum:read|write|read-write|full'], 'what' => $what,
+                'doc' => 'What a key may do on a bucket — read, write, read-write, or full (which also changes the bucket\'s settings). Exactly that scope: what it had and is not in it is taken away.'],
+            'storage.deny' => ['route' => ['DELETE', '/storage/buckets/{bucket}/keys/{key}'], 'ability' => $m, 'out' => 'text', 'cmd' => ['storage', 'deny', '@bucket', '@key'], 'in' => $bk + ['key' => 'storagekey'], 'what' => $what,
+                'doc' => 'A key no longer reaches a bucket.'],
+            'storage.link' => ['route' => ['PUT', '/storage/buckets/{bucket}/apps/{name}'], 'ability' => $m, 'out' => 'text',
+                'cmd' => ['storage', 'link', '@bucket', '@name', ['--scope=', 'scope'], ['--no-env', 'no_env']], 'in' => $bk + ['name' => 'app', 'scope' => 'enum:read|write|read-write', 'no_env' => 'bool'], 'what' => $what,
+                'doc' => 'Give an app a key of its own on a bucket, and AWS_* in its .env. Several apps can share one bucket, each with its own key.', 'mcp' => 'StorageLink'],
+            'storage.unlink' => ['route' => ['DELETE', '/storage/buckets/{bucket}/apps/{name}'], 'ability' => $m, 'out' => 'text', 'cmd' => ['storage', 'unlink', '@bucket', '@name'], 'in' => $bk + ['name' => 'app'], 'what' => $what,
+                'doc' => 'An app no longer reaches a bucket; the other apps on it are untouched.'],
+            'storage.lifecycle' => ['route' => ['PUT', '/storage/buckets/{bucket}/lifecycle'], 'ability' => $m, 'out' => 'text',
+                'cmd' => ['storage', 'lifecycle', '@bucket', ['--expire-days=', 'expire_days'], ['--prefix=', 'prefix'], ['--abort-days=', 'abort_days']],
+                'in' => $bk + ['expire_days' => 'int:1:99999', 'prefix' => 'prefix', 'abort_days' => 'int:1:9999'], 'what' => $what,
+                'doc' => 'Delete objects (all, or those under a prefix) a number of days after they were written, and clean uploads left unfinished. Deleted is deleted: there are no versions.'],
+            'storage.lifecycle.off' => ['route' => ['DELETE', '/storage/buckets/{bucket}/lifecycle'], 'ability' => $m, 'out' => 'text', 'cmd' => ['storage', 'lifecycle', '@bucket', 'off'], 'in' => $bk, 'what' => $what,
+                'doc' => 'A bucket deletes nothing by itself any more.'],
+            'storage.cors' => ['route' => ['PUT', '/storage/buckets/{bucket}/cors'], 'ability' => $m, 'out' => 'text', 'cmd' => ['storage', 'cors', '@bucket', '@origins'], 'in' => $bk + ['origins' => 'args:origin'], 'what' => $what,
+                'doc' => 'The origins whose pages may read and upload straight from the browser.'],
+            'storage.cors.off' => ['route' => ['DELETE', '/storage/buckets/{bucket}/cors'], 'ability' => $m, 'out' => 'text', 'cmd' => ['storage', 'cors', '@bucket', 'off'], 'in' => $bk, 'what' => $what,
+                'doc' => 'A bucket answers no other site\'s scripts.'],
+            'storage.public' => ['route' => ['PUT', '/storage/buckets/{bucket}/public'], 'ability' => $m, 'job' => 'storage-public', 'cmd' => ['storage', 'public', '@bucket', 'on', ['--domain=', 'domain']],
+                'in' => $bk + ['domain' => 'maildomain'], 'need' => ['domain'], 'what' => $what,
+                'doc' => 'Let anyone read a bucket, as a site on a domain that points to this server (HTTPS by Let\'s Encrypt). Reading only: writing still takes a key.'],
+            'storage.public.off' => ['route' => ['DELETE', '/storage/buckets/{bucket}/public'], 'ability' => $m, 'out' => 'text', 'cmd' => ['storage', 'public', '@bucket', 'off'], 'in' => $bk, 'what' => $what,
+                'doc' => 'A bucket is private again: only its keys read it.'],
+            'storage.endpoint' => ['route' => ['PUT', '/storage/endpoint'], 'ability' => $m, 'job' => 'storage-endpoint', 'cmd' => ['storage', 'endpoint', '@domain'], 'in' => ['domain' => 'maildomain'], 'what' => $what,
+                'doc' => 'Put the S3 API on a domain with HTTPS, for other servers. A key is asked, as always.'],
+            'storage.endpoint.off' => ['route' => ['DELETE', '/storage/endpoint'], 'ability' => $m, 'out' => 'text', 'cmd' => ['storage', 'endpoint', 'off'], 'what' => $what,
+                'doc' => 'The S3 API answers this server only.'],
         ];
     }
 

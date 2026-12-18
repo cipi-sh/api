@@ -3039,11 +3039,17 @@ namespace {
         'anonymize' => true, 'before' => '2026-01-01', 'size' => '2G', 'value' => 10, 'days' => 7, 'restart' => true, 'database' => 'shop_db', 'ago' => '15m', 'as' => 'shop_before', 'skip_refused' => true,
         'seconds' => '0.5', 'no_index' => true, 'app' => 'shop', 'db' => 'shop_db', 'what' => 'plugins', 'only' => ['akismet', 'woocommerce'], 'no_snapshot' => false, 'snapshot' => '20261218-090000', 'user' => 'admin',
         'preset' => 'mailpit', 'tag' => 'v1.21', 'memory' => '256m', 'cpus' => '0.5', 'env' => ['TZ' => 'Europe/Rome'], 'service' => 'mail', 'addresses' => ['10.0.0.5', '10.1.0.0/16'], 'header' => 'X-Real-IP',
-        'cdn' => 'bunny', 'url' => 'https://lb.example.com/ips.txt', 'params' => ['aff_id', 'ref'], 'max' => 50];
+        'cdn' => 'bunny', 'url' => 'https://lb.example.com/ips.txt', 'params' => ['aff_id', 'ref'], 'max' => 50,
+        'hostname' => 'mail.example.com', 'implicit' => '465', 'selector' => 'cipi', 'host' => 'smtp.relay.example.com', 'password' => 'p4ss w0rd!', 'hours' => 48,
+        'bucket' => 'media', 'quota' => '5G', 'max_objects' => 100000, 'key' => 'uploads', 'scope' => 'read', 'no_env' => true, 'expire_days' => 30, 'prefix' => 'tmp/', 'abort_days' => 7,
+        'origins' => ['https://app.example.com', 'https://*.example.org']];
     $perOp = ['secscan.set' => ['settings' => ['profile' => 'deep', 'errors' => false]], 'analytics.set' => ['settings' => ['retention' => 12, 'anonymize' => true]], 'secscan.issue' => ['status' => 'false-positive'],
         'secscan.issues' => ['status' => 'open'], 'analytics.show' => ['range' => '30d', 'to' => '2026-11-30'], 'pitr.recover' => ['to' => '2026-12-18 14:30:00', 'ago' => null, 'name' => 'shop_db'],
         'pitr.points' => ['name' => 'shop_db'], 'docker.add' => ['name' => 'mail'], 'balancer.create' => ['name' => 'shoplb', 'method' => 'least-conn'], 'sshport.move' => ['port' => 2222], 'slowlog.digest' => ['range' => 'all'],
-        'waf.top' => ['range' => '24h'], 'traffic.list' => ['range' => '7d'], 'traffic.show' => ['range' => '1h']];
+        'waf.top' => ['range' => '24h'], 'traffic.list' => ['range' => '7d'], 'traffic.show' => ['range' => '1h'],
+        'mailer.user.add' => ['user' => 'news@shop.example.com'], 'mailer.user.password' => ['user' => 'news@shop.example.com'], 'mailer.user.remove' => ['user' => 'news@shop.example.com'], 'mailer.relay' => ['user' => 'apikey', 'port' => 2525],
+        'mailer.test' => ['from' => 'hello@shop.example.com', 'to' => 'someone@example.net'], 'mailer.queue.delete' => ['id' => '4F2B1C0A9D'], 'mailer.port' => ['port' => 2525, 'implicit' => 'off'], 'mailer.install' => ['port' => 587],
+        'storage.bucket.quota' => ['max_objects' => 'none'], 'storage.key.show' => ['key' => 'GK0123456789abcdef01234567']];
     $notAllowed = []; $built = [];
     foreach ($all as $id => $op) {
         $in = array_intersect_key(($perOp[$id] ?? []) + $sample, $op['in'] ?? []);
@@ -3081,6 +3087,29 @@ namespace {
         && $built['realip.cdn'] === "nginx real-ip bunny" && $built['realip.proxy_protocol'] === "nginx real-ip proxy-protocol '10.0.0.5' '10.1.0.0/16' --port=8443" && $built['cache.params'] === "cache 'shop' params set 'aff_id' 'ref'"
         && $cmd('cache.params', ['name' => 'shop']) === "cache 'shop' params set" && $built['cache.warm'] === "cache 'shop' warm on --max=50" && $built['encryption.status'] === 'encryption status --json', 'the SSH port, real-ip, the caches, encryption\'s status');
 
+    ok($built['mailer.install'] === "mailer install --hostname='mail.example.com' --port=587 --implicit='465'" && $built['mailer.port'] === "mailer port 2525 --implicit='off'" && $built['mailer.access'] === "mailer access '10.0.0.5' '10.1.0.0/16'"
+        && $built['mailer.access.open'] === 'mailer access open' && $built['mailer.power'] === 'mailer on' && $cmd('mailer.power', ['enabled' => false]) === 'mailer off' && $built['mailer.check'] === "mailer check 'shop.example.com' --json"
+        && $cmd('mailer.check', []) === 'mailer check --json' && $built['mailer.domain.add'] === "mailer domain add 'shop.example.com' --limit=50 --selector='cipi' --json" && $built['mailer.domain.limit'] === "mailer domain limit 'shop.example.com' 50"
+        && $cmd('mailer.domain.limit', ['domain' => 'shop.example.com', 'limit' => 0]) === "mailer domain limit 'shop.example.com' 0" && $built['mailer.domain.remove'] === "mailer domain remove 'shop.example.com' --yes"
+        && $built['mailer.user.add'] === "mailer user add 'news@shop.example.com' --limit=50 --json" && $built['mailer.user.password'] === "mailer user password 'news@shop.example.com' --json"
+        && $built['mailer.test'] === "mailer test 'hello@shop.example.com' 'someone@example.net' --json" && $built['mailer.queue.delete'] === "mailer queue delete '4F2B1C0A9D'" && $built['mailer.queue.clear'] === 'mailer queue delete --all'
+        && $built['mailer.log'] === "mailer log --lines=500 --domain='shop.example.com' --hours=48 --json", 'Cipi Mailer: install, ports, access, domains, users, a test, the queue, the log');
+    ok($built['mailer.relay'] === "mailer relay 'smtp.relay.example.com' --port=2525 --user='apikey' --password-stdin" && ! str_contains($built['mailer.relay'], 'p4ss') && $all['mailer.relay']['stdin'] === 'password' && ! isset($all['mailer.relay']['job'])
+        && str_contains($bad('mailer.relay', ['host' => 'smtp.relay.example.com', 'user' => 'apikey']), 'password is required') && $built['mailer.relay.off'] === 'mailer relay off',
+        'a relay: its password is asked, and is no part of the command');
+    $shownOnce = ['mailer.domain.add', 'mailer.user.add', 'mailer.user.password', 'storage.key.create'];
+    ok(array_filter($shownOnce, fn ($id) => isset($all[$id]['job']) || ($all[$id]['out'] ?? 'json') !== 'json' || isset($all[$id]['mcp'])) === [] && ! isset($all['mailer.test']['mcp'], $all['storage.key.create']['mcp']),
+        'what answers with a password or a secret answers at once, to the caller — it is never a job (a job\'s output is kept), and no agent tool makes one');
+    ok($built['storage.install'] === 'storage install' && $built['storage.bucket.create'] === "storage bucket create 'shop' --quota='5G' --max-objects=100000" && $built['storage.bucket.quota'] === "storage bucket quota 'media' '5G' --max-objects='none'"
+        && $built['storage.bucket.delete'] === "storage bucket delete 'media' --yes" && $built['storage.key.create'] === "storage key create 'shop' --json" && $built['storage.key.show'] === "storage key show 'GK0123456789abcdef01234567'"
+        && $built['storage.allow'] === "storage allow 'media' 'uploads' --scope=read" && $built['storage.deny'] === "storage deny 'media' 'uploads'" && $built['storage.link'] === "storage link 'media' 'shop' --scope=read --no-env"
+        && $cmd('storage.link', ['bucket' => 'media', 'name' => 'shop']) === "storage link 'media' 'shop'" && $built['storage.unlink'] === "storage unlink 'media' 'shop'"
+        && $built['storage.lifecycle'] === "storage lifecycle 'media' --expire-days=30 --prefix='tmp/' --abort-days=7" && $built['storage.lifecycle.off'] === "storage lifecycle 'media' off"
+        && $built['storage.cors'] === "storage cors 'media' 'https://app.example.com' 'https://*.example.org'" && $built['storage.public'] === "storage public 'media' on --domain='shop.example.com'" && $built['storage.public.off'] === "storage public 'media' off"
+        && $built['storage.endpoint'] === "storage endpoint 'shop.example.com'" && $built['storage.endpoint.off'] === 'storage endpoint off', 'Cipi Storage: buckets, keys and scopes, an app linked, lifecycle, CORS, public, the endpoint');
+    ok(str_starts_with($bad('storage.link', ['bucket' => 'media', 'name' => 'ghost']), 'CipiApi\Services\CipiOpsNotFoundException') && str_contains($bad('storage.link', ['bucket' => 'media', 'name' => 'shop', 'scope' => 'full']), 'scope is one of: read, write, read-write')
+        && $all['storage.key.show']['ability'] === 'storage-view' && ! in_array('--secret', $all['storage.key.show']['cmd'], true), 'an app is linked only if it exists, and never as the bucket\'s owner; a key is shown without its secret');
+
     // What no value can do.
     $refused = 0; $tries = [
         ['shield.show', ['name' => 'shop; id']], ['shield.show', ['name' => '--json']], ['shield.show', ['name' => 'Shop']], ['shield.apply', ['name' => 'shop', 'rules' => '[1,2]']], ['shield.apply', ['name' => 'shop', 'rules' => 'not json']],
@@ -3096,6 +3125,16 @@ namespace {
         ['docker.add', ['name' => 'mail', 'preset' => 'mailpit', 'env' => ['BAD KEY' => 'x']]], ['docker.add', ['name' => 'mail', 'preset' => 'mailpit', 'env' => ['K' => "a\nb"]]], ['docker.add', ['name' => 'Mail', 'preset' => 'mailpit']], ['docker.logs', ['service' => 'mail', 'lines' => 99999]],
         ['sshport.move', ['port' => 80]], ['sshport.move', ['port' => '2222 --now']], ['sshport.move', ['port' => 70000]], ['realip.proxy', ['addresses' => ['10.0.0.1; id']]], ['realip.proxy', ['addresses' => []]], ['realip.url', ['url' => 'http://plain.example.com/x']],
         ['realip.url', ['url' => 'https://x.example.com/a b']], ['realip.cdn', ['cdn' => 'cloudflare --yes']], ['cache.params', ['name' => 'shop', 'params' => ['a=b']]], ['cache.warm', ['name' => 'shop']], ['cache.warm', ['name' => 'shop', 'enabled' => 'maybe']],
+        ['mailer.install', ['hostname' => 'mail.example.com --port=25']], ['mailer.install', ['hostname' => 'Mail.Example.com']], ['mailer.install', ['hostname' => 'mail.example.com', 'port' => 25]], ['mailer.install', ['port' => 587]],
+        ['mailer.port', ['port' => '587; id']], ['mailer.access', ['addresses' => ['open; id']]], ['mailer.access', ['addresses' => []]], ['mailer.domain.add', ['domain' => '-x.example.com']], ['mailer.domain.add', ['domain' => 'shop.example.com', 'selector' => 'a b']],
+        ['mailer.domain.limit', ['domain' => 'shop.example.com', 'limit' => 'none --yes']], ['mailer.user.add', ['user' => 'news']], ['mailer.user.add', ['user' => "news@shop.example.com\nx"]], ['mailer.user.add', ['user' => '--json@shop.example.com']],
+        ['mailer.relay', ['host' => 'smtp.x.com', 'user' => 'a:b', 'password' => 'x']], ['mailer.relay', ['host' => 'smtp.x.com', 'user' => '--password=x', 'password' => 'x']], ['mailer.relay', ['host' => 'smtp.x.com', 'user' => 'u', 'password' => "a\nb"]],
+        ['mailer.test', ['from' => 'hello@shop.example.com', 'to' => 'x@y.z --all']], ['mailer.test', ['from' => 'hello@shop.example.com', 'to' => '-f@evil.example']], ['mailer.queue.delete', ['id' => '--all']], ['mailer.queue.delete', ['id' => 'ALL']],
+        ['mailer.log', ['lines' => 99999]], ['mailer.log', ['domain' => '../x']], ['storage.bucket.create', ['name' => 'Media']], ['storage.bucket.create', ['name' => 'me..dia']], ['storage.bucket.create', ['name' => 'media', 'quota' => '5 G']],
+        ['storage.bucket.create', ['name' => '--json']], ['storage.bucket.quota', ['bucket' => 'media', 'quota' => 'lots']], ['storage.key.create', ['name' => 'Uploads']], ['storage.key.show', ['key' => 'uploads --secret']], ['storage.key.show', ['key' => '--secret']],
+        ['storage.allow', ['bucket' => 'media', 'key' => 'uploads', 'scope' => 'admin']], ['storage.lifecycle', ['bucket' => 'media', 'expire_days' => 0]], ['storage.lifecycle', ['bucket' => 'media', 'expire_days' => 3, 'prefix' => '../x y']],
+        ['storage.lifecycle', ['bucket' => 'media', 'expire_days' => 3, 'prefix' => '-x']], ['storage.cors', ['bucket' => 'media', 'origins' => ['javascript:alert(1)']]], ['storage.cors', ['bucket' => 'media', 'origins' => ['off']]],
+        ['storage.cors', ['bucket' => 'media', 'origins' => []]], ['storage.public', ['bucket' => 'media']], ['storage.public', ['bucket' => 'media', 'domain' => 'x.example.com; id']], ['storage.endpoint', ['domain' => 'off']], ['storage.endpoint', ['domain' => '*.example.com']],
     ];
     foreach ($tries as [$id, $in]) { $refused += str_starts_with($bad($id, $in), 'CipiApi\Services\CipiOpsInputException') ? 1 : 0; }
     ok($refused === count($tries), count($tries) . ' values that are not what they should be — a flag, a second command, a quote, a line break, a path, a number out of range, a word that is not on the list: each refused before a command exists (' . $refused . ')');
@@ -3108,7 +3147,10 @@ namespace {
     $never = ['waf uninstall', 'waf uninstall --yes', 'encryption enable --size=10G', 'encryption unlock', 'encryption status', 'encryption passphrase', 'encryption disable --yes', "ssh port '2222' --now", 'ssh port 2222 --now',
         "ssh port '2222' --minutes=600", 'ssh port confirm', "logs forward syslog 'evil.example.com'", 'logs forward off', "docker add 'x' --image='evil/x:1' --port='80'", "docker add 'x' --image='evil/x' --port='80' --preset=mailpit",
         "docker add 'x' --preset=mailpit --volume='/'", "docker add 'x' --preset=mailpit --command='sh'", "docker add 'x'", 'docker presets', 'db pitr off --purge --yes', 'db pitr off --restart --purge', "secscan 'shop' scan --scheduled",
-        "optimizer 'shop' apply --file=/etc/shadow", "optimizer 'shop' preview '/' --file=/root/x", 'analytics geo update --file=/etc/passwd', 'swap status', 'swappiness 10', 'waf failure maybe', 'nginx real-ip off', 'docker', 'ssh port', "ssh port '2222'", 'ssh port 2222 extra', 'ssh port 80'];
+        "optimizer 'shop' apply --file=/etc/shadow", "optimizer 'shop' preview '/' --file=/root/x", 'analytics geo update --file=/etc/passwd', 'swap status', 'swappiness 10', 'waf failure maybe', 'nginx real-ip off', 'docker', 'ssh port', "ssh port '2222'", 'ssh port 2222 extra', 'ssh port 80',
+        'mailer uninstall', 'mailer uninstall --yes', "mailer relay 'smtp.x.com' --user='u' --password='secret'", "mailer relay 'smtp.x.com' --user='u'", "mailer relay 'smtp.x.com' --password-stdin --password='x'", 'mailer', 'mailer online', 'mailer offline',
+        'storage uninstall --purge --yes', 'storage uninstall', "storage export 'media' '/tmp/x.tar.gz'", "storage import 'media' '/etc/passwd'", "storage key show 'uploads' --secret", "storage key show 'uploads' --secret --json",
+        "storage install --data='/etc'", 'storage install --sha256=00', 'storage', 's3 status --json', 'storage installx'];
     $let = array_values(array_filter($never, fn ($c) => $cli->commandIsPermitted($c)));
     ok($let === [], 'never run, whatever asks: the WAF removed, a disk\'s key, SSH moved in one step, where the logs go, a Docker image of one\'s own, the bases deleted, a file of the server read' . ($let ? ' — let through: ' . implode(' | ', $let) : ''));
     ok($cli->commandIsPermitted('ssh list') && $cli->commandIsPermitted("ssh add 'ssh-ed25519 AAAA'") && $cli->commandIsPermitted("ini set 'memory_limit=512M'") && $cli->commandIsPermitted("cache 'shop' cookies add 'x'"), 'what was allowed before still is');
@@ -3130,6 +3172,8 @@ namespace {
     $withInput = new class extends FakeCli { public array $inputs = []; public function runWithInput(string $command, string $input): array { $this->inputs[] = [$command, $input]; return ['output' => 'saved', 'exit_code' => 0, 'success' => true]; } };
     $opsIn = new CipiApi\Services\CipiOpsService($withInput, $validator, new FakeVersion('6.0.0'));
     ok($opsIn->run('secscan.wpscan', ['token' => 'abcdefghijklmnop1234']) === ['output' => 'saved'] && $withInput->inputs === [['secscan wpscan-token', 'abcdefghijklmnop1234']] && $withInput->ran === [], 'the WPScan token goes to the command\'s standard input: not on its command line');
+    ok($opsIn->run('mailer.relay', ['host' => 'smtp.relay.example.com', 'user' => 'apikey', 'password' => 'p4ss w0rd!']) === ['output' => 'saved'] && end($withInput->inputs) === ["mailer relay 'smtp.relay.example.com' --user='apikey' --password-stdin", 'p4ss w0rd!'] && $withInput->ran === [],
+        'a relay\'s password goes to the command\'s standard input too — never on its command line, never in a job');
     $jobs->queued = [];
     $j = $ops->dispatch('pitr.recover', ['name' => 'shop_db', 'ago' => '15m', 'other' => 'x']);
     ok($j->type === 'db-pitr-recover' && $jobs->queued === [['db-pitr-recover', "db pitr recover 'shop_db' --ago='15m' --json", ['name' => 'shop_db', 'ago' => '15m']]], 'a job: its type, its command, and the inputs it was given — nothing else');
@@ -3146,7 +3190,7 @@ namespace {
     $tools = array_filter(array_map(fn ($op) => $op['mcp'] ?? null, $all));
     $missing = array_filter($tools, fn ($t) => ! str_contains($mcp, "        {$t}Tool::class,") || ! str_contains($mcp, "use CipiApi\\Mcp\\Tools\\{$t}Tool;") || ! is_file($root . "/src/Mcp/Tools/{$t}Tool.php"));
     preg_match_all('/^        \w+::class,$/m', $mcp, $registered); preg_match('/defaultPaginationLength = (\d+)/', $mcp, $pl);
-    ok(count($tools) === 36 && $missing === [] && (int) $pl[1] > count($registered[0]), count($tools) . ' MCP tools, each registered — and the list is longer than the tools are many (' . count($registered[0]) . ' of ' . $pl[1] . ')');
+    ok(count($tools) === 47 && $missing === [] && (int) $pl[1] > count($registered[0]), count($tools) . ' MCP tools, each registered — and the list is longer than the tools are many (' . count($registered[0]) . ' of ' . $pl[1] . ')');
     $scan = (string) file_get_contents($root . '/src/Mcp/Tools/SecscanScanTool.php');
     ok(str_contains($scan, "'profile' => ['quick', 'standard', 'deep'],") && ! str_contains($scan, 'pentest_confirmed') && ! str_contains((string) file_get_contents($root . '/src/Mcp/Tools/DockerAddTool.php'), "'env'"), 'an agent is not given the scan that submits forms');
     $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
