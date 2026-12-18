@@ -287,7 +287,7 @@ Once connected, the following tools are available to the AI agent:
 | `BalancerUndrain` | Put a drained backend back (async job) |
 | `BalancerStats` | What each backend answered, from the balancer's log: requests, errors, times. Read-only |
 | `OptimizerStatus` | An app's Optimizer: on or off, its file, what is applied, whether the file changed since. Read-only |
-| `OptimizerShow` | The rules as they are applied: redirects, pages, translations, performance. Read-only |
+| `OptimizerShow` | The rules as they are applied: {rules, redirects, translations, performance} — rules is the list of page rules. Read-only |
 | `OptimizerApply` | Check the rules, compile them and give them to nginx. With rules: they are written to the app's optimizer.json first. Without: the file as it is. A rule that is refused changes nothing (async job) |
 | `OptimizerPreview` | A page as the app makes it and as a visitor gets it — or would, with rules that are not applied yet: both, and what differs |
 | `TrafficList` | Every app: requests, bandwidth, errors — from nginx's access logs. Read-only |

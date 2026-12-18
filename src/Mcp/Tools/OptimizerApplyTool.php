@@ -11,7 +11,7 @@ class OptimizerApplyTool extends OpTool
 
     protected const INPUTS = [
         'app' => 'App name',
-        'rules' => 'The whole optimizer.json as a string: {redirects, pages, translations, performance}. Left out: the file in the app\'s home is applied as it is. OptimizerShow gives the rules applied now; OptimizerPreview tries rules on a page first.',
+        'rules' => 'The whole optimizer.json as a string: {rules, redirects, translations, performance} — rules is the list of page rules ({id, match, set, select…}). Left out: the file in the app\'s home is applied as it is. OptimizerShow gives the rules applied now; OptimizerPreview tries rules on a page first.',
     ];
 
     protected const RENAME = [

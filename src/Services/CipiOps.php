@@ -302,7 +302,7 @@ final class CipiOps
             'optimizer.status' => ['route' => ['GET', '/apps/{name}/optimizer'], 'ability' => 'optimizer-view', 'cmd' => ['optimizer', '@name', 'status', '--json'], 'in' => ['name' => 'app'], 'what' => $what,
                 'doc' => 'An app\'s Optimizer: on or off, its file, what is applied, whether the file changed since.', 'mcp' => 'OptimizerStatus'],
             'optimizer.show' => ['route' => ['GET', '/apps/{name}/optimizer/rules'], 'ability' => 'optimizer-view', 'cmd' => ['optimizer', '@name', 'show', '--json'], 'in' => ['name' => 'app'], 'what' => $what,
-                'doc' => 'The rules as they are applied: redirects, pages, translations, performance.', 'mcp' => 'OptimizerShow'],
+                'doc' => 'The rules as they are applied: {rules, redirects, translations, performance} — rules is the list of page rules.', 'mcp' => 'OptimizerShow'],
             'optimizer.init' => ['route' => ['POST', '/apps/{name}/optimizer/init'], 'ability' => 'optimizer-manage', 'out' => 'text',
                 'cmd' => ['optimizer', '@name', 'init'], 'in' => ['name' => 'app'], 'what' => $what, 'doc' => 'Write a first optimizer.json in the app\'s home, if there is none.'],
             'optimizer.apply' => ['route' => ['PUT', '/apps/{name}/optimizer/rules'], 'ability' => 'optimizer-manage', 'job' => 'optimizer-apply',

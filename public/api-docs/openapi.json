@@ -20634,7 +20634,7 @@
                     "Optimizer"
                 ],
                 "summary": "The rules as they are applied",
-                "description": "`cipi optimizer <name> show --json` (Cipi CLI >= 6.0.0). The rules as they are applied: redirects, pages, translations, performance. Synchronous. Requires `optimizer-view` ability.",
+                "description": "`cipi optimizer <name> show --json` (Cipi CLI >= 6.0.0). The rules as they are applied: {rules, redirects, translations, performance} — rules is the list of page rules. Synchronous. Requires `optimizer-view` ability.",
                 "operationId": "optimizerShow",
                 "parameters": [
                     {
