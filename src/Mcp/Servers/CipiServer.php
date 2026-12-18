@@ -110,10 +110,14 @@ use CipiApi\Mcp\Tools\OctanePhpShowTool;
 use CipiApi\Mcp\Tools\OctanePhpSwitchTool;
 use CipiApi\Mcp\Tools\ObjectCacheShowTool;
 use CipiApi\Mcp\Tools\PageCacheClearTool;
+use CipiApi\Mcp\Tools\PageCacheCookiesTool;
 use CipiApi\Mcp\Tools\PageCachePurgeTool;
 use CipiApi\Mcp\Tools\PageCacheShowTool;
 use CipiApi\Mcp\Tools\PageCacheUpdateTool;
 use CipiApi\Mcp\Tools\ValkeyListTool;
+use CipiApi\Mcp\Tools\PhpIniSetTool;
+use CipiApi\Mcp\Tools\PhpIniShowTool;
+use CipiApi\Mcp\Tools\PhpIniUnsetTool;
 use CipiApi\Mcp\Tools\PhpListTool;
 use CipiApi\Mcp\Tools\ServerStatusTool;
 use CipiApi\Mcp\Tools\ServiceListTool;
@@ -262,12 +266,16 @@ class CipiServer extends Server
         ServerStatusTool::class,
         ServiceListTool::class,
         PhpListTool::class,
+        PhpIniShowTool::class,
+        PhpIniSetTool::class,
+        PhpIniUnsetTool::class,
         FrankenPhpStatusTool::class,
         FrankenPhpUpgradeTool::class,
         OctanePhpShowTool::class,
         OctanePhpSwitchTool::class,
         PageCacheShowTool::class,
         PageCacheUpdateTool::class,
+        PageCacheCookiesTool::class,
         PageCacheClearTool::class,
         PageCachePurgeTool::class,
         ObjectCacheShowTool::class,

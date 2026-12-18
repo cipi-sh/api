@@ -151,6 +151,14 @@ class CipiCliService
         // Cipi CLI ≥ 5.28.1: list and add only — `ini disable remove` is the server's.
         'ini disable list ',
         'ini disable add ',
+        // Cipi CLI ≥ 5.35.0: the PHP settings of the server and of an app. Never
+        // `ini reset` (not here, not in the sudoers); the settings Cipi manages
+        // itself or that would run code are refused by DENIED_PATTERNS below, and
+        // by the CLI's own catalog for root too.
+        'ini list',
+        'ini keys --json',
+        'ini set ',
+        'ini unset ',
         // Cipi CLI ≥ 5.30.0: AWS for an app — SES and S3. Read, install, on and
         // off, sync, rotate. Never `destroy` nor `aws uninstall`: refused by
         // DENIED_PATTERNS below and by the CLI for www-data (`aws uninstall`
@@ -497,6 +505,9 @@ class CipiCliService
         '/^aws\s+(mail|storage)\s+\S+\s+destroy(\s|$)/',
         '/^aws\s+uninstall(\s|$)/',
         '/^serverless\s+(run|uninstall)(\s|$)/',
+        // A setting Cipi manages itself or that would run code, as one of the names
+        // given — not an app that happens to be called so (--app='extension').
+        '/^ini\s+(set|unset)\s+(\S+\s+)*[\'"]?(open_basedir|disable_functions|auto_prepend_file|auto_append_file|zend_extension|extension|include_path|error_log|session\.save_path|sys_temp_dir|upload_tmp_dir)([=\'"\s]|$)/i',
     ];
 
     private function isAllowed(string $command): bool

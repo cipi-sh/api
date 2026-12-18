@@ -45,6 +45,17 @@ class CipiPageCacheService
 
     public const EXCLUDE_MAX = 50;
 
+    /** An app's own cookies that keep a request out of its cache (Cipi 5.35.0+). */
+    public const MIN_CIPI_COOKIES = '5.35.0';
+
+    /**
+     * A cookie's name, as `cipi cache <app> cookies` takes it: letters, digits,
+     * `_` and `-`, with a `*` at its end for every name that starts so (`pll_*`).
+     */
+    public const COOKIE_PATTERN = '/^[A-Za-z0-9_-]{1,64}\*?$/';
+
+    public const COOKIES_MAX = 20;
+
     /** Where the pages are kept (Cipi 5.20.0+). */
     public const MIN_CIPI_STORAGE = '5.20.0';
 
@@ -64,6 +75,12 @@ class CipiPageCacheService
     public const EXCLUDE_RULES = [
         'exclude' => ['present', 'array', 'max:' . self::EXCLUDE_MAX],
         'exclude.*' => ['string', 'max:128'],
+    ];
+
+    /** The whole list of the app's own cookies: an empty one names none. */
+    public const COOKIES_RULES = [
+        'cookies' => ['present', 'array', 'max:' . self::COOKIES_MAX],
+        'cookies.*' => ['string', 'max:65'],
     ];
 
     public function __construct(
@@ -195,6 +212,63 @@ class CipiPageCacheService
         $this->change($command, 'cipi cache exclude failed');
 
         return $this->show($app);
+    }
+
+    /**
+     * The cookies of its own that keep a request out of the app's cache — the
+     * whole list, on or off (off, it waits for the cache to be turned on). A
+     * currency or a language chosen through a cookie makes another page, and
+     * Cipi cannot know every plugin's: a visitor who sends one of these
+     * reaches PHP, and what PHP answers is not kept. Cipi's own rules stay.
+     *
+     * @param  list<string>  $names
+     * @return array<string, mixed> the status after it
+     *
+     * @throws PageCacheRefusedException a name that is not one, a Node app, nginx's verdict
+     * @throws \RuntimeException on an older core
+     */
+    public function cookies(string $app, array $names): array
+    {
+        $this->version->require(self::MIN_CIPI_COOKIES, "An app's own cookies in the page cache");
+        if (($error = self::cookiesError($names)) !== null) {
+            throw new PageCacheRefusedException($error);
+        }
+
+        $names = self::cookiesList($names);
+        $command = 'cache ' . escapeshellarg($app) . ' cookies '
+            . ($names === [] ? 'remove --all' : 'set ' . escapeshellarg(implode(',', $names)));
+        $this->change($command, 'cipi cache cookies failed');
+
+        return $this->show($app);
+    }
+
+    /** What is wrong with a list of cookies, or null. */
+    public static function cookiesError(array $names): ?string
+    {
+        if (count($names) > self::COOKIES_MAX) {
+            return 'cookies: ' . self::COOKIES_MAX . ' at most — one with a * covers a family (pll_*)';
+        }
+        foreach ($names as $name) {
+            if ($name === '*') {
+                return 'cookies: * is every cookie — name the one that changes the page (wmc_current_currency, pll_*)';
+            }
+            if (! is_string($name) || ! preg_match(self::COOKIE_PATTERN, $name)) {
+                return 'cookies: a name is letters, digits, _ and -, with a * at its end for every name that starts so (wmc_current_currency, pll_*), 64 characters at most';
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The names, once each, in the order given.
+     *
+     * @param  list<string>  $names
+     * @return list<string>
+     */
+    public static function cookiesList(array $names): array
+    {
+        return array_values(array_unique(array_map('strval', $names)));
     }
 
     /** What is wrong with a list of paths, or null. */

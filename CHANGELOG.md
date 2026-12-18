@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.63.0] - 2026-12-18
+
+For Cipi 5.35.0: the PHP settings (php.ini) of the server and of each app, read and written from the panel (`cipi ini list --json`, `cipi ini set`, `cipi ini unset`); and the cookies of its own that keep a request out of an app's page cache (`cipi cache <app> cookies`).
+
+### Added
+
+- **The PHP settings of the server** (Cipi 5.35.0+):
+  - `GET /api/php/ini` (ability `php-view`): `scope`, `php`, `versions` — every PHP installed: a server-wide value is written for each, FPM and CLI — and `settings`, each with `key`, `type` (`size`, `int`, `flag`, `tz`, `jit`), `description`, `value`, `source` (`server`, `cipi`, `default`, `unset`) and `set`, whether it is written at this scope.
+  - `GET /api/php/ini/keys` (ability `php-view`): `settable`, and `denied` — the settings Cipi manages itself or that would run code — each with why.
+  - `PUT /api/php/ini` (ability `php-manage`) takes `settings`, a map of name → value, and is an async job, `php-ini-set`: `cipi ini set <key>=<value>…`. Every pair is checked before any is written; `post_max_size` and `memory_limit` are raised with an upload size they would cap; every PHP-FPM restarts once.
+  - `DELETE /api/php/ini` (ability `php-manage`) takes `keys` and is an async job, `php-ini-unset`: the settings follow PHP's own default again.
+- **The PHP settings of an app** (Cipi 5.35.0+):
+  - `GET /api/apps/{name}/ini` (ability `apps-view`): the same list for one app. `source` can also be `app` (a value of its own) or `limit` (`cipi app limits`); each setting has `server_value`, what the app follows without a value of its own; `fpm` is false for an app PHP-FPM does not serve (Octane, Node).
+  - `PUT /api/apps/{name}/ini` and `DELETE /api/apps/{name}/ini` (ability `apps-edit`): async jobs, `app-ini-set` and `app-ini-unset`. The values go in the app's PHP-FPM pool; the PHP-FPM of its PHP version restarts.
+  - A job's `result`: `scope`, `app`, `settings` (what was written), `raised` (what was raised with it), `restarted` (which PHP-FPM); for an unset, `unset`.
+- **What can be written is the CLI's catalog and nothing else.** A name is a setting's name and a value one word — a size, a number, `On` or `Off` (a boolean is taken as one), a timezone, a JIT mode — or the request is `422` before a command is made. `open_basedir`, `disable_functions`, `auto_prepend_file`, `auto_append_file`, `extension`, `zend_extension`, `include_path`, `error_log`, `session.save_path`, `sys_temp_dir` and `upload_tmp_dir` are never run, alone or among others (`CipiCliService`); the CLI refuses them for root too, with why. **There is no route for `cipi ini reset`.**
+- **An app's own cookies in the page cache** (ability `nginx-manage`, Cipi 5.35.0+): `PUT /api/apps/{name}/cache/cookies` takes `cookies`, the whole list (an empty one for none), and answers with the page cache after it. A currency or a language chosen through a cookie makes another page: a visitor who sends one of these reaches PHP and what PHP answers is not kept; the others keep the cached page. A name is letters, digits, `_` and `-`, with a `*` at its end for every name that starts so; `*` alone and more than 20 are `422`. `GET /api/apps/{name}/cache` and `GET /api/cache` have `cookies` and `cookies_max`.
+- `GET /api/apps/{name}/cache/object` has `layout` — `classic`, `bedrock`, `radicle` — from Cipi 5.35.0, which refuses a custom app whose repository is Bedrock or Radicle as it refuses one made with `--wordpress --docroot=web|public`.
+- **MCP**: `PhpIniShow` (read-only; `app` optional), `PhpIniSet` (`settings`: `name=value` pairs), `PhpIniUnset` (`keys`), `PageCacheCookies`.
+- The CLI allow-list has `ini list`, `ini keys --json`, `ini set ` and `ini unset `. An older core gets `503` for the two lists and `422` before a job is queued, and is told which version it needs.
+
 ## [1.62.0] - 2026-12-17
 
 For Cipi 5.34.0: the deploy key of an app, shown and made again — also when the Git provider's token may not manage the repository (`cipi app deploy-key`); Deployer's verbosity on a deploy (`cipi deploy <app> -v|-vv|-vvv`); and a database server replaced or removed (`cipi db uninstall`), for a server whose apps read their database elsewhere.

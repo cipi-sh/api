@@ -51,7 +51,7 @@ namespace {
     function config(string $k, mixed $d = null): mixed { return $GLOBALS['CFG'][$k] ?? $d; }
     function env(string $k, mixed $d = null): mixed { return $d; }
     $src = ($argv[1] ?? dirname(__DIR__)) . '/src/Services/';
-    foreach (['CipiCliService', 'CipiVersionService', 'CipiValidationService', 'CipiDbUploadService', 'CipiBackupCliService', 'CipiDeployHistoryCliService', 'CipiServerStatusService', 'CipiAppJitService', 'CipiAppDisableFunctionsService', 'CipiFrankenPhpService', 'CipiOutputParser', 'CipiMetricsService', 'CipiNotificationsService', 'CipiIpWhitelistService', 'CipiFirewallService', 'CipiJobAbilities', 'CipiPackageCliService', 'CipiLogReader', 'CipiAppLogsService', 'CipiAppSbomService', 'CipiAuditTrailService', 'CipiServerAuditService', 'CipiAuditFeedService', 'CipiAwsService', 'CipiServerlessService'] as $c) {
+    foreach (['CipiCliService', 'CipiVersionService', 'CipiValidationService', 'CipiDbUploadService', 'CipiBackupCliService', 'CipiDeployHistoryCliService', 'CipiServerStatusService', 'CipiAppJitService', 'CipiPhpIniService', 'CipiAppDisableFunctionsService', 'CipiFrankenPhpService', 'CipiOutputParser', 'CipiMetricsService', 'CipiNotificationsService', 'CipiIpWhitelistService', 'CipiFirewallService', 'CipiJobAbilities', 'CipiPackageCliService', 'CipiLogReader', 'CipiAppLogsService', 'CipiAppSbomService', 'CipiAuditTrailService', 'CipiServerAuditService', 'CipiAuditFeedService', 'CipiAwsService', 'CipiServerlessService'] as $c) {
         require $src . $c . '.php';
     }
 
@@ -2880,12 +2880,111 @@ namespace {
     ok($toolsK === 4 && substr_count($mcpK, 'Tool::class,') <= 150, 'MCP: AppDeployKeyShow and DbUninstallPlan read-only, AppDeployKeyRegenerate and DbUninstall not; all on one page');
     $specK = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
     $scK = $specK['components']['schemas'] ?? [];
-    ok(is_array($specK) && $specK['info']['version'] === '1.62.0' && isset($specK['paths']['/apps/{name}/deploy-key']['get'], $specK['paths']['/apps/{name}/deploy-key/regenerate']['post'], $specK['paths']['/dbs/engines/{engine}/uninstall']['get'], $specK['paths']['/dbs/engines/{engine}/uninstall']['post'],
+    ok(is_array($specK) && version_compare($specK['info']['version'], '1.62.0', '>=') && isset($specK['paths']['/apps/{name}/deploy-key']['get'], $specK['paths']['/apps/{name}/deploy-key/regenerate']['post'], $specK['paths']['/dbs/engines/{engine}/uninstall']['get'], $specK['paths']['/dbs/engines/{engine}/uninstall']['post'],
         $scK['DeployKey']['properties']['where'], $scK['DeployKeyRegenerateError']['properties']['forge_refused'], $scK['DbUninstallPlan']['properties']['remove'], $scK['DbUninstallRequest']['properties']['no_dump'], $scK['JobResultDbUninstall']['properties']['data_kept'],
         $scK['DbEnginesResponse']['properties']['data']['properties']['local'], $scK['DeployVerboseRequest']['properties']['verbose'], $specK['paths']['/apps/{name}/deploy']['post']['requestBody'], $specK['paths']['/apps/{name}/deploy/rollback']['post']['requestBody'])
         && $scK['DbUninstallRequest']['required'] === ['action'] && ! isset($scK['DeployKey']['properties']['private_key']), 'OpenAPI 1.62.0: the paths and schemas');
     $clK = (string) file_get_contents($root . '/CHANGELOG.md'); $rdK = (string) file_get_contents($root . '/README.md');
     ok(str_contains($clK, '## [1.62.0] - 2026-12-17') && str_contains($clK, 'For Cipi 5.34.0') && str_contains($rdK, '/api/apps/{name}/deploy-key/regenerate') && str_contains($rdK, '/api/dbs/engines/{engine}/uninstall') && str_contains($rdK, '`AppDeployKeyShow`') && str_contains($rdK, '`DbUninstall`'), 'CHANGELOG and README say it');
+
+    echo "--- The PHP settings, and an app's own cookies in the page cache (1.63.0, Cipi 5.35.0)\n";
+    $prevApps535 = $GLOBALS['CFG']['cipi.apps_json'] ?? null;
+    $apps = $GLOBALS['T'] . '/apps-5350.json';
+    file_put_contents($apps, json_encode(['shop' => ['php' => '8.5'], 'spa' => ['php' => '8.5', 'runtime' => 'node']]));
+    $GLOBALS['CFG']['cipi.apps_json'] = $apps;
+    $I = CipiApi\Services\CipiPhpIniService::class;
+    $cli = new FakeCli;
+    $ini = new $I($cli, new CipiApi\Services\CipiValidationService(new FakeVersion('5.35.0')), new FakeVersion('5.35.0'));
+    $list = '{"scope":"server","app":null,"php":"8.5","versions":["8.4","8.5"],"fpm":true,"settings":[{"key":"memory_limit","type":"size","description":"Memory a single request may allocate","value":"256M","source":"server","set":true},{"key":"upload_max_filesize","type":"size","description":"Largest accepted uploaded file","value":"2M","source":"default","set":false}]}';
+    $cli->next = ['output' => "[sudo] ok\n{$list}", 'exit_code' => 0, 'success' => true];
+    $st = $ini->show();
+    ok(end($cli->ran) === 'ini list --json' && $st['scope'] === 'server' && $st['versions'] === ['8.4', '8.5'] && $st['settings'][0]['key'] === 'memory_limit' && $st['settings'][0]['set'] === true, 'the server: cipi ini list --json, a line around the JSON ignored');
+    $cli->next = ['output' => str_replace(['"scope":"server","app":null', '"set":true}'], ['"scope":"app","app":"shop"', '"set":false,"server_value":"256M"}'], $list), 'exit_code' => 0, 'success' => true];
+    $st = $ini->show('shop');
+    ok(end($cli->ran) === "ini list --app='shop' --json" && $st['scope'] === 'app' && $st['app'] === 'shop' && $st['settings'][0]['server_value'] === '256M', "an app: cipi ini list --app=<app> --json, with the server's value it follows");
+    $cli->next = ['output' => '{"settable":[{"key":"memory_limit","type":"size","description":"Memory"}],"denied":[{"key":"open_basedir","reason":"Cipi sets this per app"}]}', 'exit_code' => 0, 'success' => true];
+    $k = $ini->keys();
+    ok(end($cli->ran) === 'ini keys --json' && $k['settable'][0]['key'] === 'memory_limit' && $k['denied'][0]['key'] === 'open_basedir', 'keys: cipi ini keys --json — what can be set, and what cannot with why');
+    $cli->next = ['output' => "[ERROR] No PHP installation found under /etc/php", 'exit_code' => 1, 'success' => false];
+    ok(thrown(fn () => $ini->show()) === 'RuntimeException: No PHP installation found under /etc/php', "show: the CLI's error, in its words");
+    $cli->next = ['output' => '{"app":"shop"}', 'exit_code' => 0, 'success' => true];
+    ok(str_contains((string) thrown(fn () => $ini->show()), 'returned no settings'), 'show: an answer without settings is an error, never an empty list');
+    $old = new $I(new FakeCli, new CipiApi\Services\CipiValidationService(new FakeVersion('5.34.0')), new FakeVersion('5.34.0'));
+    ok(str_contains((string) thrown(fn () => $old->show()), 'needs Cipi 5.35.0+') && str_contains((string) thrown(fn () => $old->keys()), 'needs Cipi 5.35.0+') && str_contains((string) $old->scopeError(null), 'needs Cipi 5.35.0+'), 'an older core is refused: reading, and before a job is queued');
+
+    $s = $I::settings(['settings' => ['upload_max_filesize' => ' 64M ', 'max_input_vars' => 5000, 'display_errors' => false, 'opcache.enable' => true, 'date.timezone' => 'Europe/Rome']]);
+    ok($s === ['upload_max_filesize' => '64M', 'max_input_vars' => '5000', 'display_errors' => 'Off', 'opcache.enable' => 'On', 'date.timezone' => 'Europe/Rome'] && $I::settingsError($s) === null, 'the settings of a request: trimmed, a number as its digits, a boolean as On or Off, a name with dots kept');
+    ok($ini->setCommand(null, $s) === "ini set 'upload_max_filesize=64M' 'max_input_vars=5000' 'display_errors=Off' 'opcache.enable=On' 'date.timezone=Europe/Rome'", 'set, the server: cipi ini set with every pair quoted, in one command');
+    ok($ini->setCommand('shop', ['memory_limit' => '-1']) === "ini set 'memory_limit=-1' --app='shop'", 'set, an app: --app=<app>; -1 is a value');
+    $bad = 0;
+    foreach ([['memory_limit' => '512M; rm -rf /'], ['memory_limit' => "1G' --app='other"], ['memory_limit' => '$(id)'], ['memory_limit' => '1 G'], ['memory_limit' => ''], ['memory_limit' => str_repeat('1', 65)],
+              ['Memory_Limit' => '1G'], ['memory limit' => '1G'], ['memory_limit=1G x' => '1'], ['--app' => 'x'], ['.hidden' => '1'], ['a..b' => '1'], ['x;y' => '1'], [str_repeat('a', 65) => '1'], []] as $set) {
+        $bad += $I::settingsError($I::settings(['settings' => $set])) === null ? 1 : 0;
+    }
+    $bad += $I::settingsError($I::settings(['settings' => ['memory_limit' => ['1G']]])) === null ? 1 : 0;
+    $bad += $I::settingsError(array_fill_keys(array_map(fn ($i) => "key{$i}", range(1, 41)), '1')) === null ? 1 : 0;
+    ok($bad === 0, 'a value with a space, a quote, a ; or a $( , an empty one, a list; a name with a capital, a space, a =, a leading dash or dot; none, or 41: refused before a command is made');
+    ok($I::names(['keys' => ['memory_limit', ' memory_limit ', 'opcache.enable']]) === ['memory_limit', 'opcache.enable'] && $I::namesError(['memory_limit', 'opcache.enable']) === null
+        && $I::namesError(['memory_limit', 'x y']) !== null && $I::namesError([]) !== null && $I::namesError(['a;b']) !== null, 'the names to take back: once each, each a name');
+    ok($ini->unsetCommand(null, ['memory_limit', 'opcache.enable']) === "ini unset 'memory_limit' 'opcache.enable'" && $ini->unsetCommand('shop', ['memory_limit']) === "ini unset 'memory_limit' --app='shop'", 'unset: cipi ini unset, every name quoted, --app for an app');
+    ok(str_contains((string) $ini->scopeError('spa'), 'Node app') && $ini->scopeError('shop') === null && $ini->scopeError(null) === null, 'a Node app is refused, a PHP app and the server are not');
+
+    $real = (new ReflectionClass(CipiApi\Services\CipiCliService::class))->newInstanceWithoutConstructor();
+    ok($real->commandIsPermitted('ini list --json') && $real->commandIsPermitted("ini list --app='shop' --json") && $real->commandIsPermitted('ini keys --json')
+        && $real->commandIsPermitted("ini set 'memory_limit=512M' 'log_errors=On' --app='shop'") && $real->commandIsPermitted("ini unset 'memory_limit'"), 'the API may run ini list, keys, set and unset');
+    $denied = 0;
+    foreach (["ini reset", "ini reset --app='shop'", "ini get 'memory_limit'", "ini disable remove 'exec' --app='shop'", "ini set 'open_basedir=/'", "ini set 'memory_limit=1G' 'auto_prepend_file=/tmp/x.php'",
+              "ini set disable_functions='' --app='shop'", "ini set 'extension=evil.so'", "ini set 'zend_extension=x'", "ini set 'error_log=/tmp/x'", "ini set 'session.save_path=/tmp'", "ini unset 'open_basedir' --app='shop'", "ini unset 'memory_limit' 'disable_functions'"] as $c) {
+        $denied += $real->commandIsPermitted($c) ? 0 : 1;
+    }
+    ok($denied === 13, 'never ini reset, ini get or ini disable remove; never open_basedir, disable_functions, auto_prepend_file, extension, error_log or session.save_path, alone or among others');
+    ok($real->commandIsPermitted("ini set 'memory_limit=1G' --app='extension'") && $real->commandIsPermitted("ini set 'log_errors=On'"), '…an app called extension, and log_errors, are not those');
+
+    $out = "\e[32m✓\e[0m upload_max_filesize = 64M  (server-wide, FPM + CLI)\n\e[32m✓\e[0m max_input_vars = 5000  (server-wide, FPM + CLI)\n\e[33m[WARN]\e[0m post_max_size was 8M, below upload_max_filesize=64M — raising it to 64M as well.\n\e[36m→\e[0m php8.4-fpm restarted\n\e[36m→\e[0m php8.5-fpm restarted\n";
+    ok($parser->parse('php-ini-set', $out) === ['scope' => 'server', 'settings' => ['upload_max_filesize' => '64M', 'max_input_vars' => '5000'], 'raised' => ['post_max_size' => '64M'], 'restarted' => ['8.4', '8.5']], 'the result of a set: what was written, what was raised with it, which PHP-FPM restarted');
+    $r = $parser->parse('app-ini-set', "✓ max_input_vars = 9000  (app 'shop')\n→ php8.5-fpm restarted\n");
+    ok($r === ['scope' => 'app', 'settings' => ['max_input_vars' => '9000'], 'raised' => [], 'restarted' => ['8.5'], 'app' => 'shop'], '…for an app: its name');
+    ok($parser->parse('php-ini-unset', "✓ memory_limit removed server-wide — it now follows the PHP default\n✓ max_input_vars removed server-wide — it now follows the PHP default\n→ php8.5-fpm restarted\n") === ['scope' => 'server', 'unset' => ['memory_limit', 'max_input_vars'], 'restarted' => ['8.5']]
+        && $parser->parse('app-ini-unset', "✓ memory_limit removed for 'shop' — it now follows the server-wide value\n")['app'] === 'shop' && $parser->parse('php-ini-set', "[ERROR] 'open_basedir' cannot be set", false) === ['error' => "'open_basedir' cannot be set"], 'the result of an unset: the names; a refusal is its error, in the CLI\'s words');
+    $abil = (string) file_get_contents($root . '/src/Services/CipiJobAbilities.php');
+    ok(str_contains($abil, "'app-ini-set' => 'apps-edit'") && str_contains($abil, "'app-ini-unset' => 'apps-edit'") && str_contains($abil, "'php-ini-set' => 'php-manage'") && str_contains($abil, "'php-ini-unset' => 'php-manage'"), 'the four jobs have their ability: apps-edit for an app, php-manage for the server');
+    $routes = (string) file_get_contents($root . '/routes/api.php');
+    ok(str_contains($routes, "Route::get('/php/ini', [PhpIniController::class, 'server'])->middleware('ability:php-view')") && str_contains($routes, "Route::get('/php/ini/keys', [PhpIniController::class, 'keys'])->middleware('ability:php-view')")
+        && str_contains($routes, "Route::put('/php/ini', [PhpIniController::class, 'serverSet'])->middleware('ability:php-manage')") && str_contains($routes, "Route::delete('/php/ini', [PhpIniController::class, 'serverUnset'])->middleware('ability:php-manage')")
+        && str_contains($routes, "Route::get('/apps/{name}/ini', [PhpIniController::class, 'app'])->middleware('ability:apps-view')") && str_contains($routes, "Route::put('/apps/{name}/ini', [PhpIniController::class, 'appSet'])->middleware('ability:apps-edit')")
+        && str_contains($routes, "Route::delete('/apps/{name}/ini', [PhpIniController::class, 'appUnset'])->middleware('ability:apps-edit')") && substr_count($routes, 'PhpIniController::class') === 7 && ! str_contains($routes, 'ini/reset'), 'routes: the server (php-view, php-manage), an app (apps-view, apps-edit), and none that resets');
+    $mcp = (string) file_get_contents($root . '/src/Mcp/Servers/CipiServer.php');
+    ok(str_contains($mcp, 'PhpIniShowTool::class,') && str_contains($mcp, 'PhpIniSetTool::class,') && str_contains($mcp, 'PhpIniUnsetTool::class,') && str_contains($mcp, 'PageCacheCookiesTool::class,'), 'MCP: PhpIniShow, PhpIniSet, PhpIniUnset, PageCacheCookies');
+
+    // An app's own cookies that keep a request out of its page cache.
+    $P = CipiApi\Services\CipiPageCacheService::class;
+    $cli = new FakeCli;
+    $cli->next = ['output' => '{"app":"blog","supported":true,"enabled":true,"exclude":[],"cookies":["wmc_current_currency","pll_*"],"cookies_max":20}', 'exit_code' => 0, 'success' => true];
+    $pc = new $P($cli, new FakeVersion('5.35.0'), $parser);
+    $st = $pc->cookies('blog', ['wmc_current_currency', 'pll_*', 'wmc_current_currency']);
+    ok(in_array("cache 'blog' cookies set 'wmc_current_currency,pll_*'", $cli->ran, true) && end($cli->ran) === "cache 'blog' status --json" && $st['cookies'] === ['wmc_current_currency', 'pll_*'] && $st['cookies_max'] === 20, 'cookies: cookies set with the whole list in one quoted value, once each, and the status after it');
+    $pc->cookies('blog', []);
+    ok(in_array("cache 'blog' cookies remove --all", $cli->ran, true), 'an empty list: cookies remove --all');
+    $before = count($cli->ran);
+    $refused = 0;
+    foreach ([['*'], ['a b'], ['a;b'], ['na.me'], ['x=1'], ['$(id)'], ["a'b"], ['*a'], [str_repeat('x', 65)], [''], array_map(fn ($i) => "c{$i}", range(1, 21))] as $names) {
+        $refused += str_starts_with((string) thrown(fn () => $pc->cookies('blog', $names)), 'CipiApi\Services\PageCacheRefusedException') ? 1 : 0;
+    }
+    ok($refused === 11 && count($cli->ran) === $before, 'cookies: * alone, a space, ; . = $( a quote, a * that is not last, 65 characters, nothing, 21 of them — none reaches the CLI');
+    ok(str_contains((string) $P::cookiesError(['*']), 'every cookie') && $P::cookiesError(['pll_*', 'A-b_1']) === null, '* alone says it would be every cookie; a family and any case are names');
+    ok(str_contains((string) thrown(fn () => (new $P(new FakeCli, new FakeVersion('5.34.0'), $parser))->cookies('blog', ['x'])), 'needs Cipi 5.35.0+'), 'cookies on an older core: refused before anything runs');
+    $cli->next = ['output' => "[ERROR] nginx refused the configuration — nothing changed", 'exit_code' => 1, 'success' => false];
+    ok(str_starts_with((string) thrown(fn () => $pc->cookies('blog', ['x'])), 'CipiApi\Services\PageCacheRefusedException: nginx refused'), 'cookies: nginx refusing is a 422 with its words');
+    ok(str_contains($routes, "Route::put('/apps/{name}/cache/cookies', [PageCacheController::class, 'cookies'])->middleware('ability:nginx-manage')"), 'route: PUT /apps/{name}/cache/cookies, nginx-manage');
+
+    $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    $sc = $spec['components']['schemas'] ?? [];
+    ok(is_array($spec) && version_compare($spec['info']['version'], '1.63.0', '>=') && array_keys($spec['paths']['/apps/{name}/ini'] ?? []) === ['get', 'put', 'delete'] && array_keys($spec['paths']['/php/ini'] ?? []) === ['get', 'put', 'delete']
+        && isset($spec['paths']['/php/ini/keys']['get'], $spec['paths']['/apps/{name}/cache/cookies']['put'], $sc['PhpIniResponse']['properties']['data']['properties']['settings'], $sc['PhpIniSetRequest']['properties']['settings'], $sc['PhpIniUnsetRequest']['properties']['keys'], $sc['PhpIniKeysResponse'], $sc['PageCacheCookies'], $sc['PageCache']['properties']['cookies'], $sc['PageCache']['properties']['cookies_max'], $sc['ObjectCache']['properties']['layout'])
+        && $sc['PhpIniSetRequest']['required'] === ['settings'] && ! isset($spec['paths']['/php/ini/reset']), 'OpenAPI 1.63.0: the paths and schemas, and no reset');
+    $cl = (string) file_get_contents($root . '/CHANGELOG.md'); $rd = (string) file_get_contents($root . '/README.md');
+    ok(str_contains($cl, '## [1.63.0] - 2026-12-18') && str_contains($cl, 'For Cipi 5.35.0') && str_contains($rd, '/api/php/ini') && str_contains($rd, '/api/apps/{name}/ini') && str_contains($rd, '/api/apps/{name}/cache/cookies'), 'CHANGELOG and README say it');
+    $GLOBALS['CFG']['cipi.apps_json'] = $prevApps535;
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);
