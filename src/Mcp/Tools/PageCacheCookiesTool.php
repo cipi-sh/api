@@ -12,7 +12,7 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Tool;
 
-#[Description('Set the cookies of its own that keep a request out of an app\'s nginx page cache (cipi cache <app> cookies, Cipi CLI ≥ 5.35.0) — the whole list. For a cookie that changes the page: a currency or a language chosen through one (wmc_current_currency, pll_*). A visitor who sends one reaches PHP and what PHP answers is not kept; the others keep the cached page. Cipi\'s own rules (logins, sessions, carts) always stay. An empty list for none.')]
+#[Description('Set the cookies of its own that keep a request out of an app\'s nginx page cache (cipi cache <app> cookies, Cipi CLI ≥ 6.0.0) — the whole list. For a cookie that changes the page: a currency or a language chosen through one (wmc_current_currency, pll_*). A visitor who sends one reaches PHP and what PHP answers is not kept; the others keep the cached page. Cipi\'s own rules (logins, sessions, carts) always stay. An empty list for none.')]
 class PageCacheCookiesTool extends Tool
 {
     public function __construct(

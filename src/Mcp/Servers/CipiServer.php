@@ -131,23 +131,59 @@ use CipiApi\Mcp\Tools\WwwClearTool;
 use CipiApi\Mcp\Tools\WwwForceFromRootTool;
 use CipiApi\Mcp\Tools\WwwForceToRootTool;
 use CipiApi\Mcp\Tools\WwwStatusTool;
+use CipiApi\Mcp\Tools\ShieldListTool;
+use CipiApi\Mcp\Tools\ShieldShowTool;
+use CipiApi\Mcp\Tools\ShieldApplyTool;
+use CipiApi\Mcp\Tools\ShieldHardenTool;
+use CipiApi\Mcp\Tools\WafEventsTool;
+use CipiApi\Mcp\Tools\SecscanListTool;
+use CipiApi\Mcp\Tools\SecscanStatusTool;
+use CipiApi\Mcp\Tools\SecscanScanTool;
+use CipiApi\Mcp\Tools\SecscanIssuesTool;
+use CipiApi\Mcp\Tools\SecscanIssueMarkTool;
+use CipiApi\Mcp\Tools\SecscanReportTool;
+use CipiApi\Mcp\Tools\SecscanErrorsTool;
+use CipiApi\Mcp\Tools\BalancerListTool;
+use CipiApi\Mcp\Tools\BalancerShowTool;
+use CipiApi\Mcp\Tools\BalancerApplyTool;
+use CipiApi\Mcp\Tools\BalancerDrainTool;
+use CipiApi\Mcp\Tools\BalancerUndrainTool;
+use CipiApi\Mcp\Tools\BalancerStatsTool;
+use CipiApi\Mcp\Tools\OptimizerStatusTool;
+use CipiApi\Mcp\Tools\OptimizerShowTool;
+use CipiApi\Mcp\Tools\OptimizerApplyTool;
+use CipiApi\Mcp\Tools\OptimizerPreviewTool;
+use CipiApi\Mcp\Tools\TrafficListTool;
+use CipiApi\Mcp\Tools\TrafficShowTool;
+use CipiApi\Mcp\Tools\AnalyticsListTool;
+use CipiApi\Mcp\Tools\AnalyticsShowTool;
+use CipiApi\Mcp\Tools\DbPitrStatusTool;
+use CipiApi\Mcp\Tools\DbPitrRecoverTool;
+use CipiApi\Mcp\Tools\DbSlowlogDigestTool;
+use CipiApi\Mcp\Tools\WordpressListTool;
+use CipiApi\Mcp\Tools\WordpressStatusTool;
+use CipiApi\Mcp\Tools\WordpressUpdateTool;
+use CipiApi\Mcp\Tools\WordpressRollbackTool;
+use CipiApi\Mcp\Tools\DockerListTool;
+use CipiApi\Mcp\Tools\DockerAddTool;
+use CipiApi\Mcp\Tools\EncryptionStatusTool;
 use Laravel\Mcp\Server\Attributes\Instructions;
 use Laravel\Mcp\Server\Attributes\Name;
 use Laravel\Mcp\Server\Attributes\Version;
 use Laravel\Mcp\Server;
 
 #[Name('Cipi Server')]
-#[Version('1.8.0')]
-#[Instructions('Cipi server management: apps (Laravel, WordPress, Symfony, Laravel Rust, Node, custom) with an environment label each (production, staging, …), the server\'s own wildcard domain (read-only here), the Git webhook of an app (who answers a push, automatic deploys on or off), the deploy key of an app (shown, made again), previews of a branch (an app of its own under the server\'s domain, removed with the branch), aliases, www redirects, app/path redirects, prefix proxies, databases (MariaDB/PostgreSQL; a database server replaced or removed, for apps that read theirs elsewhere), resource and soft disk limits, disk usage (server, apps, databases), cipi.yml (plan, apply, auto-apply after deploy; cipi-<env>.yml per environment), SSL (HTTP-01 or Cloudflare DNS-01 / wildcard; the ACME CA and the trusted CAs of a private network, read-only here), Meilisearch, deploy audit, monitor, the firewall (UFW, fail2ban, CrowdSec — read-only here), the nginx page cache of an app (on disk or in memory), the WordPress object cache of an app (read-only here), the PHP of an Octane app, Valkey per app (read-only here), jobs, logs, and server status. Requires mcp-access token ability only.')]
+#[Version('1.9.0')]
+#[Instructions('Cipi server management: apps (Laravel, WordPress, Symfony, Laravel Rust, Node, custom) with an environment label each (production, staging, …), the server\'s own wildcard domain (read-only here), the Git webhook of an app (who answers a push, automatic deploys on or off), the deploy key of an app (shown, made again), previews of a branch (an app of its own under the server\'s domain, removed with the branch), aliases, www redirects, app/path redirects, prefix proxies, databases (MariaDB/PostgreSQL; a database server replaced or removed, for apps that read theirs elsewhere), resource and soft disk limits, disk usage (server, apps, databases), cipi.yml (plan, apply, auto-apply after deploy; cipi-<env>.yml per environment), SSL (HTTP-01 or Cloudflare DNS-01 / wildcard; the ACME CA and the trusted CAs of a private network, read-only here), Meilisearch, deploy audit, monitor, the firewall (UFW, fail2ban, CrowdSec — read-only here), the nginx page cache of an app (on disk or in memory), the WordPress object cache of an app (read-only here), the PHP of an Octane app, Valkey per app (read-only here), jobs, logs, and server status. With Cipi 6: Shield per app (rate limits, IP rules, blocked paths, bots) and its WAF, the Security Scanner (scans without the pentest profile, reports, the register of issues, errors from the logs), balancers (shown, changed, a backend drained for a deploy), the Optimizer (rules shown, previewed on a page, applied), traffic and analytics per app, point-in-time recovery of a database (always into a new one), the slow query digest, WordPress updates with a snapshot and rollback, Docker services from presets, the state of encryption at rest (read-only here). Requires mcp-access token ability only.')]
 class CipiServer extends Server
 {
     /**
      * Laravel MCP paginates tools/list (default 15). Cursor does not fetch further pages,
      * so expose all Cipi tools in a single list response. Keep it above the number of
      * tools below: at 80, with 92 of them, the last twelve were never listed (1.44.0).
-     * 150 since 1.60.0 (AwsData was the 120th).
+     * 150 since 1.60.0 (AwsData was the 120th); 220 since 1.63.0 (Cipi 6: 165 tools).
      */
-    public int $defaultPaginationLength = 150;
+    public int $defaultPaginationLength = 220;
 
     public int $maxPaginationLength = 120;
 
@@ -281,5 +317,42 @@ class CipiServer extends Server
         ObjectCacheShowTool::class,
         ValkeyListTool::class,
         IpWhitelistShowTool::class,
+        // Cipi 6 (Cipi CLI ≥ 6.0.0): one operation of CipiOps each.
+        ShieldListTool::class,
+        ShieldShowTool::class,
+        ShieldApplyTool::class,
+        ShieldHardenTool::class,
+        WafEventsTool::class,
+        SecscanListTool::class,
+        SecscanStatusTool::class,
+        SecscanScanTool::class,
+        SecscanIssuesTool::class,
+        SecscanIssueMarkTool::class,
+        SecscanReportTool::class,
+        SecscanErrorsTool::class,
+        BalancerListTool::class,
+        BalancerShowTool::class,
+        BalancerApplyTool::class,
+        BalancerDrainTool::class,
+        BalancerUndrainTool::class,
+        BalancerStatsTool::class,
+        OptimizerStatusTool::class,
+        OptimizerShowTool::class,
+        OptimizerApplyTool::class,
+        OptimizerPreviewTool::class,
+        TrafficListTool::class,
+        TrafficShowTool::class,
+        AnalyticsListTool::class,
+        AnalyticsShowTool::class,
+        DbPitrStatusTool::class,
+        DbPitrRecoverTool::class,
+        DbSlowlogDigestTool::class,
+        WordpressListTool::class,
+        WordpressStatusTool::class,
+        WordpressUpdateTool::class,
+        WordpressRollbackTool::class,
+        DockerListTool::class,
+        DockerAddTool::class,
+        EncryptionStatusTool::class,
     ];
 }

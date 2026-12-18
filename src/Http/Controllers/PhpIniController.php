@@ -10,7 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 
 /**
- * The PHP settings of the server and of each app (`cipi ini`, Cipi CLI ≥ 5.35.0).
+ * The PHP settings of the server and of each app (`cipi ini`, Cipi CLI ≥ 6.0.0).
  *
  *   GET    /php/ini              the server's settings          php-view
  *   GET    /php/ini/keys         what can be set, what cannot   php-view

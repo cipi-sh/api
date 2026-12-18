@@ -107,7 +107,8 @@ final class CipiJobAbilities
 
     public static function forType(string $type): ?string
     {
-        return self::ABILITIES[$type] ?? null;
+        // Cipi 6: the jobs of CipiOps carry their ability in the table itself.
+        return self::ABILITIES[$type] ?? CipiOps::jobAbilities()[$type] ?? null;
     }
 
     /**

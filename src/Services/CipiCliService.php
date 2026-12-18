@@ -151,7 +151,7 @@ class CipiCliService
         // Cipi CLI ≥ 5.28.1: list and add only — `ini disable remove` is the server's.
         'ini disable list ',
         'ini disable add ',
-        // Cipi CLI ≥ 5.35.0: the PHP settings of the server and of an app. Never
+        // Cipi CLI ≥ 6.0.0: the PHP settings of the server and of an app. Never
         // `ini reset` (not here, not in the sudoers); the settings Cipi manages
         // itself or that would run code are refused by DENIED_PATTERNS below, and
         // by the CLI's own catalog for root too.
@@ -350,6 +350,57 @@ class CipiCliService
         // (`deploy <app> -v|-vv|-vvv`) is under 'deploy ' above.
         'app deploy-key ',
         'db uninstall ',
+        // Cipi CLI ≥ 6.0.0: what CipiOps runs — each command spelled out there,
+        // word by word. The prefixes below let those in; DENIED_PATTERNS keeps
+        // out what no entry may ever run, whatever asks: the WAF's removal,
+        // a disk's key, SSH moved in one step, where the logs are sent, a
+        // Docker image that is not a preset, the deletion of the bases.
+        'shield',
+        'waf status --json',
+        'waf install',
+        'waf upgrade',
+        'waf restart',
+        'waf failure open',
+        'waf failure closed',
+        'secscan ',
+        'balancer ',
+        'optimizer ',
+        'traffic ',
+        'analytics ',
+        'swap status --json',
+        'swap resize ',
+        'swap on',
+        'swap off',
+        'swap swappiness ',
+        'db pitr ',
+        'db slowlog ',
+        'wp ',
+        'docker list --json',
+        'docker presets --json',
+        'docker install',
+        'docker add ',
+        'docker show ',
+        'docker start ',
+        'docker stop ',
+        'docker restart ',
+        'docker logs ',
+        'docker pull ',
+        'docker remove ',
+        'encryption status --json',
+        'ssh port --json',
+        'ssh port confirm --force',
+        'ssh port revert',
+        'ssh port ',
+        'nginx real-ip sources --json',
+        'nginx real-ip proxy ',
+        'nginx real-ip tunnel',
+        'nginx real-ip fastly',
+        'nginx real-ip bunny',
+        'nginx real-ip cloudfront',
+        'nginx real-ip url ',
+        'nginx real-ip proxy-protocol ',
+        'logs forward status --json',
+        'logs forward test --json',
     ];
 
     /**
@@ -505,6 +556,17 @@ class CipiCliService
         '/^aws\s+(mail|storage)\s+\S+\s+destroy(\s|$)/',
         '/^aws\s+uninstall(\s|$)/',
         '/^serverless\s+(run|uninstall)(\s|$)/',
+        // Cipi CLI ≥ 6.0.0.
+        '/^waf\s+(uninstall|remove)(\s|$)/',
+        '/^encryption\s+(?!status --json$)/',
+        '/^ssh\s+port\s.*--now/',
+        '/^ssh\s+port\s+(?!--json$|confirm --force$|revert$|(22|[0-9]{4,5})$)/',
+        '/^logs\s+forward\s+(?!(status|test) --json$)/',
+        '/^docker\s+add\s.*--(image|port|volume|command)\b/',
+        '/^docker\s+add\s+(?!.*\s--preset=)/',
+        '/^db\s+pitr\s.*--purge/',
+        '/^secscan\s+\S+\s+scan\s.*--scheduled/',
+        '/^(shield|secscan|balancer|optimizer|traffic|analytics|wp|docker|swap)\s.*--file\b/',
         // A setting Cipi manages itself or that would run code, as one of the names
         // given — not an app that happens to be called so (--app='extension').
         '/^ini\s+(set|unset)\s+(\S+\s+)*[\'"]?(open_basedir|disable_functions|auto_prepend_file|auto_append_file|zend_extension|extension|include_path|error_log|session\.save_path|sys_temp_dir|upload_tmp_dir)([=\'"\s]|$)/i',

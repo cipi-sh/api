@@ -11,7 +11,7 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Tool;
 
-#[Description('Set PHP settings (php.ini) for the server, or for one app (cipi ini set, Cipi CLI ≥ 5.35.0). Only the settings PhpIniShow lists can be written (memory_limit, upload_max_filesize, post_max_size, max_execution_time, max_input_vars, display_errors, date.timezone, OPcache…): open_basedir, disable_functions, auto_prepend_file and the like are refused. Every pair is checked before any is written; post_max_size and memory_limit are raised with an upload size that would be capped by them. Restarts PHP-FPM (of every PHP version for the server, of the app\'s for an app). Dispatches an async job; poll JobShow.')]
+#[Description('Set PHP settings (php.ini) for the server, or for one app (cipi ini set, Cipi CLI ≥ 6.0.0). Only the settings PhpIniShow lists can be written (memory_limit, upload_max_filesize, post_max_size, max_execution_time, max_input_vars, display_errors, date.timezone, OPcache…): open_basedir, disable_functions, auto_prepend_file and the like are refused. Every pair is checked before any is written; post_max_size and memory_limit are raised with an upload size that would be capped by them. Restarts PHP-FPM (of every PHP version for the server, of the app\'s for an app). Dispatches an async job; poll JobShow.')]
 class PhpIniSetTool extends Tool
 {
     public function __construct(

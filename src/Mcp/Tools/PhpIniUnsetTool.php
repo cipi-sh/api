@@ -11,7 +11,7 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Tool;
 
-#[Description('Take PHP settings (php.ini) back, for the server or for one app (cipi ini unset, Cipi CLI ≥ 5.35.0): an app then follows the server\'s value, the server PHP\'s own default. Restarts PHP-FPM. Dispatches an async job; poll JobShow.')]
+#[Description('Take PHP settings (php.ini) back, for the server or for one app (cipi ini unset, Cipi CLI ≥ 6.0.0): an app then follows the server\'s value, the server PHP\'s own default. Restarts PHP-FPM. Dispatches an async job; poll JobShow.')]
 class PhpIniUnsetTool extends Tool
 {
     public function __construct(

@@ -45,8 +45,8 @@ class CipiPageCacheService
 
     public const EXCLUDE_MAX = 50;
 
-    /** An app's own cookies that keep a request out of its cache (Cipi 5.35.0+). */
-    public const MIN_CIPI_COOKIES = '5.35.0';
+    /** An app's own cookies that keep a request out of its cache (Cipi 6.0.0+). */
+    public const MIN_CIPI_COOKIES = '6.0.0';
 
     /**
      * A cookie's name, as `cipi cache <app> cookies` takes it: letters, digits,

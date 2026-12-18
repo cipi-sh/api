@@ -4,7 +4,7 @@ namespace CipiApi\Services;
 
 /**
  * The PHP settings (php.ini) of the server and of each app (`cipi ini`,
- * Cipi CLI ≥ 5.35.0).
+ * Cipi CLI ≥ 6.0.0).
  *
  * PHP reads its settings from several places; Cipi writes two of them: a file
  * of its own for every PHP of the server (FPM and CLI), and each app's
@@ -23,7 +23,7 @@ namespace CipiApi\Services;
  */
 class CipiPhpIniService
 {
-    public const MIN_CIPI = '5.35.0';
+    public const MIN_CIPI = '6.0.0';
 
     /** A setting's name, as php.ini writes it: `memory_limit`, `opcache.enable`. */
     public const KEY_PATTERN = '/^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$/';
