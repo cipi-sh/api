@@ -32,15 +32,16 @@ namespace CipiApi\Services;
  *   'in'      input => type              see TYPES; 'app' also has to exist
  *   'job'     the job type               absent: run now, answer its output
  *   'out'     'json' (default) | 'text'
- *   'stdin'   the input written to the command's standard input (a secret)
+ *   'stdin'   the input written to the command's standard input: a secret (one line), or a
+ *             file's text (type 'file:<KB>'), which never goes on a command line
  *   'what'    the feature, for "needs Cipi ≥ 6.0.0"
  *   'doc'     one line, for the OpenAPI document and the MCP tool
  *   'mcp'     the MCP tool's class name, for the operations an agent gets
  *
  * What is not here is not reachable: no entry runs `cipi encryption` beyond
  * its status, `cipi waf uninstall`, `cipi ssh port <n> --now`, `cipi logs
- * forward syslog|off`, a Docker image that is not a preset, `cipi db pitr
- * off --purge`, `cipi mailer uninstall`, or `cipi storage export|import|
+ * forward syslog|off`, a compose file or folder of the server for a Docker
+ * project (the panel sends the file: docker.stage), `cipi db pitr off --purge`, `cipi mailer uninstall`, or `cipi storage export|import|
  * uninstall` and a storage key's secret after it was made — and
  * {@see CipiCliService} refuses them whatever asks.
  */
@@ -107,6 +108,14 @@ final class CipiOps
         'count' => ['/^([1-9]\d{0,11}|none)$/', 'a number, or none'],
         'origin' => ['/^(\*|https?:\/\/[A-Za-z0-9.*-]{1,253}(:\d{1,5})?)$/', 'an origin: https://app.example.com'],
         'prefix' => ['/^[A-Za-z0-9._\/][A-Za-z0-9._\/-]{0,199}$/', 'the start of the objects\' names: tmp/, exports/2026'],
+        'image' => ['/^(?!.*(\/\/|\.\.))([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:\d{1,5})?\/)?[a-z0-9]([a-z0-9._\/-]{0,198}[a-z0-9])?(:[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?(@sha256:[a-f0-9]{64})?$/', 'an image: vendor/name:tag, ghcr.io/org/name:tag'],
+        'ports' => ['/^\d{1,5}(,\d{1,5}){0,7}$/', 'the ports it listens on in its container: 8080, or 8080,8443'],
+        'cpath' => ['/^\/(?!.*\.\.)[A-Za-z0-9._\/-]{1,200}$/', 'a folder of the container: /data'],
+        'git' => ['/^(?!.*\.\.)(https:\/\/[A-Za-z0-9.-]{1,253}(:\d{1,5})?\/|git@[A-Za-z0-9.-]{1,253}:|ssh:\/\/git@[A-Za-z0-9.-]{1,253}(:\d{1,5})?\/)[A-Za-z0-9._~\/-]{1,300}$/', 'a repository: https://github.com/org/repo.git, or git@github.com:org/repo.git'],
+        'gitref' => ['/^(?![-\/])(?!.*\.\.)[A-Za-z0-9._\/-]{0,99}[A-Za-z0-9._-]$/', 'a branch or a tag'],
+        'relpath' => ['/^(?![-\/])(?!.*\.\.)[A-Za-z0-9._\/-]{1,200}$/', 'a path in the repository: deploy/compose.yml, or its folder'],
+        'registry' => ['/^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:\d{1,5})?$/', 'a registry: its host, ghcr.io, registry.gitlab.com'],
+        'regtoken' => ['/^[^\x00-\x1f\x7f]{1,4096}$/u', 'a password or a token: one line, 4096 characters at most'],
     ];
 
     private const RANGES_SHORT = 'enum:1h|6h|24h|7d|30d';
@@ -449,16 +458,28 @@ final class CipiOps
 
         return [
             'docker.list' => ['route' => ['GET', '/docker'], 'ability' => 'docker-view', 'cmd' => ['docker', 'list', '--json'], 'what' => $what,
-                'doc' => 'Docker installed or not, and every service: state, image, the ports it answers on 127.0.0.1, limits.', 'mcp' => 'DockerList'],
+                'doc' => 'Docker installed or not, every service — a preset, an image or a project with its containers: state, the ports it answers on 127.0.0.1, limits — and the registries Docker is signed in to.', 'mcp' => 'DockerList'],
             'docker.presets' => ['route' => ['GET', '/docker/presets'], 'ability' => 'docker-view', 'cmd' => ['docker', 'presets', '--json'], 'what' => $what,
                 'doc' => 'The services ready to add: mailpit, gotenberg, rabbitmq, mongodb.'],
             'docker.install' => ['route' => ['POST', '/docker/install'], 'ability' => 'docker-manage', 'job' => 'docker-install', 'cmd' => ['docker', 'install'], 'what' => $what,
                 'doc' => 'Install Docker from Ubuntu\'s own packages, set to publish on 127.0.0.1.'],
             'docker.add' => ['route' => ['POST', '/docker/services'], 'ability' => 'docker-manage', 'job' => 'docker-add',
-                'cmd' => ['docker', 'add', '@name', ['--tag=', 'tag'], ['--memory=', 'memory'], ['--cpus=', 'cpus'], ['--app=', 'app'], ['--env=', 'env'], ['--preset=', 'preset']],
-                'in' => ['name' => 'service', 'preset' => 'enum:mailpit|gotenberg|rabbitmq|mongodb', 'tag' => 'tag', 'memory' => 'mem', 'cpus' => 'cpus', 'app' => 'app', 'env' => 'env'],
-                'need' => ['name', 'preset'], 'what' => $what,
-                'doc' => 'Add a service from a preset and start it. Its ports are published on 127.0.0.1 only. An image that is not a preset is the server\'s shell.', 'mcp' => 'DockerAdd'],
+                'cmd' => ['docker', 'add', '@name', ['--preset=', 'preset'], ['--tag=', 'tag'], ['--image=', 'image'], ['--port=', 'port'], ['--volume=', 'volume'], ['--command=', 'command'],
+                    ['--git=', 'git'], ['--branch=', 'branch'], ['--path=', 'path'], ['--compose=staged', 'staged'], ['--memory=', 'memory'], ['--cpus=', 'cpus'], ['--app=', 'app'], ['--env=', 'env']],
+                'in' => ['name' => 'service', 'preset' => 'enum:mailpit|gotenberg|rabbitmq|mongodb', 'tag' => 'tag', 'image' => 'image', 'port' => 'ports', 'volume' => 'cpath', 'command' => 'text',
+                    'git' => 'git', 'branch' => 'gitref', 'path' => 'relpath', 'staged' => 'bool', 'memory' => 'mem', 'cpus' => 'cpus', 'app' => 'app', 'env' => 'env'],
+                'need' => ['name'], 'one_of' => ['preset', 'image', 'git', 'staged'], 'what' => $what,
+                'doc' => 'Add a service and start it: a preset; any image (with port, and volume, command if it needs them; a private one after docker.login); or a Compose project — from Git (git, branch, path: a private repository is read with docker.key) or the compose file sent with docker.stage (staged: true). A project\'s compose file is read and checked first: no privileged, no capabilities, no device, no host network, nothing mounted from outside its folder. Every port is published on 127.0.0.1 only. For a project, env feeds its ${VARIABLES}.', 'mcp' => 'DockerAdd'],
+            'docker.stage' => ['route' => ['PUT', '/docker/staged/{service}'], 'ability' => 'docker-manage', 'stdin' => 'compose',
+                'cmd' => ['docker', 'stage', '@service', ['--env=', 'env'], '--json'], 'in' => ['service' => 'service', 'compose' => 'file:256', 'env' => 'env'], 'need' => ['compose'], 'what' => $what,
+                'doc' => 'Send a project\'s compose file (its text, 256 KB at most) to be read and checked: {ok: true, containers: [service, image, build, ports]} — kept for docker.add with staged: true — or {ok: false, errors: [what it asks that is refused, one a line]}. env: the values its ${VARIABLES} need, for the check.'],
+            'docker.key' => ['route' => ['POST', '/docker/keys/{service}'], 'ability' => 'docker-manage', 'cmd' => ['docker', 'key', '@service', '--json'], 'in' => ['service' => 'service'], 'what' => $what,
+                'doc' => 'The deploy key a project\'s private repository is read with (made the first time, the same after): add its public_key to the repository, read access.'],
+            'docker.login' => ['route' => ['PUT', '/docker/registries/{registry}'], 'ability' => 'docker-manage', 'out' => 'text', 'stdin' => 'password',
+                'cmd' => ['docker', 'login', '@registry', ['--username=', 'username']], 'in' => ['registry' => 'registry', 'username' => 'login', 'password' => 'regtoken'], 'need' => ['username', 'password'], 'what' => $what,
+                'doc' => 'Sign Docker in to a private registry (the password or token goes to docker login\'s standard input, kept in root\'s Docker configuration): its images can then be added.'],
+            'docker.logout' => ['route' => ['DELETE', '/docker/registries/{registry}'], 'ability' => 'docker-manage', 'out' => 'text', 'cmd' => ['docker', 'logout', '@registry'], 'in' => ['registry' => 'registry'], 'what' => $what,
+                'doc' => 'Sign Docker out of a registry: its credentials leave the server.'],
             'docker.show' => ['route' => ['GET', '/docker/services/{service}'], 'ability' => 'docker-view', 'cmd' => ['docker', 'show', '@service', '--json'], 'in' => ['service' => 'service'], 'what' => $what,
                 'doc' => 'A service: state, image, ports, limits, the names of its variables, the lines for the app\'s .env (values hidden).'],
             'docker.env' => ['route' => ['GET', '/docker/services/{service}/env'], 'ability' => 'docker-manage', 'cmd' => ['docker', 'show', '@service', '--secrets', '--json'], 'in' => ['service' => 'service'], 'what' => $what,
@@ -467,12 +488,13 @@ final class CipiOps
             'docker.stop' => ['route' => ['POST', '/docker/services/{service}/stop'], 'ability' => 'docker-manage', 'job' => 'docker-stop', 'cmd' => ['docker', 'stop', '@service'], 'in' => ['service' => 'service'], 'what' => $what, 'doc' => 'Stop a service.'],
             'docker.restart' => ['route' => ['POST', '/docker/services/{service}/restart'], 'ability' => 'docker-manage', 'job' => 'docker-restart', 'cmd' => ['docker', 'restart', '@service'], 'in' => ['service' => 'service'], 'what' => $what, 'doc' => 'Restart a service.'],
             'docker.logs' => ['route' => ['GET', '/docker/services/{service}/logs'], 'ability' => 'docker-view', 'out' => 'text',
-                'cmd' => ['docker', 'logs', '@service', ['--lines=', 'lines']], 'in' => ['service' => 'service', 'lines' => 'int:1:2000'], 'what' => $what, 'doc' => 'What a service wrote.'],
+                'cmd' => ['docker', 'logs', '@service', ['--lines=', 'lines'], ['--service=', 'container']], 'in' => ['service' => 'service', 'lines' => 'int:1:2000', 'container' => 'word'], 'what' => $what,
+                'doc' => 'What a service wrote — for a project, all its containers, or the one named by container.'],
             'docker.pull' => ['route' => ['POST', '/docker/services/{service}/pull'], 'ability' => 'docker-manage', 'job' => 'docker-pull', 'cmd' => ['docker', 'pull', '@service'], 'in' => ['service' => 'service'], 'what' => $what,
-                'doc' => 'Pull a service\'s image again and restart on it.'],
+                'doc' => 'Pull a service\'s image again and restart on it. A project: its repository read again, its compose file checked again, pulled and built — refused or failed, it runs as before.'],
             'docker.remove' => ['route' => ['DELETE', '/docker/services/{service}'], 'ability' => 'docker-manage', 'job' => 'docker-remove',
                 'cmd' => ['docker', 'remove', '@service', ['--purge', 'purge'], '--yes'], 'in' => ['service' => 'service', 'purge' => 'bool'], 'what' => $what,
-                'doc' => 'Remove a service. Its data stays, unless purge.'],
+                'doc' => 'Remove a service. Its data stays (a project: its folder and volumes), unless purge — which takes a project\'s deploy key too.'],
         ];
     }
 

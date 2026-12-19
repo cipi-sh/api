@@ -3055,10 +3055,10 @@ namespace {
         'cdn' => 'bunny', 'url' => 'https://lb.example.com/ips.txt', 'params' => ['aff_id', 'ref'], 'max' => 50,
         'hostname' => 'mail.example.com', 'implicit' => '465', 'selector' => 'cipi', 'host' => 'smtp.relay.example.com', 'password' => 'p4ss w0rd!', 'hours' => 48,
         'bucket' => 'media', 'quota' => '5G', 'max_objects' => 100000, 'key' => 'uploads', 'scope' => 'read', 'no_env' => true, 'expire_days' => 30, 'prefix' => 'tmp/', 'abort_days' => 7,
-        'origins' => ['https://app.example.com', 'https://*.example.org']];
+        'origins' => ['https://app.example.com', 'https://*.example.org'], 'username' => 'andrea', 'registry' => 'ghcr.io', 'compose' => "services:\n  web: {image: nginx}\n", 'container' => 'web'];
     $perOp = ['secscan.set' => ['settings' => ['profile' => 'deep', 'errors' => false]], 'analytics.set' => ['settings' => ['retention' => 12, 'anonymize' => true]], 'secscan.issue' => ['status' => 'false-positive'],
         'secscan.issues' => ['status' => 'open'], 'analytics.show' => ['range' => '30d', 'to' => '2026-11-30'], 'pitr.recover' => ['to' => '2026-12-18 14:30:00', 'ago' => null, 'name' => 'shop_db'],
-        'pitr.points' => ['name' => 'shop_db'], 'docker.add' => ['name' => 'mail'], 'balancer.create' => ['name' => 'shoplb', 'method' => 'least-conn'], 'sshport.move' => ['port' => 2222], 'slowlog.digest' => ['range' => 'all'],
+        'pitr.points' => ['name' => 'shop_db'], 'docker.add' => ['name' => 'mail', 'path' => null, 'port' => null], 'balancer.create' => ['name' => 'shoplb', 'method' => 'least-conn'], 'sshport.move' => ['port' => 2222], 'slowlog.digest' => ['range' => 'all'],
         'waf.top' => ['range' => '24h'], 'traffic.list' => ['range' => '7d'], 'traffic.show' => ['range' => '1h'],
         'mailer.user.add' => ['user' => 'news@shop.example.com'], 'mailer.user.password' => ['user' => 'news@shop.example.com'], 'mailer.user.remove' => ['user' => 'news@shop.example.com'], 'mailer.relay' => ['user' => 'apikey', 'port' => 2525],
         'mailer.test' => ['from' => 'hello@shop.example.com', 'to' => 'someone@example.net'], 'mailer.queue.delete' => ['id' => '4F2B1C0A9D'], 'mailer.port' => ['port' => 2525, 'implicit' => 'off'], 'mailer.install' => ['port' => 587],
@@ -3094,8 +3094,17 @@ namespace {
         && $built['slowlog.digest'] === "db slowlog digest 'shop' --db='shop_db' --range=all --top=20 --json", 'point-in-time recovery and the slow query log');
     ok(str_contains($bad('pitr.recover', ['name' => 'shop_db']), 'one of to, ago') && str_contains($bad('pitr.recover', ['name' => 'shop_db', 'to' => '2026-12-18 14:30', 'ago' => '5m']), 'and one only'), 'recover: a moment or how long ago — one, not both, not none');
     ok($built['wp.update'] === "wp 'shop' update plugins --only='akismet,woocommerce' --json" && $built['wp.rollback'] === "wp 'shop' rollback '20261218-090000' --yes --json" && $built['wp.login'] === "wp 'shop' login --user='admin' --json", 'WordPress: update, rollback, a link into wp-admin');
-    ok($built['docker.add'] === "docker add 'mail' --tag='v1.21' --memory='256m' --cpus='0.5' --app='shop' --env='TZ=Europe/Rome' --preset=mailpit" && $built['docker.remove'] === "docker remove 'mail' --purge --yes"
-        && $built['docker.env'] === "docker show 'mail' --secrets --json" && $all['docker.env']['ability'] === 'docker-manage' && $all['docker.show']['ability'] === 'docker-view', 'Docker services: a preset, never an image; the values of its variables only under docker-manage');
+    ok($built['docker.add'] === "docker add 'mail' --preset=mailpit --tag='v1.21' --memory='256m' --cpus='0.5' --app='shop' --env='TZ=Europe/Rome'" && $built['docker.remove'] === "docker remove 'mail' --purge --yes"
+        && $built['docker.env'] === "docker show 'mail' --secrets --json" && $all['docker.env']['ability'] === 'docker-manage' && $all['docker.show']['ability'] === 'docker-view', 'Docker services: a preset; the values of its variables only under docker-manage');
+    ok($cmd('docker.add', ['name' => 'worker', 'image' => 'ghcr.io/acme/worker:1.4', 'port' => '9000,9001', 'volume' => '/data', 'command' => 'worker --queue=high']) === "docker add 'worker' --image='ghcr.io/acme/worker:1.4' --port='9000,9001' --volume='/data' --command='worker --queue=high'"
+        && $cmd('docker.add', ['name' => 'reg', 'image' => 'registry.example.com:5000/team/app@sha256:' . str_repeat('a', 64), 'port' => '80']) === "docker add 'reg' --image='registry.example.com:5000/team/app@sha256:" . str_repeat('a', 64) . "' --port='80'"
+        && $cmd('docker.add', ['name' => 'stack', 'git' => 'git@github.com:acme/stack.git', 'branch' => 'release/2.x', 'path' => 'deploy/compose.yml', 'env' => ['DB_PASS' => 's3cret']]) === "docker add 'stack' --git='git@github.com:acme/stack.git' --branch='release/2.x' --path='deploy/compose.yml' --env='DB_PASS=s3cret'"
+        && $cmd('docker.add', ['name' => 'shop', 'staged' => true, 'memory' => '1g']) === "docker add 'shop' --compose=staged --memory='1g'"
+        && $built['docker.stage'] === "docker stage 'mail' --env='TZ=Europe/Rome' --json" && $built['docker.key'] === "docker key 'mail' --json" && $built['docker.login'] === "docker login 'ghcr.io' --username='andrea'"
+        && $built['docker.logout'] === "docker logout 'ghcr.io'" && $built['docker.logs'] === "docker logs 'mail' --lines=500 --service='web'" && ! str_contains($built['docker.stage'], 'services:') && ! str_contains($built['docker.login'], 'p4ss'),
+        'Docker: any image, a private registry\'s too; a Compose project from Git or from the file staged — the file and the token on standard input, never on the command line');
+    ok(str_contains($bad('docker.add', ['name' => 'x', 'preset' => 'mailpit', 'image' => 'nginx:1']), 'and one only') && str_contains($bad('docker.add', ['name' => 'x']), 'one of preset, image, git, staged')
+        && str_contains($bad('docker.add', ['name' => 'x', 'git' => 'https://github.com/a/b.git', 'staged' => true]), 'and one only'), 'a service is one of a preset, an image, a repository or a staged file — not two, not none');
     ok($built['sshport.move'] === "ssh port move 2222" && $built['sshport.confirm'] === 'ssh port confirm --force' && $built['realip.proxy'] === "nginx real-ip proxy '10.0.0.5' '10.1.0.0/16' --header='X-Real-IP'"
         && $built['realip.cdn'] === "nginx real-ip bunny" && $built['realip.proxy_protocol'] === "nginx real-ip proxy-protocol '10.0.0.5' '10.1.0.0/16' --port=8443" && $built['cache.params'] === "cache 'shop' params set 'aff_id' 'ref'"
         && $cmd('cache.params', ['name' => 'shop']) === "cache 'shop' params set" && $built['cache.warm'] === "cache 'shop' warm on --max=50" && $built['encryption.status'] === 'encryption status --json', 'the SSH port, real-ip, the caches, encryption\'s status');
@@ -3136,6 +3145,13 @@ namespace {
         ['swap.resize', ['size' => '2T']], ['swap.swappiness', ['value' => 101]], ['pitr.on', ['days' => 36]], ['pitr.recover', ['name' => 'shop_db', 'to' => "2026-12-18 14:30:00' --purge"]], ['pitr.recover', ['name' => 'shop_db', 'ago' => '15m', 'as' => 'Shop-New']],
         ['slowlog.on', ['seconds' => 'fast']], ['wp.update', ['name' => 'shop', 'what' => 'everything']], ['wp.update', ['name' => 'shop', 'only' => ['a b']]], ['wp.login', ['name' => 'shop', 'user' => '--user=root']], ['docker.add', ['name' => 'mail', 'preset' => 'evil/image']],
         ['docker.add', ['name' => 'mail', 'preset' => 'mailpit', 'env' => ['BAD KEY' => 'x']]], ['docker.add', ['name' => 'mail', 'preset' => 'mailpit', 'env' => ['K' => "a\nb"]]], ['docker.add', ['name' => 'Mail', 'preset' => 'mailpit']], ['docker.logs', ['service' => 'mail', 'lines' => 99999]],
+        ['docker.add', ['name' => 'x', 'image' => 'Evil/Image:1']], ['docker.add', ['name' => 'x', 'image' => 'a/../b:1']], ['docker.add', ['name' => 'x', 'image' => 'x:1 --privileged']], ['docker.add', ['name' => 'x', 'image' => 'x:1', 'port' => 'http']],
+        ['docker.add', ['name' => 'x', 'image' => 'x:1', 'port' => '80', 'volume' => '../etc']], ['docker.add', ['name' => 'x', 'image' => 'x:1', 'port' => '80', 'volume' => '/data/../etc']], ['docker.add', ['name' => 'x', 'image' => 'x:1', 'port' => '80', 'command' => "a\nb"]],
+        ['docker.add', ['name' => 'x', 'git' => 'file:///etc']], ['docker.add', ['name' => 'x', 'git' => 'http://github.com/a/b.git']], ['docker.add', ['name' => 'x', 'git' => 'https://user:tok@github.com/a/b.git']], ['docker.add', ['name' => 'x', 'git' => 'ext::sh -c id']],
+        ['docker.add', ['name' => 'x', 'git' => 'https://github.com/a/b.git', 'branch' => '--upload-pack=id']], ['docker.add', ['name' => 'x', 'git' => 'https://github.com/a/b.git', 'path' => '../../etc/shadow']], ['docker.add', ['name' => 'x', 'git' => 'https://github.com/a/b.git', 'path' => '/etc']],
+        ['docker.stage', ['service' => 'x', 'compose' => '']], ['docker.stage', ['service' => 'x', 'compose' => "services: {}\0"]], ['docker.stage', ['service' => 'x', 'compose' => str_repeat('#', 262145)]], ['docker.stage', ['service' => 'x', 'compose' => "\xff\xfe"]],
+        ['docker.login', ['registry' => 'GHCR.io', 'username' => 'a', 'password' => 'x']], ['docker.login', ['registry' => 'ghcr.io/x', 'username' => 'a', 'password' => 'x']], ['docker.login', ['registry' => 'ghcr.io', 'username' => 'a b', 'password' => 'x']], ['docker.login', ['registry' => 'ghcr.io', 'username' => 'a', 'password' => "x\ny"]],
+        ['docker.logs', ['service' => 'mail', 'container' => '--follow']],
         ['sshport.move', ['port' => 80]], ['sshport.move', ['port' => '2222 --now']], ['sshport.move', ['port' => 70000]], ['realip.proxy', ['addresses' => ['10.0.0.1; id']]], ['realip.proxy', ['addresses' => []]], ['realip.url', ['url' => 'http://plain.example.com/x']],
         ['realip.url', ['url' => 'https://x.example.com/a b']], ['realip.cdn', ['cdn' => 'cloudflare --yes']], ['cache.params', ['name' => 'shop', 'params' => ['a=b']]], ['cache.warm', ['name' => 'shop']], ['cache.warm', ['name' => 'shop', 'enabled' => 'maybe']],
         ['mailer.install', ['hostname' => 'mail.example.com --port=25']], ['mailer.install', ['hostname' => 'Mail.Example.com']], ['mailer.install', ['hostname' => 'mail.example.com', 'port' => 25]], ['mailer.install', ['port' => 587]],
@@ -3158,20 +3174,24 @@ namespace {
 
     // What the allowlist never lets through, whatever makes the command.
     $never = ['waf uninstall', 'waf uninstall --yes', 'encryption enable --size=10G', 'encryption unlock', 'encryption status', 'encryption passphrase', 'encryption disable --yes', "ssh port '2222' --now", 'ssh port 2222 --now',
-        "ssh port '2222' --minutes=600", 'ssh port confirm', "logs forward syslog 'evil.example.com'", 'logs forward off', "docker add 'x' --image='evil/x:1' --port='80'", "docker add 'x' --image='evil/x' --port='80' --preset=mailpit",
-        "docker add 'x' --preset=mailpit --volume='/'", "docker add 'x' --preset=mailpit --command='sh'", "docker add 'x'", 'docker presets', 'db pitr off --purge --yes', 'db pitr off --restart --purge', "secscan 'shop' scan --scheduled",
+        "ssh port '2222' --minutes=600", 'ssh port confirm', "logs forward syslog 'evil.example.com'", 'logs forward off', "docker add 'x' --compose='/etc'", "docker add 'x' --compose=/srv/app", "docker add 'x' --compose=-", "docker add 'x' --compose=staged2", "docker add 'x' --compose='staged'",
+        "docker add 'x' --git='https://github.com/a/b.git' --compose ../x", 'docker add', 'docker stage', 'docker login', 'docker key ', "docker add 'x' --preset=mailpit --file=/etc/shadow", 'docker presets', 'db pitr off --purge --yes', 'db pitr off --restart --purge', "secscan 'shop' scan --scheduled",
         "optimizer 'shop' apply --file=/etc/shadow", "optimizer 'shop' preview '/' --file=/root/x", 'analytics geo update --file=/etc/passwd', 'swap status', 'swappiness 10', 'waf failure maybe', 'nginx real-ip off', 'docker', 'ssh port', "ssh port '2222'", 'ssh port 2222 extra', 'ssh port 80', 'ssh port 2222', 'ssh port move 2222 --now', 'ssh port move 2222 --minutes=5', 'ssh port move 80', "ssh port move '2222'", 'ssh port move',
         'mailer uninstall', 'mailer uninstall --yes', "mailer relay 'smtp.x.com' --user='u' --password='secret'", "mailer relay 'smtp.x.com' --user='u'", "mailer relay 'smtp.x.com' --password-stdin --password='x'", 'mailer', 'mailer online', 'mailer offline',
         'storage uninstall --purge --yes', 'storage uninstall', "storage export 'media' '/tmp/x.tar.gz'", "storage import 'media' '/etc/passwd'", "storage key show 'uploads' --secret", "storage key show 'uploads' --secret --json",
         "storage install --data='/etc'", 'storage install --sha256=00', 'storage', 's3 status --json', 'storage installx'];
     $let = array_values(array_filter($never, fn ($c) => $cli->commandIsPermitted($c)));
-    ok($let === [], 'never run, whatever asks: the WAF removed, a disk\'s key, SSH moved in one step, where the logs go, a Docker image of one\'s own, the bases deleted, a file of the server read' . ($let ? ' — let through: ' . implode(' | ', $let) : ''));
+    ok($let === [], 'never run, whatever asks: the WAF removed, a disk\'s key, SSH moved in one step, where the logs go, a Docker project from a file of the server, the bases deleted, a file of the server read' . ($let ? ' — let through: ' . implode(' | ', $let) : ''));
     ok($cli->commandIsPermitted('ssh list') && $cli->commandIsPermitted("ssh add 'ssh-ed25519 AAAA'") && $cli->commandIsPermitted("ini set 'memory_limit=512M'") && $cli->commandIsPermitted("cache 'shop' cookies add 'x'"), 'what was allowed before still is');
 
     // Running one.
     $cli->ran = []; $cli->next = ['output' => "\e[33m[WARN]\e[0m something\n{\"app\":\"shop\",\"waf\":{\"mode\":\"detect\"}}", 'exit_code' => 0, 'success' => true];
     $r = $ops->run('shield.show', ['name' => 'shop']);
     ok($r === ['app' => 'shop', 'waf' => ['mode' => 'detect']] && $cli->ran === ["shield 'shop' --json"], 'run: the command\'s JSON, a warning before it left out');
+    $cli->ran = []; $cli->texts = []; $cli->next = ['output' => '{"ok":false,"errors":["web: privileged — never"]}', 'exit_code' => 0, 'success' => true];
+    $yml = "services:\n  web:\n    image: nginx\n    privileged: true\n";
+    $r = $ops->run('docker.stage', ['service' => 'shop', 'compose' => $yml]);
+    ok($r === ['ok' => false, 'errors' => ['web: privileged — never']] && $cli->texts === [$yml] && $cli->ran === ["docker stage 'shop' --json"], 'docker.stage: the compose file to standard input with every line, the reasons it is refused answered as they are');
     $cli->next = ['output' => "line one\n\e[32m✓\e[0m line two", 'exit_code' => 0, 'success' => true];
     ok($ops->run('docker.logs', ['service' => 'mail']) === ['output' => "line one\n✓ line two"], 'a text operation answers its text, without colours');
     $cli->next = ['output' => "[ERROR] The WAF is off for 'shop': cipi shield shop waf detect", 'exit_code' => 1, 'success' => false];
@@ -3210,9 +3230,11 @@ namespace {
     $undocumented = [];
     foreach ($all as $id => $op) { if (! isset($spec['paths'][$op['route'][1]][strtolower($op['route'][0])])) { $undocumented[] = $id; } }
     $rec = $spec['paths']['/dbs/{name}/pitr/recover']['post'] ?? []; $add = $spec['paths']['/docker/services']['post']['requestBody']['content']['application/json']['schema'] ?? [];
-    ok($undocumented === [] && isset($rec['responses']['202']) && str_contains($rec['description'] ?? '', 'Requires `dbs-manage` ability') && ($add['required'] ?? []) === ['name', 'preset']
-        && ($add['properties']['preset']['enum'] ?? []) === ['mailpit', 'gotenberg', 'rabbitmq', 'mongodb'] && ! isset($add['properties']['image']) && ! isset($spec['paths']['/encryption']['put'], $spec['paths']['/encryption']['post'])
-        && in_array('Security Scanner', array_column($spec['tags'], 'name'), true), 'OpenAPI: every operation has its path; a Docker service is a preset; encryption is read');
+    $stage = $spec['paths']['/docker/staged/{service}']['put']['requestBody']['content']['application/json']['schema'] ?? [];
+    ok($undocumented === [] && isset($rec['responses']['202']) && str_contains($rec['description'] ?? '', 'Requires `dbs-manage` ability') && ($add['required'] ?? []) === ['name']
+        && ($add['properties']['preset']['enum'] ?? []) === ['mailpit', 'gotenberg', 'rabbitmq', 'mongodb'] && isset($add['properties']['image'], $add['properties']['git'], $add['properties']['staged']) && ! isset($add['properties']['compose'])
+        && str_contains($add['description'] ?? '', 'One of preset, image, git, staged') && ($stage['properties']['compose']['maxLength'] ?? 0) === 262144 && ! isset($spec['paths']['/encryption']['put'], $spec['paths']['/encryption']['post'])
+        && in_array('Security Scanner', array_column($spec['tags'], 'name'), true), 'OpenAPI: every operation has its path; a Docker service is one of a preset, an image, a repository, a staged file; encryption is read');
     $cl = (string) file_get_contents($root . '/CHANGELOG.md'); $rd = (string) file_get_contents($root . '/README.md');
     ok(str_contains($cl, count($all) . ' operations') && str_contains($cl, 'Never run, whatever asks') && str_contains($rd, '`SecscanScan`') && str_contains($rd, '/api/dbs/{name}/pitr/recover') && str_contains($rd, 'Never from the API, whatever asks'), 'CHANGELOG and README say it: ' . count($all) . ' operations');
     $GLOBALS['CFG']['cipi.apps_json'] = $prevApps535;

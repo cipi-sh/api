@@ -119,9 +119,12 @@ class CipiOpsService
         $this->version->require(CipiOps::MIN_CIPI, $op['what']);
         $command = $this->command($id, $input);
 
-        $result = isset($op['stdin'])
-            ? $this->cli->runWithInput($command, (string) $input[$op['stdin']])
-            : $this->cli->run($command);
+        // A secret is one line; a file's text goes as it is, every line.
+        $result = match (true) {
+            ! isset($op['stdin']) => $this->cli->run($command),
+            str_starts_with((string) $op['in'][$op['stdin']], 'file:') => $this->cli->runWithText($command, (string) $input[$op['stdin']]),
+            default => $this->cli->runWithInput($command, (string) $input[$op['stdin']]),
+        };
         $output = (string) ($result['output'] ?? '');
         if (($result['exit_code'] ?? 1) !== 0) {
             throw new CipiOpsRefusedException(self::firstLine($output, 'cipi ' . $op['cmd'][0] . ' failed'));
@@ -295,6 +298,17 @@ class CipiOpsService
                 }
 
                 return $out;
+
+            case 'file':     // a file's text, every line of it: only ever on standard input
+                $max = (int) $rest * 1024;
+                if (! is_string($value) || trim($value) === '' || strlen($value) > $max) {
+                    throw new CipiOpsInputException("{$name} is a file's text, {$rest} KB at most");
+                }
+                if (str_contains($value, "\0") || ! mb_check_encoding($value, 'UTF-8')) {
+                    throw new CipiOpsInputException("{$name} holds a character that is not text");
+                }
+
+                return [$value];
 
             case 'app':
                 $app = $this->scalar($name, 'app', $value);
