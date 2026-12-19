@@ -502,6 +502,19 @@ namespace {
     ok(str_contains((string) ($bk->profileFlags(['exclude_paths' => ['storage/app/uploads']], true)['errors']['exclude_paths'] ?? ''), 'needs Cipi 5.13.0'), 'exclude_paths on an older core: refused (it would ignore the flag)');
     ok($bk->profileFlags(['exclude_paths' => []], true) === ['flags' => [], 'errors' => []] || ($bk->profileFlags(['exclude_paths' => []], true)['flags'] ?? null) === [], 'exclude_paths: an empty list on an older core passes no flag');
 
+    // Cipi 6: the buckets of Cipi Storage in a profile — a scope of their own, and a list kept with the rest.
+    $bk6 = new CipiApi\Services\CipiBackupCliService(new FakeCli, new FakeVersion('6.0.0'));
+    $f = $bk6->profileFlags(['scope' => 'storage', 'buckets' => ['media', 'docs-*']], false);
+    ok($f['errors'] === [] && $f['flags'] === ["--scope='storage'", "--buckets='media,docs-*'"], 'scope storage and its buckets: ' . implode(' ', $f['flags']));
+    ok($bk6->profileFlags(['buckets' => ['*']], true)['flags'] === ["--buckets='*'"] && $bk6->profileFlags(['buckets' => []], true)['flags'] === ['--buckets='] && $bk6->profileFlags(['buckets' => []], false)['flags'] === [],
+        'buckets: * for every one; an empty list clears it on edit, and passes nothing on a new profile');
+    foreach (['Media', 'a b', 'media,docs', "x'; id", '../x', str_repeat('a', 64)] as $bad) {
+        ok(isset($bk6->profileFlags(['buckets' => [$bad]], true)['errors']['buckets']), 'buckets refused: ' . json_encode($bad));
+    }
+    ok(str_contains((string) ($bk13->profileFlags(['scope' => 'storage'], false)['errors']['scope'] ?? ''), 'needs Cipi 6.0.0') && str_contains((string) ($bk13->profileFlags(['buckets' => ['media']], true)['errors']['buckets'] ?? ''), 'needs Cipi 6.0.0')
+        && $bk13->profileFlags(['buckets' => []], true)['flags'] === [], 'scope storage and buckets on an older core: refused (no buckets there); an empty list passes nothing');
+    ok(str_contains((string) file_get_contents(dirname(__DIR__) . '/src/Http/Controllers/BackupController.php'), "'exclude_paths', 'buckets',"), 'the controller takes buckets with the other fields of a profile');
+
     ok($parser->parse('app-deploy-unlock', "\e[32m✓\e[0m Deploy unlocked — run: cipi deploy shop\n\e[32m✓\e[0m Automatic deploys resumed — commit 0ff6512a9c1e deploys again on the next push or webhook\n") === ['unlocked' => true, 'resumed' => true, 'resumed_commit' => '0ff6512a9c1e'], 'unlock: lock removed and commit resumed');
     ok($parser->parse('app-deploy-unlock', "✓ Automatic deploys resumed\n") === ['unlocked' => false, 'resumed' => true], 'unlock: only a paused commit');
     $spec = json_decode(file_get_contents(dirname($src, 2) . '/public/api-docs/openapi.json'), true);

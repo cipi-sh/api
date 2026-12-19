@@ -35032,7 +35032,8 @@
                         "enum": [
                             "all",
                             "files",
-                            "db"
+                            "db",
+                            "storage"
                         ]
                     },
                     "apps": {
@@ -35062,6 +35063,16 @@
                         "items": {
                             "type": "string"
                         }
+                    },
+                    "buckets": {
+                        "description": "The buckets of Cipi Storage the profile keeps (Cipi >= 6.0.0): names or globs, `*` for every one; none until named. Each bucket is an archive of its objects with its settings. Scope `storage` keeps only them; on update an empty list clears it.",
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "example": [
+                            "media"
+                        ]
                     },
                     "exclude_paths": {
                         "description": "Folders and files left out of the app archives (Cipi >= 5.13.0): tar exclusion patterns relative to the app, e.g. `storage/app/uploads`, `*.mp4`; `<apps>:<pattern>` for some apps only (`shop:storage/app/uploads`). Never absolute, never the whole app. On update an empty list clears it.",
@@ -35123,7 +35134,8 @@
                         "enum": [
                             "all",
                             "files",
-                            "db"
+                            "db",
+                            "storage"
                         ]
                     },
                     "apps": {
@@ -35153,6 +35165,16 @@
                         "items": {
                             "type": "string"
                         }
+                    },
+                    "buckets": {
+                        "description": "The buckets of Cipi Storage the profile keeps (Cipi >= 6.0.0): names or globs, `*` for every one; none until named. Each bucket is an archive of its objects with its settings. Scope `storage` keeps only them; on update an empty list clears it.",
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "example": [
+                            "media"
+                        ]
                     },
                     "exclude_paths": {
                         "description": "Folders and files left out of the app archives (Cipi >= 5.13.0): tar exclusion patterns relative to the app, e.g. `storage/app/uploads`, `*.mp4`; `<apps>:<pattern>` for some apps only (`shop:storage/app/uploads`). Never absolute, never the whole app. On update an empty list clears it.",
@@ -35316,6 +35338,13 @@
                                             }
                                         },
                                         "exclude_tables": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "buckets": {
+                                            "description": "Buckets of Cipi Storage (Cipi >= 6.0.0)",
                                             "type": "array",
                                             "items": {
                                                 "type": "string"
