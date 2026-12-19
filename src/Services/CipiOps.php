@@ -619,7 +619,7 @@ final class CipiOps
                 'doc' => 'Encryption at rest: on or off, the volume, what is on it, how the key is kept. Read-only: a disk\'s key does not go through a panel.', 'mcp' => 'EncryptionStatus'],
             'sshport.show' => ['route' => ['GET', '/ssh/port'], 'ability' => 'ssh-view', 'cmd' => ['ssh', 'port', '--json'], 'what' => 'The SSH port',
                 'doc' => 'The port SSH answers on, and a change that waits to be confirmed.'],
-            'sshport.move' => ['route' => ['PUT', '/ssh/port'], 'ability' => 'ssh-manage', 'job' => 'ssh-port-move', 'cmd' => ['ssh', 'port', '@port'], 'in' => ['port' => 'sshport'], 'need' => ['port'], 'what' => 'The SSH port',
+            'sshport.move' => ['route' => ['PUT', '/ssh/port'], 'ability' => 'ssh-manage', 'job' => 'ssh-port-move', 'cmd' => ['ssh', 'port', 'move', '@port'], 'in' => ['port' => 'sshport'], 'need' => ['port'], 'what' => 'The SSH port',
                 'doc' => 'Move SSH: it answers the old port and the new one until the change is confirmed; unconfirmed, it goes back by itself after ten minutes.'],
             'sshport.confirm' => ['route' => ['POST', '/ssh/port/confirm'], 'ability' => 'ssh-manage', 'job' => 'ssh-port-confirm', 'cmd' => ['ssh', 'port', 'confirm', '--force'], 'what' => 'The SSH port',
                 'doc' => 'Close the old port. Only once someone has signed in through the new one: the panel cannot see that.'],
