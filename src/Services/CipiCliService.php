@@ -151,6 +151,14 @@ class CipiCliService
         // Cipi CLI ≥ 5.28.1: list and add only — `ini disable remove` is the server's.
         'ini disable list ',
         'ini disable add ',
+        // Cipi CLI ≥ 6.0.0: the PHP settings of the server and of an app. Never
+        // `ini reset` (not here, not in the sudoers); the settings Cipi manages
+        // itself or that would run code are refused by DENIED_PATTERNS below, and
+        // by the CLI's own catalog for root too.
+        'ini list',
+        'ini keys --json',
+        'ini set ',
+        'ini unset ',
         // Cipi CLI ≥ 5.30.0: AWS for an app — SES and S3. Read, install, on and
         // off, sync, rotate. Never `destroy` nor `aws uninstall`: refused by
         // DENIED_PATTERNS below and by the CLI for www-data (`aws uninstall`
@@ -342,6 +350,88 @@ class CipiCliService
         // (`deploy <app> -v|-vv|-vvv`) is under 'deploy ' above.
         'app deploy-key ',
         'db uninstall ',
+        // Cipi CLI ≥ 6.0.0: what CipiOps runs — each command spelled out there,
+        // word by word. The prefixes below let those in; DENIED_PATTERNS keeps
+        // out what no entry may ever run, whatever asks: the WAF's removal,
+        // a disk's key, SSH moved in one step, where the logs are sent, a
+        // Docker image that is not a preset, the deletion of the bases.
+        'shield',
+        'waf status --json',
+        'waf install',
+        'waf upgrade',
+        'waf restart',
+        'waf failure open',
+        'waf failure closed',
+        'secscan ',
+        'balancer ',
+        'optimizer ',
+        'traffic ',
+        'analytics ',
+        'swap status --json',
+        'swap resize ',
+        'swap on',
+        'swap off',
+        'swap swappiness ',
+        'db pitr ',
+        'db slowlog ',
+        'wp ',
+        'docker list --json',
+        'docker presets --json',
+        'docker install',
+        'docker add ',
+        'docker stage ',
+        'docker key ',
+        'docker login ',
+        'docker logout ',
+        'docker registries',
+        'docker show ',
+        'docker start ',
+        'docker stop ',
+        'docker restart ',
+        'docker logs ',
+        'docker pull ',
+        'docker remove ',
+        'mailer status --json',
+        'mailer check ',
+        'mailer install ',
+        'mailer port ',
+        'mailer access ',
+        'mailer on',
+        'mailer off',
+        'mailer tls',
+        'mailer domain ',
+        'mailer user ',
+        'mailer relay ',
+        'mailer test ',
+        'mailer queue ',
+        'mailer log ',
+        'storage status --json',
+        'storage install',
+        'storage bucket ',
+        'storage key ',
+        'storage allow ',
+        'storage deny ',
+        'storage link ',
+        'storage unlink ',
+        'storage lifecycle ',
+        'storage cors ',
+        'storage public ',
+        'storage endpoint ',
+        'encryption status --json',
+        'ssh port --json',
+        'ssh port confirm --force',
+        'ssh port revert',
+        'ssh port move ',
+        'nginx real-ip sources --json',
+        'nginx real-ip proxy ',
+        'nginx real-ip tunnel',
+        'nginx real-ip fastly',
+        'nginx real-ip bunny',
+        'nginx real-ip cloudfront',
+        'nginx real-ip url ',
+        'nginx real-ip proxy-protocol ',
+        'logs forward status --json',
+        'logs forward test --json',
     ];
 
     /**
@@ -497,6 +587,32 @@ class CipiCliService
         '/^aws\s+(mail|storage)\s+\S+\s+destroy(\s|$)/',
         '/^aws\s+uninstall(\s|$)/',
         '/^serverless\s+(run|uninstall)(\s|$)/',
+        // Cipi CLI ≥ 6.0.0.
+        '/^waf\s+(uninstall|remove)(\s|$)/',
+        '/^encryption\s+(?!status --json$)/',
+        '/^ssh\s+port\s.*--now/',
+        '/^ssh\s+port\s+(?!--json$|confirm --force$|revert$|move (22|[0-9]{4,5})$)/',
+        '/^logs\s+forward\s+(?!(status|test) --json$)/',
+        // A Docker project from outside is a repository or the file it sent (docker stage): never a file
+        // or a folder of the server, never standard input for add.
+        '/^docker\s+add\s.*--compose(?!=staged(\s|$))/',
+        '/^docker\s+(add|stage|key|login|logout)\s*$/',
+        '/^db\s+pitr\s.*--purge/',
+        '/^secscan\s+\S+\s+scan\s.*--scheduled/',
+        '/^(shield|secscan|balancer|optimizer|traffic|analytics|wp|docker|swap)\s.*--file\b/',
+        // The mail service and the storage: removing them, a relay's password on a command
+        // line, a bucket to or from a file of the server, a key's secret after it was made,
+        // and a folder of the server chosen from outside stay the server's shell.
+        '/^(mailer|storage)\s+uninstall(\s|$)/',
+        '/^mailer\s+(on|off|tls)\S/',
+        '/^mailer\s+relay\s(?!off$)(?!.*\s--password-stdin$)/',
+        '/^mailer\s+relay\s.*--password=/',
+        '/^storage\s+(export|import)(\s|$)/',
+        '/^storage\s+key\s.*--secret\b/',
+        '/^storage\s+install./',
+        // A setting Cipi manages itself or that would run code, as one of the names
+        // given — not an app that happens to be called so (--app='extension').
+        '/^ini\s+(set|unset)\s+(\S+\s+)*[\'"]?(open_basedir|disable_functions|auto_prepend_file|auto_append_file|zend_extension|extension|include_path|error_log|session\.save_path|sys_temp_dir|upload_tmp_dir)([=\'"\s]|$)/i',
     ];
 
     private function isAllowed(string $command): bool

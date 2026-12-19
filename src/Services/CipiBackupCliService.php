@@ -24,7 +24,13 @@ class CipiBackupCliService
     /** What `cipi backup configure` writes and `cipi backup status` looks for. */
     public const CONFIG_FILE = '/etc/cipi/backup.json';
 
-    public const SCOPES = ['all', 'files', 'db'];
+    public const SCOPES = ['all', 'files', 'db', 'storage'];
+
+    /** The buckets of Cipi Storage in a profile (scope storage, buckets): Cipi 6.0.0. */
+    public const MIN_CIPI_BUCKETS = '6.0.0';
+
+    /** A bucket's name, or a glob of them: `media`, `docs-*`, `*`. */
+    protected const BUCKET_GLOB_RE = '/^[a-z0-9.*-]{1,63}$/';
 
     /** exclude_paths: an older core would take the flag and ignore it. */
     public const MIN_CIPI_EXCLUDE_PATHS = '5.13.0';
@@ -485,6 +491,8 @@ class CipiBackupCliService
         if (array_key_exists('scope', $in) && $in['scope'] !== null) {
             if (! in_array($in['scope'], self::SCOPES, true)) {
                 $errors['scope'] = 'scope must be one of: ' . implode(', ', self::SCOPES);
+            } elseif ($in['scope'] === 'storage' && ! $this->version->atLeast(self::MIN_CIPI_BUCKETS)) {
+                $errors['scope'] = 'scope storage (the buckets of Cipi Storage) needs Cipi ' . self::MIN_CIPI_BUCKETS . '+ on the server (cipi self-update)';
             } else {
                 $flags[] = '--scope=' . escapeshellarg((string) $in['scope']);
             }
@@ -496,6 +504,7 @@ class CipiBackupCliService
             'exclude_databases' => ['--exclude-databases', self::GLOB_RE, true],
             'exclude_tables' => ['--exclude-tables', self::TABLE_GLOB_RE, true],
             'exclude_paths' => ['--exclude-paths', self::PATH_RE, true],
+            'buckets' => ['--buckets', self::BUCKET_GLOB_RE, true],
         ] as $field => [$flag, $re, $mayBeEmpty]) {
             if (! array_key_exists($field, $in) || $in[$field] === null) {
                 continue;
@@ -506,7 +515,24 @@ class CipiBackupCliService
 
                 continue;
             }
+            if ($field === 'buckets' && ! $this->version->atLeast(self::MIN_CIPI_BUCKETS)) {
+                // Nothing to keep or clear on an older core: it has no buckets.
+                if ($list !== []) {
+                    $errors[$field] = 'buckets (of Cipi Storage) needs Cipi ' . self::MIN_CIPI_BUCKETS . '+ on the server (cipi self-update)';
+                }
+
+                continue;
+            }
             foreach ($list as $item) {
+                if ($field === 'buckets') {
+                    if (! preg_match($re, $item)) {
+                        $errors[$field] = "Invalid entry '{$item}' in buckets (a bucket's name, or a glob with *: media, docs-*, *)";
+
+                        continue 2;
+                    }
+
+                    continue;
+                }
                 if ($field === 'exclude_paths') {
                     if (! $this->version->atLeast(self::MIN_CIPI_EXCLUDE_PATHS)) {
                         $errors[$field] = 'exclude_paths needs Cipi ' . self::MIN_CIPI_EXCLUDE_PATHS . '+ on the server (cipi self-update)';

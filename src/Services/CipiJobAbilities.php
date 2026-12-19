@@ -27,6 +27,10 @@ final class CipiJobAbilities
         'app-limits' => 'apps-edit',
         'app-jit' => 'apps-edit',
         'app-disable-functions' => 'apps-edit',
+        'app-ini-set' => 'apps-edit',
+        'app-ini-unset' => 'apps-edit',
+        'php-ini-set' => 'php-manage',
+        'php-ini-unset' => 'php-manage',
         'aws-install' => 'aws-manage',
         'aws-mail-on' => 'aws-manage',
         'aws-mail-off' => 'aws-manage',
@@ -103,7 +107,8 @@ final class CipiJobAbilities
 
     public static function forType(string $type): ?string
     {
-        return self::ABILITIES[$type] ?? null;
+        // Cipi 6: the jobs of CipiOps carry their ability in the table itself.
+        return self::ABILITIES[$type] ?? CipiOps::jobAbilities()[$type] ?? null;
     }
 
     /**
