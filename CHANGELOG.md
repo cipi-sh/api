@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+Four tags have no section of their own, and four sections have no tag (checked in December 2026; the history is not rewritten):
+
+- `1.1.15` is on the commit of `1.15.0`, and `1.30.0` on the commit of `1.13`: the same releases, tagged twice.
+- `1.7.0` is the release that was renumbered `1.8.1` the same day (2026-06-02): its section is 1.8.1's.
+- `1.5` (2026-03-09) is from before this file numbered its releases: the changelog then had only `1.0.0`.
+- `1.32.0`, `1.19.0`, `1.12.1` and `1.6.6` were never tagged, so Packagist does not offer them.
+
 ## [1.63.2] - 2026-12-21
 
 ### Fixed
