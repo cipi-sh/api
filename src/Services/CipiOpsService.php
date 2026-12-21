@@ -17,11 +17,17 @@ use CipiApi\Models\CipiJob;
  */
 class CipiOpsService
 {
+    /**
+     * Every service here is required. Laravel's container gives a parameter
+     * that has a default its default, unless the class is bound: a
+     * `?CipiJobService $jobs = null` was null on every server, and every
+     * operation that is a job answered 500 (1.63.0).
+     */
     public function __construct(
         protected CipiCliService $cli,
         protected CipiValidationService $validator,
         protected CipiVersionService $version,
-        protected ?CipiJobService $jobs = null,
+        protected CipiJobService $jobs,
     ) {}
 
     /**
@@ -148,7 +154,7 @@ class CipiOpsService
     public function dispatch(string $id, array $input): CipiJob
     {
         $op = $this->op($id);
-        if (! isset($op['job']) || $this->jobs === null) {
+        if (! isset($op['job'])) {
             throw new \LogicException("{$id} is not a job");
         }
         $this->version->require(CipiOps::MIN_CIPI, $op['what']);

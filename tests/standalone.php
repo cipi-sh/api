@@ -3201,9 +3201,9 @@ namespace {
     $oldOps = new CipiApi\Services\CipiOpsService(new FakeCli, $validator, new FakeVersion('5.34.0'), $jobs);
     ok(str_contains((string) thrown(fn () => $oldOps->run('shield.list', [])), 'needs Cipi 6.0.0+') && str_contains((string) thrown(fn () => $oldOps->dispatch('shield.harden', ['name' => 'shop'])), 'Shield needs Cipi 6.0.0+'), 'an older core: refused before anything runs or is queued');
     $cli->texts = []; $cli->next = ['output' => 'saved', 'exit_code' => 0, 'success' => true];
-    $secret = new class($cli, $validator, new FakeVersion('6.0.0')) extends CipiApi\Services\CipiOpsService {};
+    $secret = new class($cli, $validator, new FakeVersion('6.0.0'), $jobs) extends CipiApi\Services\CipiOpsService {};
     $withInput = new class extends FakeCli { public array $inputs = []; public function runWithInput(string $command, string $input): array { $this->inputs[] = [$command, $input]; return ['output' => 'saved', 'exit_code' => 0, 'success' => true]; } };
-    $opsIn = new CipiApi\Services\CipiOpsService($withInput, $validator, new FakeVersion('6.0.0'));
+    $opsIn = new CipiApi\Services\CipiOpsService($withInput, $validator, new FakeVersion('6.0.0'), $jobs);
     ok($opsIn->run('secscan.wpscan', ['token' => 'abcdefghijklmnop1234']) === ['output' => 'saved'] && $withInput->inputs === [['secscan wpscan-token', 'abcdefghijklmnop1234']] && $withInput->ran === [], 'the WPScan token goes to the command\'s standard input: not on its command line');
     ok($opsIn->run('mailer.relay', ['host' => 'smtp.relay.example.com', 'user' => 'apikey', 'password' => 'p4ss w0rd!']) === ['output' => 'saved'] && end($withInput->inputs) === ["mailer relay 'smtp.relay.example.com' --user='apikey' --password-stdin", 'p4ss w0rd!'] && $withInput->ran === [],
         'a relay\'s password goes to the command\'s standard input too — never on its command line, never in a job');
@@ -3237,6 +3237,36 @@ namespace {
         && in_array('Security Scanner', array_column($spec['tags'], 'name'), true), 'OpenAPI: every operation has its path; a Docker service is one of a preset, an image, a repository, a staged file; encryption is read');
     $cl = (string) file_get_contents($root . '/CHANGELOG.md'); $rd = (string) file_get_contents($root . '/README.md');
     ok(str_contains($cl, count($all) . ' operations') && str_contains($cl, 'Never run, whatever asks') && str_contains($rd, '`SecscanScan`') && str_contains($rd, '/api/dbs/{name}/pitr/recover') && str_contains($rd, 'Never from the API, whatever asks'), 'CHANGELOG and README say it: ' . count($all) . ' operations');
+    $GLOBALS['CFG']['cipi.apps_json'] = $prevApps535;
+
+    echo "--- what Laravel's container gives a constructor (1.63.1)\n";
+    // Laravel 12 and 13 give a parameter that has a default its default, unless its
+    // class is bound: they do not build it. CipiOpsService had `?CipiJobService $jobs = null`
+    // and was given null on every server — every Cipi 6 operation that is a job answered 500.
+    // A service a class needs is required; a default only where null is meant and handled
+    // (an older core that is not asked its version).
+    $optional = [];
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root . '/src', FilesystemIterator::SKIP_DOTS));
+    foreach ($it as $file) {
+        if (! str_ends_with((string) $file, '.php') || ! preg_match('/function __construct\s*\((.*?)\)\s*(\{|:)/s', (string) file_get_contents((string) $file), $m)) {
+            continue;
+        }
+        if (preg_match_all('/\?\s*([A-Z]\w*)\s+\$(\w+)\s*=\s*null/', $m[1], $params, PREG_SET_ORDER)) {
+            foreach ($params as [, $type, $name]) {
+                if ($type !== 'Throwable') {
+                    $optional[] = basename((string) $file, '.php') . '::$' . $name . ' (' . $type . ')';
+                }
+            }
+        }
+    }
+    sort($optional);
+    $meant = ['CipiAppDeployConfigService::$version (CipiVersionService)', 'CipiAppEnvService::$version (CipiVersionService)', 'CipiDatabaseEnginesCliService::$version (CipiVersionService)',
+        'CipiSyncService::$version (CipiVersionService)', 'CipiValidationService::$cipiVersion (CipiVersionService)'];
+    ok($optional === $meant, 'no service a class needs is optional — Laravel would give it null: ' . implode(', ', array_diff($optional, $meant) ?: ['none']));
+    $opsParams = (new ReflectionClass(CipiApi\Services\CipiOpsService::class))->getConstructor()->getParameters();
+    $jobsParam = $opsParams[count($opsParams) - 1];
+    ok(! $jobsParam->isDefaultValueAvailable() && (string) $jobsParam->getType() === 'CipiApi\Services\CipiJobService',
+        'CipiOpsService: the job service is required, so the container builds it and a job is queued (it was null: 500)');
     $GLOBALS['CFG']['cipi.apps_json'] = $prevApps535;
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";

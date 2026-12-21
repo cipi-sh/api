@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.63.1] - 2026-12-21
+
+### Fixed
+
+- **Every operation of Cipi 6 that is a job answered 500** — turning analytics on, installing the WAF, a scan, a balancer, a Docker service, the mail service, the storage and the other 60-odd: `Panel API error (HTTP 500)` in the panel, `{"message":"Server Error"}` from the API, nothing queued. `CipiOpsService` took its job service as `?CipiJobService $jobs = null`; Laravel 12 and 13 give a parameter that has a default its default unless the class is bound, so it was null on every server and `dispatch()` stopped (`LogicException: … is not a job`). The job service is a required parameter now. What answers at once (the reads, and the settings that are not jobs) was not affected.
+- **Tested through Laravel itself** this time, not only with the stand-ins of `tests/standalone.php`: every one of the 174 operations through the router, the middleware, the container, Sanctum and the database queue — before, 67 answered 500 and no job was queued; now none does, and the 45 jobs reached by a request without input are queued. `tests/standalone.php` checks that no service a class needs has a default: only the five `CipiVersionService` that are meant to be absent on an older core (1261 checks).
+
 ## [1.63.0] - 2026-12-18
 
 For Cipi 6.0.0. Everything Cipi 6 adds is reachable from the panel as far as a panel should reach: Shield and the WAF, the Security Scanner, balancers, the Optimizer, traffic and analytics, point-in-time recovery, the slow query log, WordPress, Docker services, the mail service (Cipi Mailer), the S3 storage (Cipi Storage), swap, the SSH port, the visitor's address behind any proxy, the state of encryption and of log forwarding. And, from the first part of the release: the PHP settings (php.ini) of the server and of each app (`cipi ini list --json`, `cipi ini set`, `cipi ini unset`), and the cookies of its own that keep a request out of an app's page cache (`cipi cache <app> cookies`).
