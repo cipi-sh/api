@@ -3269,6 +3269,52 @@ namespace {
         'CipiOpsService: the job service is required, so the container builds it and a job is queued (it was null: 500)');
     $GLOBALS['CFG']['cipi.apps_json'] = $prevApps535;
 
+    echo "\n--- which Cipi this server runs, when the API may not read the file (1.63.2, #651)\n";
+    // The file written with a stricter umask than 022: root's alone. The API asks Cipi through
+    // its sudoers — `cipi version` (Cipi 6.0.2+), then `cipi status` — and says why it does not know.
+    $versionOf = function (string|false $file, bool $exists, array $answers) {
+        return new class($file, $exists, $answers) extends CipiApi\Services\CipiVersionService {
+            public array $asked = [];
+
+            public function __construct(public string|false $file, public bool $exists, public array $answers) {}
+
+            protected function readFile(): string|false { return $this->file; }
+
+            protected function fileExists(): bool { return $this->exists; }
+
+            protected function askCipi(string $command): string { $this->asked[] = $command; return $this->answers[$command] ?? ''; }
+        };
+    };
+    CipiApi\Services\CipiVersionService::forget();
+    $v = $versionOf("6.0.2\n", true, []);
+    ok($v->installed() === '6.0.2' && $v->asked === [], 'the file, when it can be read: nothing asked of Cipi');
+    CipiApi\Services\CipiVersionService::forget();
+    $v = $versionOf(false, true, ['version' => "Cipi v6.0.2\n"]);
+    ok($v->installed() === '6.0.2' && $v->asked === ['version'] && $v->atLeast('6.0.0'), 'unreadable: sudo cipi version (Cipi 6.0.2+ sudoers)');
+    CipiApi\Services\CipiVersionService::forget();
+    $v = $versionOf(false, true, ['status' => "\e[1mServer Status\e[0m\n\n\e[1mSystem\e[0m\n  IP             \e[36m203.0.113.10\e[0m\n  Cipi           \e[36mv6.0.1\e[0m\n"]);
+    ok($v->installed() === '6.0.1' && $v->asked === ['version', 'status'], 'unreadable, cipi version not allowed (6.0.1 sudoers): read from sudo cipi status, colours and all');
+    $again = $versionOf(false, true, []);
+    ok($again->installed() === '6.0.1' && $again->asked === [], 'found once for the request: another service of it asks nothing again');
+    CipiApi\Services\CipiVersionService::forget();
+    $v = $versionOf(false, true, []);
+    $said = '';
+    try { $v->require('6.0.0', 'Balancers'); } catch (RuntimeException $e) { $said = $e->getMessage(); }
+    ok($v->installed() === null && $v->unreadable() && str_contains($said, 'Balancers needs Cipi 6.0.0+ — the API could not read which Cipi this server runs (/etc/cipi/version is not readable by it)')
+        && str_contains($said, 'sudo chmod 644 /etc/cipi/version') && ! str_contains($said, 'unknown Cipi version'),
+        'nothing answers: not "an unknown Cipi version" — the file the API cannot read, and how to fix it: ' . $said);
+    CipiApi\Services\CipiVersionService::forget();
+    $v = $versionOf(false, false, []);
+    $said = '';
+    try { $v->require('6.0.0', 'Balancers'); } catch (RuntimeException $e) { $said = $e->getMessage(); }
+    ok(! $v->unreadable() && str_contains($said, 'this server runs an unknown Cipi version. Run: cipi self-update'), 'no file at all: an unknown version, as before');
+    CipiApi\Services\CipiVersionService::forget();
+    $v = $versionOf("5.34.0\n", true, []);
+    $said = '';
+    try { $v->require('6.0.0', 'Balancers'); } catch (RuntimeException $e) { $said = $e->getMessage(); }
+    ok(str_contains($said, 'this server runs Cipi 5.34.0. Run: cipi self-update'), 'an older Cipi: said as before');
+    CipiApi\Services\CipiVersionService::forget();
+
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);
 }

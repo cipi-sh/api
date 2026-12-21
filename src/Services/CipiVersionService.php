@@ -18,10 +18,26 @@ class CipiVersionService
 
     protected bool $resolved = false;
 
+    /** Where it was read: 'file', 'sudo' — or why not: 'unreadable', 'missing'. */
+    protected ?string $source = null;
+
+    /**
+     * What one instance found, for every other of this request: each service
+     * has one of its own, and the fallbacks below run commands.
+     *
+     * @var array{0: ?string, 1: string}|null
+     */
+    protected static ?array $found = null;
+
     /**
      * Installed version ("5.8.4"), null when it cannot be read.
-     * `cipi version` prints the same file (`Cipi v5.8.4`); it is the fallback
-     * when the file is not readable from the API's user.
+     *
+     * The file first. When the API cannot read it (#651: written with a umask
+     * stricter than 022, before Cipi 6.0.2 made it 644), Cipi itself, through
+     * the panel's sudoers — the binary is root's alone, so `cipi version`
+     * without sudo never answers: `sudo cipi version` (in the sudoers from
+     * Cipi 6.0.2), then `sudo cipi status` (there long before), which prints
+     * it among the rest.
      */
     public function installed(): ?string
     {
@@ -29,18 +45,57 @@ class CipiVersionService
             return $this->installed;
         }
         $this->resolved = true;
+        [$this->installed, $this->source] = static::$found ??= $this->find();
 
-        $file = @file_get_contents(self::VERSION_FILE);
+        return $this->installed;
+    }
+
+    /** Why the version is not known: the file is there and the API may not read it, or it is not there. */
+    public function unreadable(): bool
+    {
+        $this->installed();
+
+        return $this->source === 'unreadable';
+    }
+
+    /** Forget what this request found (a test, or after `cipi self-update`). */
+    public static function forget(): void
+    {
+        static::$found = null;
+    }
+
+    /** @return array{0: ?string, 1: string} */
+    protected function find(): array
+    {
+        $file = $this->readFile();
         if ($file !== false && preg_match('/\d+\.\d+\.\d+/', $file, $m)) {
-            return $this->installed = $m[0];
+            return [$m[0], 'file'];
         }
 
-        $output = trim((string) shell_exec('/usr/local/bin/cipi version 2>/dev/null'));
-        if ($output !== '' && preg_match('/v?(\d+\.\d+\.\d+)/', $output, $m)) {
-            return $this->installed = $m[1];
+        foreach (['version', 'status'] as $command) {
+            $output = preg_replace('/\e\[[0-9;]*m/', '', $this->askCipi($command)) ?? '';
+            if (preg_match('/\bCipi\s+v?(\d+\.\d+\.\d+)/', $output, $m)) {
+                return [$m[1], 'sudo'];
+            }
         }
 
-        return $this->installed = null;
+        return [null, $this->fileExists() ? 'unreadable' : 'missing'];
+    }
+
+    protected function readFile(): string|false
+    {
+        return @file_get_contents(self::VERSION_FILE);
+    }
+
+    protected function fileExists(): bool
+    {
+        return @file_exists(self::VERSION_FILE);
+    }
+
+    /** `sudo -n cipi <command>`: what the panel's sudoers allow, never a password asked. */
+    protected function askCipi(string $command): string
+    {
+        return (string) @shell_exec('sudo -n /usr/local/bin/cipi '.escapeshellarg($command).' 2>/dev/null');
     }
 
     /** True only when the installed version is known and not older than $minimum. */
@@ -60,6 +115,15 @@ class CipiVersionService
             return;
         }
         $installed = $this->installed();
+
+        if ($installed === null && $this->unreadable()) {
+            // Not an old Cipi: one the API could not ask (#651).
+            throw new \RuntimeException(
+                "{$feature} needs Cipi {$minimum}+ — the API could not read which Cipi this server runs ("
+                . self::VERSION_FILE . ' is not readable by it). Run: sudo cipi self-update (6.0.2+ makes it readable), or: sudo chmod 644 '
+                . self::VERSION_FILE
+            );
+        }
 
         throw new \RuntimeException(
             "{$feature} needs Cipi {$minimum}+ — this server runs "
