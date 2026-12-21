@@ -75,6 +75,24 @@ class PageCacheController extends Controller
         return $this->respond(fn () => $this->cache->exclude($name, array_values($input['exclude'])));
     }
 
+    /** The cookies of its own that keep a request out of the app's cache: the whole list (Cipi CLI ≥ 6.0.0). */
+    public function cookies(Request $request, string $name): JsonResponse
+    {
+        if (! $this->validator->appExists($name)) {
+            return response()->json(['error' => "App '{$name}' not found"], 404);
+        }
+
+        $input = $request->validate(CipiPageCacheService::COOKIES_RULES);
+        if ($err = CipiPageCacheService::cookiesError($input['cookies'])) {
+            return response()->json(['error' => $err], 422);
+        }
+        if ($this->validator->isNodeApp($name)) {
+            return response()->json(['error' => "'{$name}' is a Node app: its pages come from its own server, and the page cache is written for PHP apps"], 422);
+        }
+
+        return $this->respond(fn () => $this->cache->cookies($name, array_values($input['cookies'])));
+    }
+
     public function clear(string $name): JsonResponse
     {
         if (! $this->validator->appExists($name)) {

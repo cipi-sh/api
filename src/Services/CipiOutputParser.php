@@ -48,6 +48,8 @@ class CipiOutputParser
             'app-fix-permissions' => $this->parseAppFixPermissions($plain),
             'app-limits' => $this->parseAppLimits($plain),
             'app-jit' => $this->parseAppJit($plain),
+            'php-ini-set', 'app-ini-set' => $this->parseIniSet($plain),
+            'php-ini-unset', 'app-ini-unset' => $this->parseIniUnset($plain),
             'frankenphp-upgrade' => $this->parseFrankenPhpUpgrade($plain),
             'octane-php' => $this->parseOctanePhp($plain),
             'octane-restart' => $this->parseOctaneRestart($plain),
@@ -576,6 +578,61 @@ class CipiOutputParser
         }
 
         return null;
+    }
+
+    /**
+     * `cipi ini set`: what was written (`✓ memory_limit = 512M  (server-wide, FPM + CLI)`,
+     * `✓ max_input_vars = 5000  (app 'shop')`), what was raised with it so that it
+     * takes effect (`post_max_size was 8M, below upload_max_filesize=64M — raising it
+     * to 64M as well.`), and which PHP-FPM restarted.
+     */
+    protected function parseIniSet(string $text): ?array
+    {
+        if (! preg_match_all("/^\\s*✓\\s+([a-z][a-z0-9_.]*) = (\\S+)\\s+\\((server-wide, FPM \\+ CLI|app '([^']+)')\\)/mu", $text, $set, PREG_SET_ORDER)) {
+            return null;
+        }
+        $result = ['scope' => 'server', 'settings' => [], 'raised' => [], 'restarted' => []];
+        foreach ($set as $m) {
+            $result['settings'][$m[1]] = $m[2];
+            if (($m[4] ?? '') !== '') {
+                $result['scope'] = 'app';
+                $result['app'] = $m[4];
+            }
+        }
+        if (preg_match_all('/([a-z][a-z0-9_.]*) was (\\S+), below [a-z0-9_.]+=\\S+ — raising it to (\\S+) as well/u', $text, $raised, PREG_SET_ORDER)) {
+            foreach ($raised as $m) {
+                $result['raised'][$m[1]] = $m[3];
+            }
+        }
+        if (preg_match_all('/php([0-9]\\.[0-9])-fpm restarted/', $text, $fpm)) {
+            $result['restarted'] = array_values(array_unique($fpm[1]));
+        }
+
+        return $result;
+    }
+
+    /**
+     * `cipi ini unset`: the names taken back (`✓ memory_limit removed server-wide — …`,
+     * `✓ max_input_vars removed for 'shop' — …`).
+     */
+    protected function parseIniUnset(string $text): ?array
+    {
+        if (! preg_match_all("/^\\s*✓\\s+([a-z][a-z0-9_.]*) removed (server-wide|for '([^']+)')/mu", $text, $unset, PREG_SET_ORDER)) {
+            return null;
+        }
+        $result = ['scope' => 'server', 'unset' => [], 'restarted' => []];
+        foreach ($unset as $m) {
+            $result['unset'][] = $m[1];
+            if (($m[3] ?? '') !== '') {
+                $result['scope'] = 'app';
+                $result['app'] = $m[3];
+            }
+        }
+        if (preg_match_all('/php([0-9]\\.[0-9])-fpm restarted/', $text, $fpm)) {
+            $result['restarted'] = array_values(array_unique($fpm[1]));
+        }
+
+        return $result;
     }
 
     protected function parseAppJit(string $text): ?array

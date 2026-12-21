@@ -51,7 +51,7 @@ namespace {
     function config(string $k, mixed $d = null): mixed { return $GLOBALS['CFG'][$k] ?? $d; }
     function env(string $k, mixed $d = null): mixed { return $d; }
     $src = ($argv[1] ?? dirname(__DIR__)) . '/src/Services/';
-    foreach (['CipiCliService', 'CipiVersionService', 'CipiValidationService', 'CipiDbUploadService', 'CipiBackupCliService', 'CipiDeployHistoryCliService', 'CipiServerStatusService', 'CipiAppJitService', 'CipiAppDisableFunctionsService', 'CipiFrankenPhpService', 'CipiOutputParser', 'CipiMetricsService', 'CipiNotificationsService', 'CipiIpWhitelistService', 'CipiFirewallService', 'CipiJobAbilities', 'CipiPackageCliService', 'CipiLogReader', 'CipiAppLogsService', 'CipiAppSbomService', 'CipiAuditTrailService', 'CipiServerAuditService', 'CipiAuditFeedService', 'CipiAwsService', 'CipiServerlessService'] as $c) {
+    foreach (['CipiCliService', 'CipiVersionService', 'CipiValidationService', 'CipiDbUploadService', 'CipiBackupCliService', 'CipiDeployHistoryCliService', 'CipiServerStatusService', 'CipiAppJitService', 'CipiPhpIniService', 'CipiAppDisableFunctionsService', 'CipiFrankenPhpService', 'CipiOutputParser', 'CipiMetricsService', 'CipiNotificationsService', 'CipiIpWhitelistService', 'CipiFirewallService', 'CipiJobAbilities', 'CipiPackageCliService', 'CipiLogReader', 'CipiAppLogsService', 'CipiAppSbomService', 'CipiAuditTrailService', 'CipiServerAuditService', 'CipiAuditFeedService', 'CipiAwsService', 'CipiServerlessService', 'CipiOps', 'CipiOpsInputException', 'CipiOpsNotFoundException', 'CipiOpsRefusedException', 'CipiOpsService'] as $c) {
         require $src . $c . '.php';
     }
 
@@ -501,6 +501,19 @@ namespace {
     }
     ok(str_contains((string) ($bk->profileFlags(['exclude_paths' => ['storage/app/uploads']], true)['errors']['exclude_paths'] ?? ''), 'needs Cipi 5.13.0'), 'exclude_paths on an older core: refused (it would ignore the flag)');
     ok($bk->profileFlags(['exclude_paths' => []], true) === ['flags' => [], 'errors' => []] || ($bk->profileFlags(['exclude_paths' => []], true)['flags'] ?? null) === [], 'exclude_paths: an empty list on an older core passes no flag');
+
+    // Cipi 6: the buckets of Cipi Storage in a profile — a scope of their own, and a list kept with the rest.
+    $bk6 = new CipiApi\Services\CipiBackupCliService(new FakeCli, new FakeVersion('6.0.0'));
+    $f = $bk6->profileFlags(['scope' => 'storage', 'buckets' => ['media', 'docs-*']], false);
+    ok($f['errors'] === [] && $f['flags'] === ["--scope='storage'", "--buckets='media,docs-*'"], 'scope storage and its buckets: ' . implode(' ', $f['flags']));
+    ok($bk6->profileFlags(['buckets' => ['*']], true)['flags'] === ["--buckets='*'"] && $bk6->profileFlags(['buckets' => []], true)['flags'] === ['--buckets='] && $bk6->profileFlags(['buckets' => []], false)['flags'] === [],
+        'buckets: * for every one; an empty list clears it on edit, and passes nothing on a new profile');
+    foreach (['Media', 'a b', 'media,docs', "x'; id", '../x', str_repeat('a', 64)] as $bad) {
+        ok(isset($bk6->profileFlags(['buckets' => [$bad]], true)['errors']['buckets']), 'buckets refused: ' . json_encode($bad));
+    }
+    ok(str_contains((string) ($bk13->profileFlags(['scope' => 'storage'], false)['errors']['scope'] ?? ''), 'needs Cipi 6.0.0') && str_contains((string) ($bk13->profileFlags(['buckets' => ['media']], true)['errors']['buckets'] ?? ''), 'needs Cipi 6.0.0')
+        && $bk13->profileFlags(['buckets' => []], true)['flags'] === [], 'scope storage and buckets on an older core: refused (no buckets there); an empty list passes nothing');
+    ok(str_contains((string) file_get_contents(dirname(__DIR__) . '/src/Http/Controllers/BackupController.php'), "'exclude_paths', 'buckets',"), 'the controller takes buckets with the other fields of a profile');
 
     ok($parser->parse('app-deploy-unlock', "\e[32m✓\e[0m Deploy unlocked — run: cipi deploy shop\n\e[32m✓\e[0m Automatic deploys resumed — commit 0ff6512a9c1e deploys again on the next push or webhook\n") === ['unlocked' => true, 'resumed' => true, 'resumed_commit' => '0ff6512a9c1e'], 'unlock: lock removed and commit resumed');
     ok($parser->parse('app-deploy-unlock', "✓ Automatic deploys resumed\n") === ['unlocked' => false, 'resumed' => true], 'unlock: only a paused commit');
@@ -2220,7 +2233,7 @@ namespace {
     ok(str_contains($mcp, 'AppStatusTool::class') && str_contains($mcp, 'AppCloneTool::class') && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/AppStatusTool.php'), '#[IsReadOnly]')
         && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/AppCloneTool.php'), "\$this->jobs->dispatch('app-clone', \$plan['command'], \$plan['params'])")
         && str_contains($mcpCreate, "\$args[] = '--shared-dirs=' . escapeshellarg(\$sharedDirs);") && str_contains($mcpEdit, "\$extra['shared-dirs'] = \$sharedNew === '' ? 'none' : \$sharedNew;") && str_contains($mcpEdit, "\$extra['switch'] = \$switchNew;")
-        && substr_count($tm[1] ?? '', '::class') < 150, 'MCP: AppStatus (read-only) and AppClone, with the service the route uses; AppCreate and AppEdit take shared_dirs and switch; every tool still on the one page of tools/list');
+        && substr_count($tm[1] ?? '', '::class') < 220, 'MCP: AppStatus (read-only) and AppClone, with the service the route uses; AppCreate and AppEdit take shared_dirs and switch; every tool still on the one page of tools/list');
     $GLOBALS['CFG']['cipi.apps_json'] = $prevApps526;
 
     echo "--- PHP functions disabled per app (1.56.0, Cipi 5.28.1)\n";
@@ -2329,7 +2342,7 @@ namespace {
     ok(str_contains($mcp, 'AppSbomTool::class') && str_contains($mcp, 'AuditLogTool::class')
         && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/AppSbomTool.php'), '#[IsReadOnly]')
         && str_contains((string) file_get_contents($root . '/src/Mcp/Tools/AuditLogTool.php'), "tokenCan('audit-view')")
-        && substr_count($tm[1] ?? '', '::class') < 150, 'MCP: AppSbom (read-only) and AuditLog (read-only, audit-view too); every tool still on one page of tools/list');
+        && substr_count($tm[1] ?? '', '::class') < 220, 'MCP: AppSbom (read-only) and AuditLog (read-only, audit-view too); every tool still on one page of tools/list');
     $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
     ok(version_compare($spec['info']['version'], '1.57.0', '>=') && isset($spec['paths']['/apps/{name}/sbom']['get'], $spec['paths']['/audit-log']['get'], $spec['paths']['/audit-log/verify']['get'], $spec['components']['schemas']['AuditLogRecord'], $spec['components']['schemas']['AppSbomSummaryResponse']), 'OpenAPI 1.57.0: /apps/{name}/sbom, /audit-log, /audit-log/verify, their schemas');
 
@@ -2471,7 +2484,7 @@ namespace {
     $tSo = (string) file_get_contents($root . '/src/Mcp/Tools/AwsStorageTool.php');
     ok(str_contains($mcp, 'AwsStatusTool::class') && str_contains($mcp, 'AwsMailTool::class') && str_contains($mcp, 'AwsStorageTool::class')
         && str_contains($tSt, '#[IsReadOnly]') && str_contains($tSt, "tokenCan('aws-view')") && str_contains($tMa, "tokenCan('aws-manage')") && str_contains($tSo, "tokenCan('aws-manage')")
-        && ! str_contains($tMa . $tSo, 'destroy') && substr_count($tm[1] ?? '', '::class') < 150, 'MCP: AwsStatus (read-only, aws-view), AwsMail and AwsStorage (aws-manage), no destroy; every tool still on one page of tools/list');
+        && ! str_contains($tMa . $tSo, 'destroy') && substr_count($tm[1] ?? '', '::class') < 220, 'MCP: AwsStatus (read-only, aws-view), AwsMail and AwsStorage (aws-manage), no destroy; every tool still on one page of tools/list');
     $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
     ok(isset($spec['paths']['/aws']['get'], $spec['paths']['/aws/policy']['get'], $spec['paths']['/aws/install']['post'], $spec['paths']['/apps/{name}/aws']['get'], $spec['paths']['/apps/{name}/aws/doctor']['get'],
             $spec['paths']['/apps/{name}/aws/mail']['post'], $spec['paths']['/apps/{name}/aws/mail']['delete'], $spec['paths']['/apps/{name}/aws/storage']['post'], $spec['paths']['/apps/{name}/aws/storage']['delete'],
@@ -2559,7 +2572,7 @@ namespace {
     preg_match('/protected array \$tools = \[(.*?)\];/s', $mcp, $tm);
     $tSl = (string) file_get_contents($root . '/src/Mcp/Tools/ServerlessTool.php');
     ok(str_contains($mcp, 'ServerlessTool::class') && str_contains($tSl, "'serverless-manage' : 'serverless-view'") && ! str_contains($tSl, 'enableCommand') && ! str_contains($tSl, 'cutoverCommand')
-        && substr_count($tm[1] ?? '', '::class') < 150, 'MCP: one Serverless tool — status, doctor, logs (view), deploy, env_sync (manage); no enable, disable or cutover; still one page of tools/list');
+        && substr_count($tm[1] ?? '', '::class') < 220, 'MCP: one Serverless tool — status, doctor, logs (view), deploy, env_sync (manage); no enable, disable or cutover; still one page of tools/list');
     $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
     ok(isset($spec['paths']['/serverless']['get'], $spec['paths']['/serverless/setup']['post'], $spec['paths']['/apps/{name}/serverless']['get'], $spec['paths']['/apps/{name}/serverless']['post'], $spec['paths']['/apps/{name}/serverless']['delete'],
             $spec['paths']['/apps/{name}/serverless/doctor']['get'], $spec['paths']['/apps/{name}/serverless/logs']['get'], $spec['paths']['/apps/{name}/serverless/eject']['get'], $spec['paths']['/apps/{name}/serverless/deploy']['post'],
@@ -2626,7 +2639,7 @@ namespace {
     $tDa = (string) file_get_contents($root . '/src/Mcp/Tools/AwsDataTool.php');
     preg_match('/protected array \$tools = \[(.*?)\];/s', $mcp, $tm);
     ok(str_contains($mcp, 'AwsDataTool::class') && str_contains($tDa, "tokenCan('aws-manage')") && ! str_contains($tDa, 'destroy') && str_contains($tDa, "set yes to true")
-        && substr_count($tm[1] ?? '', '::class') < 150 && str_contains($mcp, 'public int $defaultPaginationLength = 150;'), 'MCP: AwsData (aws-manage), database off needs yes, no destroy; every tool on one page');
+        && substr_count($tm[1] ?? '', '::class') < 220 && str_contains($mcp, 'public int $defaultPaginationLength = 220;'), 'MCP: AwsData (aws-manage), database off needs yes, no destroy; every tool on one page');
     $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
     ok(isset($spec['paths']['/aws/instances']['get'], $spec['paths']['/apps/{name}/aws/database']['post'], $spec['paths']['/apps/{name}/aws/database']['delete'],
             $spec['paths']['/apps/{name}/aws/cache']['post'], $spec['paths']['/apps/{name}/aws/cache']['delete'], $spec['paths']['/apps/{name}/aws/queues']['post'], $spec['paths']['/apps/{name}/aws/queues']['delete'],
@@ -2877,15 +2890,354 @@ namespace {
         $toolSrc = (string) file_get_contents($root . "/src/Mcp/Tools/{$t}.php");
         if (str_contains($mcpK, "        {$t}::class,") && str_contains($mcpK, "use CipiApi\\Mcp\\Tools\\{$t};") && str_contains($toolSrc, '#[IsReadOnly]') === $readOnly) { $toolsK++; }
     }
-    ok($toolsK === 4 && substr_count($mcpK, 'Tool::class,') <= 150, 'MCP: AppDeployKeyShow and DbUninstallPlan read-only, AppDeployKeyRegenerate and DbUninstall not; all on one page');
+    ok($toolsK === 4 && substr_count($mcpK, 'Tool::class,') <= 220, 'MCP: AppDeployKeyShow and DbUninstallPlan read-only, AppDeployKeyRegenerate and DbUninstall not; all on one page');
     $specK = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
     $scK = $specK['components']['schemas'] ?? [];
-    ok(is_array($specK) && $specK['info']['version'] === '1.62.0' && isset($specK['paths']['/apps/{name}/deploy-key']['get'], $specK['paths']['/apps/{name}/deploy-key/regenerate']['post'], $specK['paths']['/dbs/engines/{engine}/uninstall']['get'], $specK['paths']['/dbs/engines/{engine}/uninstall']['post'],
+    ok(is_array($specK) && version_compare($specK['info']['version'], '1.62.0', '>=') && isset($specK['paths']['/apps/{name}/deploy-key']['get'], $specK['paths']['/apps/{name}/deploy-key/regenerate']['post'], $specK['paths']['/dbs/engines/{engine}/uninstall']['get'], $specK['paths']['/dbs/engines/{engine}/uninstall']['post'],
         $scK['DeployKey']['properties']['where'], $scK['DeployKeyRegenerateError']['properties']['forge_refused'], $scK['DbUninstallPlan']['properties']['remove'], $scK['DbUninstallRequest']['properties']['no_dump'], $scK['JobResultDbUninstall']['properties']['data_kept'],
         $scK['DbEnginesResponse']['properties']['data']['properties']['local'], $scK['DeployVerboseRequest']['properties']['verbose'], $specK['paths']['/apps/{name}/deploy']['post']['requestBody'], $specK['paths']['/apps/{name}/deploy/rollback']['post']['requestBody'])
         && $scK['DbUninstallRequest']['required'] === ['action'] && ! isset($scK['DeployKey']['properties']['private_key']), 'OpenAPI 1.62.0: the paths and schemas');
     $clK = (string) file_get_contents($root . '/CHANGELOG.md'); $rdK = (string) file_get_contents($root . '/README.md');
     ok(str_contains($clK, '## [1.62.0] - 2026-12-17') && str_contains($clK, 'For Cipi 5.34.0') && str_contains($rdK, '/api/apps/{name}/deploy-key/regenerate') && str_contains($rdK, '/api/dbs/engines/{engine}/uninstall') && str_contains($rdK, '`AppDeployKeyShow`') && str_contains($rdK, '`DbUninstall`'), 'CHANGELOG and README say it');
+
+    echo "--- The PHP settings, and an app's own cookies in the page cache (1.63.0, Cipi 6.0.0)\n";
+    $prevApps535 = $GLOBALS['CFG']['cipi.apps_json'] ?? null;
+    $apps = $GLOBALS['T'] . '/apps-5350.json';
+    file_put_contents($apps, json_encode(['shop' => ['php' => '8.5'], 'spa' => ['php' => '8.5', 'runtime' => 'node']]));
+    $GLOBALS['CFG']['cipi.apps_json'] = $apps;
+    $I = CipiApi\Services\CipiPhpIniService::class;
+    $cli = new FakeCli;
+    $ini = new $I($cli, new CipiApi\Services\CipiValidationService(new FakeVersion('6.0.0')), new FakeVersion('6.0.0'));
+    $list = '{"scope":"server","app":null,"php":"8.5","versions":["8.4","8.5"],"fpm":true,"settings":[{"key":"memory_limit","type":"size","description":"Memory a single request may allocate","value":"256M","source":"server","set":true},{"key":"upload_max_filesize","type":"size","description":"Largest accepted uploaded file","value":"2M","source":"default","set":false}]}';
+    $cli->next = ['output' => "[sudo] ok\n{$list}", 'exit_code' => 0, 'success' => true];
+    $st = $ini->show();
+    ok(end($cli->ran) === 'ini list --json' && $st['scope'] === 'server' && $st['versions'] === ['8.4', '8.5'] && $st['settings'][0]['key'] === 'memory_limit' && $st['settings'][0]['set'] === true, 'the server: cipi ini list --json, a line around the JSON ignored');
+    $cli->next = ['output' => str_replace(['"scope":"server","app":null', '"set":true}'], ['"scope":"app","app":"shop"', '"set":false,"server_value":"256M"}'], $list), 'exit_code' => 0, 'success' => true];
+    $st = $ini->show('shop');
+    ok(end($cli->ran) === "ini list --app='shop' --json" && $st['scope'] === 'app' && $st['app'] === 'shop' && $st['settings'][0]['server_value'] === '256M', "an app: cipi ini list --app=<app> --json, with the server's value it follows");
+    $cli->next = ['output' => '{"settable":[{"key":"memory_limit","type":"size","description":"Memory"}],"denied":[{"key":"open_basedir","reason":"Cipi sets this per app"}]}', 'exit_code' => 0, 'success' => true];
+    $k = $ini->keys();
+    ok(end($cli->ran) === 'ini keys --json' && $k['settable'][0]['key'] === 'memory_limit' && $k['denied'][0]['key'] === 'open_basedir', 'keys: cipi ini keys --json — what can be set, and what cannot with why');
+    $cli->next = ['output' => "[ERROR] No PHP installation found under /etc/php", 'exit_code' => 1, 'success' => false];
+    ok(thrown(fn () => $ini->show()) === 'RuntimeException: No PHP installation found under /etc/php', "show: the CLI's error, in its words");
+    $cli->next = ['output' => '{"app":"shop"}', 'exit_code' => 0, 'success' => true];
+    ok(str_contains((string) thrown(fn () => $ini->show()), 'returned no settings'), 'show: an answer without settings is an error, never an empty list');
+    $old = new $I(new FakeCli, new CipiApi\Services\CipiValidationService(new FakeVersion('5.34.0')), new FakeVersion('5.34.0'));
+    ok(str_contains((string) thrown(fn () => $old->show()), 'needs Cipi 6.0.0+') && str_contains((string) thrown(fn () => $old->keys()), 'needs Cipi 6.0.0+') && str_contains((string) $old->scopeError(null), 'needs Cipi 6.0.0+'), 'an older core is refused: reading, and before a job is queued');
+
+    $s = $I::settings(['settings' => ['upload_max_filesize' => ' 64M ', 'max_input_vars' => 5000, 'display_errors' => false, 'opcache.enable' => true, 'date.timezone' => 'Europe/Rome']]);
+    ok($s === ['upload_max_filesize' => '64M', 'max_input_vars' => '5000', 'display_errors' => 'Off', 'opcache.enable' => 'On', 'date.timezone' => 'Europe/Rome'] && $I::settingsError($s) === null, 'the settings of a request: trimmed, a number as its digits, a boolean as On or Off, a name with dots kept');
+    ok($ini->setCommand(null, $s) === "ini set 'upload_max_filesize=64M' 'max_input_vars=5000' 'display_errors=Off' 'opcache.enable=On' 'date.timezone=Europe/Rome'", 'set, the server: cipi ini set with every pair quoted, in one command');
+    ok($ini->setCommand('shop', ['memory_limit' => '-1']) === "ini set 'memory_limit=-1' --app='shop'", 'set, an app: --app=<app>; -1 is a value');
+    $bad = 0;
+    foreach ([['memory_limit' => '512M; rm -rf /'], ['memory_limit' => "1G' --app='other"], ['memory_limit' => '$(id)'], ['memory_limit' => '1 G'], ['memory_limit' => ''], ['memory_limit' => str_repeat('1', 65)],
+              ['Memory_Limit' => '1G'], ['memory limit' => '1G'], ['memory_limit=1G x' => '1'], ['--app' => 'x'], ['.hidden' => '1'], ['a..b' => '1'], ['x;y' => '1'], [str_repeat('a', 65) => '1'], []] as $set) {
+        $bad += $I::settingsError($I::settings(['settings' => $set])) === null ? 1 : 0;
+    }
+    $bad += $I::settingsError($I::settings(['settings' => ['memory_limit' => ['1G']]])) === null ? 1 : 0;
+    $bad += $I::settingsError(array_fill_keys(array_map(fn ($i) => "key{$i}", range(1, 41)), '1')) === null ? 1 : 0;
+    ok($bad === 0, 'a value with a space, a quote, a ; or a $( , an empty one, a list; a name with a capital, a space, a =, a leading dash or dot; none, or 41: refused before a command is made');
+    ok($I::names(['keys' => ['memory_limit', ' memory_limit ', 'opcache.enable']]) === ['memory_limit', 'opcache.enable'] && $I::namesError(['memory_limit', 'opcache.enable']) === null
+        && $I::namesError(['memory_limit', 'x y']) !== null && $I::namesError([]) !== null && $I::namesError(['a;b']) !== null, 'the names to take back: once each, each a name');
+    ok($ini->unsetCommand(null, ['memory_limit', 'opcache.enable']) === "ini unset 'memory_limit' 'opcache.enable'" && $ini->unsetCommand('shop', ['memory_limit']) === "ini unset 'memory_limit' --app='shop'", 'unset: cipi ini unset, every name quoted, --app for an app');
+    ok(str_contains((string) $ini->scopeError('spa'), 'Node app') && $ini->scopeError('shop') === null && $ini->scopeError(null) === null, 'a Node app is refused, a PHP app and the server are not');
+
+    $real = (new ReflectionClass(CipiApi\Services\CipiCliService::class))->newInstanceWithoutConstructor();
+    ok($real->commandIsPermitted('ini list --json') && $real->commandIsPermitted("ini list --app='shop' --json") && $real->commandIsPermitted('ini keys --json')
+        && $real->commandIsPermitted("ini set 'memory_limit=512M' 'log_errors=On' --app='shop'") && $real->commandIsPermitted("ini unset 'memory_limit'"), 'the API may run ini list, keys, set and unset');
+    $denied = 0;
+    foreach (["ini reset", "ini reset --app='shop'", "ini get 'memory_limit'", "ini disable remove 'exec' --app='shop'", "ini set 'open_basedir=/'", "ini set 'memory_limit=1G' 'auto_prepend_file=/tmp/x.php'",
+              "ini set disable_functions='' --app='shop'", "ini set 'extension=evil.so'", "ini set 'zend_extension=x'", "ini set 'error_log=/tmp/x'", "ini set 'session.save_path=/tmp'", "ini unset 'open_basedir' --app='shop'", "ini unset 'memory_limit' 'disable_functions'"] as $c) {
+        $denied += $real->commandIsPermitted($c) ? 0 : 1;
+    }
+    ok($denied === 13, 'never ini reset, ini get or ini disable remove; never open_basedir, disable_functions, auto_prepend_file, extension, error_log or session.save_path, alone or among others');
+    ok($real->commandIsPermitted("ini set 'memory_limit=1G' --app='extension'") && $real->commandIsPermitted("ini set 'log_errors=On'"), '…an app called extension, and log_errors, are not those');
+
+    $out = "\e[32m✓\e[0m upload_max_filesize = 64M  (server-wide, FPM + CLI)\n\e[32m✓\e[0m max_input_vars = 5000  (server-wide, FPM + CLI)\n\e[33m[WARN]\e[0m post_max_size was 8M, below upload_max_filesize=64M — raising it to 64M as well.\n\e[36m→\e[0m php8.4-fpm restarted\n\e[36m→\e[0m php8.5-fpm restarted\n";
+    ok($parser->parse('php-ini-set', $out) === ['scope' => 'server', 'settings' => ['upload_max_filesize' => '64M', 'max_input_vars' => '5000'], 'raised' => ['post_max_size' => '64M'], 'restarted' => ['8.4', '8.5']], 'the result of a set: what was written, what was raised with it, which PHP-FPM restarted');
+    $r = $parser->parse('app-ini-set', "✓ max_input_vars = 9000  (app 'shop')\n→ php8.5-fpm restarted\n");
+    ok($r === ['scope' => 'app', 'settings' => ['max_input_vars' => '9000'], 'raised' => [], 'restarted' => ['8.5'], 'app' => 'shop'], '…for an app: its name');
+    ok($parser->parse('php-ini-unset', "✓ memory_limit removed server-wide — it now follows the PHP default\n✓ max_input_vars removed server-wide — it now follows the PHP default\n→ php8.5-fpm restarted\n") === ['scope' => 'server', 'unset' => ['memory_limit', 'max_input_vars'], 'restarted' => ['8.5']]
+        && $parser->parse('app-ini-unset', "✓ memory_limit removed for 'shop' — it now follows the server-wide value\n")['app'] === 'shop' && $parser->parse('php-ini-set', "[ERROR] 'open_basedir' cannot be set", false) === ['error' => "'open_basedir' cannot be set"], 'the result of an unset: the names; a refusal is its error, in the CLI\'s words');
+    $abil = (string) file_get_contents($root . '/src/Services/CipiJobAbilities.php');
+    ok(str_contains($abil, "'app-ini-set' => 'apps-edit'") && str_contains($abil, "'app-ini-unset' => 'apps-edit'") && str_contains($abil, "'php-ini-set' => 'php-manage'") && str_contains($abil, "'php-ini-unset' => 'php-manage'"), 'the four jobs have their ability: apps-edit for an app, php-manage for the server');
+    $routes = (string) file_get_contents($root . '/routes/api.php');
+    ok(str_contains($routes, "Route::get('/php/ini', [PhpIniController::class, 'server'])->middleware('ability:php-view')") && str_contains($routes, "Route::get('/php/ini/keys', [PhpIniController::class, 'keys'])->middleware('ability:php-view')")
+        && str_contains($routes, "Route::put('/php/ini', [PhpIniController::class, 'serverSet'])->middleware('ability:php-manage')") && str_contains($routes, "Route::delete('/php/ini', [PhpIniController::class, 'serverUnset'])->middleware('ability:php-manage')")
+        && str_contains($routes, "Route::get('/apps/{name}/ini', [PhpIniController::class, 'app'])->middleware('ability:apps-view')") && str_contains($routes, "Route::put('/apps/{name}/ini', [PhpIniController::class, 'appSet'])->middleware('ability:apps-edit')")
+        && str_contains($routes, "Route::delete('/apps/{name}/ini', [PhpIniController::class, 'appUnset'])->middleware('ability:apps-edit')") && substr_count($routes, 'PhpIniController::class') === 7 && ! str_contains($routes, 'ini/reset'), 'routes: the server (php-view, php-manage), an app (apps-view, apps-edit), and none that resets');
+    $mcp = (string) file_get_contents($root . '/src/Mcp/Servers/CipiServer.php');
+    ok(str_contains($mcp, 'PhpIniShowTool::class,') && str_contains($mcp, 'PhpIniSetTool::class,') && str_contains($mcp, 'PhpIniUnsetTool::class,') && str_contains($mcp, 'PageCacheCookiesTool::class,'), 'MCP: PhpIniShow, PhpIniSet, PhpIniUnset, PageCacheCookies');
+
+    // An app's own cookies that keep a request out of its page cache.
+    $P = CipiApi\Services\CipiPageCacheService::class;
+    $cli = new FakeCli;
+    $cli->next = ['output' => '{"app":"blog","supported":true,"enabled":true,"exclude":[],"cookies":["wmc_current_currency","pll_*"],"cookies_max":20}', 'exit_code' => 0, 'success' => true];
+    $pc = new $P($cli, new FakeVersion('6.0.0'), $parser);
+    $st = $pc->cookies('blog', ['wmc_current_currency', 'pll_*', 'wmc_current_currency']);
+    ok(in_array("cache 'blog' cookies set 'wmc_current_currency,pll_*'", $cli->ran, true) && end($cli->ran) === "cache 'blog' status --json" && $st['cookies'] === ['wmc_current_currency', 'pll_*'] && $st['cookies_max'] === 20, 'cookies: cookies set with the whole list in one quoted value, once each, and the status after it');
+    $pc->cookies('blog', []);
+    ok(in_array("cache 'blog' cookies remove --all", $cli->ran, true), 'an empty list: cookies remove --all');
+    $before = count($cli->ran);
+    $refused = 0;
+    foreach ([['*'], ['a b'], ['a;b'], ['na.me'], ['x=1'], ['$(id)'], ["a'b"], ['*a'], [str_repeat('x', 65)], [''], array_map(fn ($i) => "c{$i}", range(1, 21))] as $names) {
+        $refused += str_starts_with((string) thrown(fn () => $pc->cookies('blog', $names)), 'CipiApi\Services\PageCacheRefusedException') ? 1 : 0;
+    }
+    ok($refused === 11 && count($cli->ran) === $before, 'cookies: * alone, a space, ; . = $( a quote, a * that is not last, 65 characters, nothing, 21 of them — none reaches the CLI');
+    ok(str_contains((string) $P::cookiesError(['*']), 'every cookie') && $P::cookiesError(['pll_*', 'A-b_1']) === null, '* alone says it would be every cookie; a family and any case are names');
+    ok(str_contains((string) thrown(fn () => (new $P(new FakeCli, new FakeVersion('5.34.0'), $parser))->cookies('blog', ['x'])), 'needs Cipi 6.0.0+'), 'cookies on an older core: refused before anything runs');
+    $cli->next = ['output' => "[ERROR] nginx refused the configuration — nothing changed", 'exit_code' => 1, 'success' => false];
+    ok(str_starts_with((string) thrown(fn () => $pc->cookies('blog', ['x'])), 'CipiApi\Services\PageCacheRefusedException: nginx refused'), 'cookies: nginx refusing is a 422 with its words');
+    ok(str_contains($routes, "Route::put('/apps/{name}/cache/cookies', [PageCacheController::class, 'cookies'])->middleware('ability:nginx-manage')"), 'route: PUT /apps/{name}/cache/cookies, nginx-manage');
+
+    $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    $sc = $spec['components']['schemas'] ?? [];
+    ok(is_array($spec) && version_compare($spec['info']['version'], '1.63.0', '>=') && array_keys($spec['paths']['/apps/{name}/ini'] ?? []) === ['get', 'put', 'delete'] && array_keys($spec['paths']['/php/ini'] ?? []) === ['get', 'put', 'delete']
+        && isset($spec['paths']['/php/ini/keys']['get'], $spec['paths']['/apps/{name}/cache/cookies']['put'], $sc['PhpIniResponse']['properties']['data']['properties']['settings'], $sc['PhpIniSetRequest']['properties']['settings'], $sc['PhpIniUnsetRequest']['properties']['keys'], $sc['PhpIniKeysResponse'], $sc['PageCacheCookies'], $sc['PageCache']['properties']['cookies'], $sc['PageCache']['properties']['cookies_max'], $sc['ObjectCache']['properties']['layout'])
+        && $sc['PhpIniSetRequest']['required'] === ['settings'] && ! isset($spec['paths']['/php/ini/reset']), 'OpenAPI 1.63.0: the paths and schemas, and no reset');
+    $cl = (string) file_get_contents($root . '/CHANGELOG.md'); $rd = (string) file_get_contents($root . '/README.md');
+    ok(str_contains($cl, '## [1.63.0] - 2026-12-18') && str_contains($cl, 'For Cipi 6.0.0') && str_contains($rd, '/api/php/ini') && str_contains($rd, '/api/apps/{name}/ini') && str_contains($rd, '/api/apps/{name}/cache/cookies'), 'CHANGELOG and README say it');
+
+    echo "--- Cipi 6: the operations table (CipiOps) — Shield, the scanner, the balancer, the Optimizer, analytics, PITR, WordPress, Docker…\n";
+    $O = CipiApi\Services\CipiOps::class;
+    $all = $O::all();
+    $cli = new FakeCli;
+    $validator = new CipiApi\Services\CipiValidationService(new FakeVersion('6.0.0'));
+    if (! class_exists(CipiApi\Services\CipiJobService::class, false)) { require $root . '/src/Services/CipiJobService.php'; }
+    $jobs = new class($cli) extends CipiApi\Services\CipiJobService {
+        public array $queued = [];
+        public function dispatch(string $type, string $command, array $params = []): CipiApi\Models\CipiJob {
+            if (! $this->cli->commandIsPermitted($command)) { throw new \RuntimeException("not permitted: {$command}"); }
+            if (CipiApi\Services\CipiJobAbilities::forType($type) === null) { throw new \RuntimeException("no ability: {$type}"); }
+            $this->queued[] = [$type, $command, $params];
+            return new CipiApi\Models\CipiJob('pending', null, $type, $params);
+        }
+    };
+    $ops = new CipiApi\Services\CipiOpsService($cli, $validator, new FakeVersion('6.0.0'), $jobs);
+    $cmd = fn (string $id, array $in = []) => $ops->command($id, $in);
+    $bad = fn (string $id, array $in) => (string) thrown(fn () => $ops->command($id, $in));
+
+    // The table itself.
+    $routes6 = []; $shape = true; $abilities = array_keys((array) (require $root . '/config/cipi.php')['token_abilities']);
+    foreach ($all as $id => $op) {
+        $key = $op['route'][0] . ' ' . $op['route'][1];
+        $shape = $shape && ! isset($routes6[$key]) && in_array($op['route'][0], ['GET', 'POST', 'PUT', 'DELETE'], true) && in_array($op['ability'], $abilities, true)
+            && is_string($op['doc'] ?? null) && is_string($op['what'] ?? null) && ! (isset($op['job']) && isset($op['stdin']));
+        $routes6[$key] = true;
+        foreach ($op['cmd'] as $part) {
+            $name = is_array($part) ? $part[1] : (in_array($part[0], ['@', '?'], true) ? substr($part, 1) : null);
+            $shape = $shape && ($name === null || isset($op['in'][$name]));
+        }
+        preg_match_all('/\{(\w+)\}/', $op['route'][1], $m);
+        foreach ($m[1] as $name) { $shape = $shape && isset($op['in'][$name]); }
+        // A GET changes nothing: it is never a job. What is read under a -view ability is a GET, or a POST that only asks (a preview, a test request).
+        $shape = $shape && ! ($op['route'][0] === 'GET' && isset($op['job']));
+    }
+    ok(count($all) >= 110 && $shape, count($all) . ' operations: a route each and none twice, an ability the tokens know, every value of a command and of a path declared, no job that takes a secret');
+    $jobTypes = $O::jobAbilities();
+    ok(count($jobTypes) >= 60 && array_intersect_key($jobTypes, CipiApi\Services\CipiJobAbilities::ABILITIES) === [] && CipiApi\Services\CipiJobAbilities::forType('shield-apply') === 'shield-manage'
+        && CipiApi\Services\CipiJobAbilities::forType('db-pitr-recover') === 'dbs-manage' && CipiApi\Services\CipiJobAbilities::forType('app-create') === 'apps-create' && CipiApi\Services\CipiJobAbilities::forType('nope') === null,
+        'each job of the table is read back under its own ability; none takes the name of an older job');
+    $writesUnderView = array_keys(array_filter($all, fn ($op) => isset($op['job']) && str_ends_with($op['ability'], '-view')));
+    ok($writesUnderView === [], 'no job runs under a -view ability');
+
+    // Every operation makes a command the allowlist takes — with every value given.
+    $sample = ['name' => 'shop', 'rules' => ['rate' => [['path' => '/login', 'rate' => '10r/m']]], 'config' => ['method' => 'least-conn'], 'entries' => ['Hello' => 'Ciao'], 'settings' => null,
+        'limit' => 50, 'action' => 'blocked', 'path' => '/blog?x=1', 'range' => null, 'method' => 'POST', 'data' => 'a=1&b=2', 'agent' => 'curl/8', 'ip' => '203.0.113.7', 'mode' => 'closed',
+        'profile' => 'standard', 'schedule' => 'weekly', 'at' => '03:30', 'day' => 'mon', 'notify' => 'issues', 'min_severity' => 'high', 'engines' => 'standard', 'errors' => 'on', 'purge' => true,
+        'pentest_confirmed' => false, 'status' => null, 'severity' => 'high', 'category' => 'errors', 'code' => 'SHOP-12', 'note' => 'known, fixed in the next release', 'id' => '20261218-101500', 'format' => 'html',
+        'token' => 'abcdefghijklmnop1234', 'balancer' => 'shoplb', 'tcp' => false, 'domain' => 'shop.example.com', 'port' => 8443, 'backends' => ['10.0.0.11', '10.0.0.12:8080'], 'aliases' => ['www.shop.example.com'],
+        'scheme' => 'https', 'health' => '/up', 'health_tcp' => false, 'proxy_protocol' => false, 'allow' => ['10.0.0.0/8'], 'backend' => '10.0.0.11:80', 'enabled' => true, 'force_https' => 'on', 'lines' => 500,
+        'version' => 3, 'lang' => 'pt-br', 'formats' => 'webp,avif', 'quality' => 80, 'top' => 20, 'from' => '2026-11-01', 'to' => null, 'retention' => 12, 'ip_days' => 7, 'returning_days' => 30,
+        'anonymize' => true, 'before' => '2026-01-01', 'size' => '2G', 'value' => 10, 'days' => 7, 'restart' => true, 'database' => 'shop_db', 'ago' => '15m', 'as' => 'shop_before', 'skip_refused' => true,
+        'seconds' => '0.5', 'no_index' => true, 'app' => 'shop', 'db' => 'shop_db', 'what' => 'plugins', 'only' => ['akismet', 'woocommerce'], 'no_snapshot' => false, 'snapshot' => '20261218-090000', 'user' => 'admin',
+        'preset' => 'mailpit', 'tag' => 'v1.21', 'memory' => '256m', 'cpus' => '0.5', 'env' => ['TZ' => 'Europe/Rome'], 'service' => 'mail', 'addresses' => ['10.0.0.5', '10.1.0.0/16'], 'header' => 'X-Real-IP',
+        'cdn' => 'bunny', 'url' => 'https://lb.example.com/ips.txt', 'params' => ['aff_id', 'ref'], 'max' => 50,
+        'hostname' => 'mail.example.com', 'implicit' => '465', 'selector' => 'cipi', 'host' => 'smtp.relay.example.com', 'password' => 'p4ss w0rd!', 'hours' => 48,
+        'bucket' => 'media', 'quota' => '5G', 'max_objects' => 100000, 'key' => 'uploads', 'scope' => 'read', 'no_env' => true, 'expire_days' => 30, 'prefix' => 'tmp/', 'abort_days' => 7,
+        'origins' => ['https://app.example.com', 'https://*.example.org'], 'username' => 'andrea', 'registry' => 'ghcr.io', 'compose' => "services:\n  web: {image: nginx}\n", 'container' => 'web'];
+    $perOp = ['secscan.set' => ['settings' => ['profile' => 'deep', 'errors' => false]], 'analytics.set' => ['settings' => ['retention' => 12, 'anonymize' => true]], 'secscan.issue' => ['status' => 'false-positive'],
+        'secscan.issues' => ['status' => 'open'], 'analytics.show' => ['range' => '30d', 'to' => '2026-11-30'], 'pitr.recover' => ['to' => '2026-12-18 14:30:00', 'ago' => null, 'name' => 'shop_db'],
+        'pitr.points' => ['name' => 'shop_db'], 'docker.add' => ['name' => 'mail', 'path' => null, 'port' => null], 'balancer.create' => ['name' => 'shoplb', 'method' => 'least-conn'], 'sshport.move' => ['port' => 2222], 'slowlog.digest' => ['range' => 'all'],
+        'waf.top' => ['range' => '24h'], 'traffic.list' => ['range' => '7d'], 'traffic.show' => ['range' => '1h'],
+        'mailer.user.add' => ['user' => 'news@shop.example.com'], 'mailer.user.password' => ['user' => 'news@shop.example.com'], 'mailer.user.remove' => ['user' => 'news@shop.example.com'], 'mailer.relay' => ['user' => 'apikey', 'port' => 2525],
+        'mailer.test' => ['from' => 'hello@shop.example.com', 'to' => 'someone@example.net'], 'mailer.queue.delete' => ['id' => '4F2B1C0A9D'], 'mailer.port' => ['port' => 2525, 'implicit' => 'off'], 'mailer.install' => ['port' => 587],
+        'storage.bucket.quota' => ['max_objects' => 'none'], 'storage.key.show' => ['key' => 'GK0123456789abcdef01234567']];
+    $notAllowed = []; $built = [];
+    foreach ($all as $id => $op) {
+        $in = array_intersect_key(($perOp[$id] ?? []) + $sample, $op['in'] ?? []);
+        $c = $cmd($id, $in); $built[$id] = $c;
+        if (! $cli->commandIsPermitted($c)) { $notAllowed[] = "{$id}: {$c}"; }
+    }
+    ok($notAllowed === [], 'every operation, with every value it takes, makes a command the allowlist lets through' . ($notAllowed ? ' — not: ' . implode(' | ', array_slice($notAllowed, 0, 3)) : ''));
+    ok($built['shield.apply'] === "shield 'shop' apply '{\"rate\":[{\"path\":\"/login\",\"rate\":\"10r/m\"}]}'" && $built['shield.off'] === "shield 'shop' off --yes" && $built['waf.failure'] === "waf failure closed"
+        && $built['waf.test'] === "shield 'shop' waf test '/blog?x=1' --method=POST --data='a=1&b=2' --agent='curl/8' --ip='203.0.113.7' --json", 'Shield and the WAF: ' . $built['shield.apply']);
+    ok($built['secscan.on'] === "secscan 'shop' on --profile=standard --schedule=weekly --at='03:30' --day='mon' --notify=issues --min-severity=high --engines=standard --errors=on"
+        && $built['secscan.set'] === "secscan 'shop' set 'profile=deep' 'errors=off'" && $built['secscan.issue'] === "secscan 'shop' issue 'SHOP-12' false-positive --note='known, fixed in the next release'"
+        && $built['secscan.scan'] === "secscan 'shop' scan --profile=standard --json" && $built['secscan.report'] === "secscan 'shop' report '20261218-101500' --format=json" && $built['secscan.wpscan'] === 'secscan wpscan-token',
+        'the Security Scanner: ' . $built['secscan.set']);
+    ok($cmd('secscan.scan', ['name' => 'shop', 'profile' => 'pentest', 'pentest_confirmed' => true]) === "secscan 'shop' scan --profile=pentest --yes --json", 'the pentest profile goes with --yes only when the caller says it was confirmed');
+    ok(str_starts_with($built['balancer.create'], "balancer create 'shoplb' --domain='shop.example.com' --port=8443 --backends='10.0.0.11,10.0.0.12:8080' --aliases='www.shop.example.com' --scheme=https")
+        && $cmd('balancer.create', ['name' => 'shoplb', 'domain' => 'shop.example.com', 'backends' => ['10.0.0.11', '10.0.0.12:8080'], 'method' => 'sticky', 'health' => '/up']) === "balancer create 'shoplb' --domain='shop.example.com' --backends='10.0.0.11,10.0.0.12:8080' --method=sticky --health='/up'"
+        && $cmd('balancer.create', ['name' => 'dblb', 'tcp' => true, 'port' => 3307, 'backends' => ['10.0.0.21:3306'], 'health_tcp' => true, 'proxy_protocol' => true, 'allow' => ['10.0.0.0/8', '192.168.1.5']]) === "balancer create 'dblb' --tcp --port=3307 --backends='10.0.0.21:3306' --health --proxy-protocol --allow='10.0.0.0/8,192.168.1.5'"
+        && $built['balancer.apply'] === "balancer apply 'shoplb' '{\"method\":\"least-conn\"}' --json" && $built['balancer.drain'] === "balancer drain 'shoplb' '10.0.0.11:80'" && $built['balancer.maintenance'] === "balancer maintenance 'shoplb' on"
+        && $built['balancer.delete'] === "balancer delete 'shoplb' --yes", 'the balancer: HTTP and TCP, apply, drain, maintenance');
+    ok($built['optimizer.apply'] === "optimizer 'shop' apply '{\"rate\":[{\"path\":\"/login\",\"rate\":\"10r/m\"}]}' --json" && $cmd('optimizer.apply', ['name' => 'shop']) === "optimizer 'shop' apply --json"
+        && $built['optimizer.preview'] === "optimizer 'shop' preview '/blog?x=1' '{\"rate\":[{\"path\":\"/login\",\"rate\":\"10r/m\"}]}' --json" && $built['optimizer.state'] === "optimizer 'shop' on"
+        && $cmd('optimizer.state', ['name' => 'shop', 'enabled' => false]) === "optimizer 'shop' off" && $built['optimizer.tm.set'] === "optimizer 'shop' tm 'pt-br' set '{\"Hello\":\"Ciao\"}'"
+        && $built['optimizer.images'] === "optimizer 'shop' images --formats='webp,avif' --quality=80" && $built['optimizer.rollback'] === "optimizer 'shop' rollback 3", 'the Optimizer: apply with rules or the file, preview, on and off, a translation memory');
+    ok($built['analytics.show'] === "analytics 'shop' show --range=30d --from='2026-11-01' --to='2026-11-30' --top=20 --json" && $built['analytics.on'] === "analytics 'shop' on --retention=12 --ip-days=7 --returning-days=30 --anonymize"
+        && $built['analytics.set'] === "analytics 'shop' set 'retention=12' 'anonymize=on'" && $built['analytics.purge'] === "analytics 'shop' purge --before='2026-01-01' --yes" && $built['traffic.show'] === "traffic 'shop' --range=1h --top=20 --json"
+        && $built['swap.resize'] === "swap resize '2G'" && $built['swap.state'] === 'swap on' && $built['swap.swappiness'] === "swap swappiness 10", 'traffic, analytics, swap');
+    ok($built['pitr.recover'] === "db pitr recover 'shop_db' --to='2026-12-18 14:30:00' --as='shop_before' --skip-refused --json" && $built['pitr.on'] === "db pitr on --days=7 --yes" && $built['pitr.off'] === 'db pitr off --restart'
+        && $cmd('pitr.off', []) === 'db pitr off' && $built['pitr.base'] === "db pitr base 'shop_db'" && $cmd('pitr.base', []) === 'db pitr base' && $built['slowlog.on'] === "db slowlog on --seconds='0.5' --no-index"
+        && $built['slowlog.digest'] === "db slowlog digest 'shop' --db='shop_db' --range=all --top=20 --json", 'point-in-time recovery and the slow query log');
+    ok(str_contains($bad('pitr.recover', ['name' => 'shop_db']), 'one of to, ago') && str_contains($bad('pitr.recover', ['name' => 'shop_db', 'to' => '2026-12-18 14:30', 'ago' => '5m']), 'and one only'), 'recover: a moment or how long ago — one, not both, not none');
+    ok($built['wp.update'] === "wp 'shop' update plugins --only='akismet,woocommerce' --json" && $built['wp.rollback'] === "wp 'shop' rollback '20261218-090000' --yes --json" && $built['wp.login'] === "wp 'shop' login --user='admin' --json", 'WordPress: update, rollback, a link into wp-admin');
+    ok($built['docker.add'] === "docker add 'mail' --preset=mailpit --tag='v1.21' --memory='256m' --cpus='0.5' --app='shop' --env='TZ=Europe/Rome'" && $built['docker.remove'] === "docker remove 'mail' --purge --yes"
+        && $built['docker.env'] === "docker show 'mail' --secrets --json" && $all['docker.env']['ability'] === 'docker-manage' && $all['docker.show']['ability'] === 'docker-view', 'Docker services: a preset; the values of its variables only under docker-manage');
+    ok($cmd('docker.add', ['name' => 'worker', 'image' => 'ghcr.io/acme/worker:1.4', 'port' => '9000,9001', 'volume' => '/data', 'command' => 'worker --queue=high']) === "docker add 'worker' --image='ghcr.io/acme/worker:1.4' --port='9000,9001' --volume='/data' --command='worker --queue=high'"
+        && $cmd('docker.add', ['name' => 'reg', 'image' => 'registry.example.com:5000/team/app@sha256:' . str_repeat('a', 64), 'port' => '80']) === "docker add 'reg' --image='registry.example.com:5000/team/app@sha256:" . str_repeat('a', 64) . "' --port='80'"
+        && $cmd('docker.add', ['name' => 'stack', 'git' => 'git@github.com:acme/stack.git', 'branch' => 'release/2.x', 'path' => 'deploy/compose.yml', 'env' => ['DB_PASS' => 's3cret']]) === "docker add 'stack' --git='git@github.com:acme/stack.git' --branch='release/2.x' --path='deploy/compose.yml' --env='DB_PASS=s3cret'"
+        && $cmd('docker.add', ['name' => 'shop', 'staged' => true, 'memory' => '1g']) === "docker add 'shop' --compose=staged --memory='1g'"
+        && $built['docker.stage'] === "docker stage 'mail' --env='TZ=Europe/Rome' --json" && $built['docker.key'] === "docker key 'mail' --json" && $built['docker.login'] === "docker login 'ghcr.io' --username='andrea'"
+        && $built['docker.logout'] === "docker logout 'ghcr.io'" && $built['docker.logs'] === "docker logs 'mail' --lines=500 --service='web'" && ! str_contains($built['docker.stage'], 'services:') && ! str_contains($built['docker.login'], 'p4ss'),
+        'Docker: any image, a private registry\'s too; a Compose project from Git or from the file staged — the file and the token on standard input, never on the command line');
+    ok(str_contains($bad('docker.add', ['name' => 'x', 'preset' => 'mailpit', 'image' => 'nginx:1']), 'and one only') && str_contains($bad('docker.add', ['name' => 'x']), 'one of preset, image, git, staged')
+        && str_contains($bad('docker.add', ['name' => 'x', 'git' => 'https://github.com/a/b.git', 'staged' => true]), 'and one only'), 'a service is one of a preset, an image, a repository or a staged file — not two, not none');
+    ok($built['sshport.move'] === "ssh port move 2222" && $built['sshport.confirm'] === 'ssh port confirm --force' && $built['realip.proxy'] === "nginx real-ip proxy '10.0.0.5' '10.1.0.0/16' --header='X-Real-IP'"
+        && $built['realip.cdn'] === "nginx real-ip bunny" && $built['realip.proxy_protocol'] === "nginx real-ip proxy-protocol '10.0.0.5' '10.1.0.0/16' --port=8443" && $built['cache.params'] === "cache 'shop' params set 'aff_id' 'ref'"
+        && $cmd('cache.params', ['name' => 'shop']) === "cache 'shop' params set" && $built['cache.warm'] === "cache 'shop' warm on --max=50" && $built['encryption.status'] === 'encryption status --json', 'the SSH port, real-ip, the caches, encryption\'s status');
+
+    ok($built['mailer.install'] === "mailer install --hostname='mail.example.com' --port=587 --implicit='465'" && $built['mailer.port'] === "mailer port 2525 --implicit='off'" && $built['mailer.access'] === "mailer access '10.0.0.5' '10.1.0.0/16'"
+        && $built['mailer.access.open'] === 'mailer access open' && $built['mailer.power'] === 'mailer on' && $cmd('mailer.power', ['enabled' => false]) === 'mailer off' && $built['mailer.check'] === "mailer check 'shop.example.com' --json"
+        && $cmd('mailer.check', []) === 'mailer check --json' && $built['mailer.domain.add'] === "mailer domain add 'shop.example.com' --limit=50 --selector='cipi' --json" && $built['mailer.domain.limit'] === "mailer domain limit 'shop.example.com' 50"
+        && $cmd('mailer.domain.limit', ['domain' => 'shop.example.com', 'limit' => 0]) === "mailer domain limit 'shop.example.com' 0" && $built['mailer.domain.remove'] === "mailer domain remove 'shop.example.com' --yes"
+        && $built['mailer.user.add'] === "mailer user add 'news@shop.example.com' --limit=50 --json" && $built['mailer.user.password'] === "mailer user password 'news@shop.example.com' --json"
+        && $built['mailer.test'] === "mailer test 'hello@shop.example.com' 'someone@example.net' --json" && $built['mailer.queue.delete'] === "mailer queue delete '4F2B1C0A9D'" && $built['mailer.queue.clear'] === 'mailer queue delete --all'
+        && $built['mailer.log'] === "mailer log --lines=500 --domain='shop.example.com' --hours=48 --json", 'Cipi Mailer: install, ports, access, domains, users, a test, the queue, the log');
+    ok($built['mailer.relay'] === "mailer relay 'smtp.relay.example.com' --port=2525 --user='apikey' --password-stdin" && ! str_contains($built['mailer.relay'], 'p4ss') && $all['mailer.relay']['stdin'] === 'password' && ! isset($all['mailer.relay']['job'])
+        && str_contains($bad('mailer.relay', ['host' => 'smtp.relay.example.com', 'user' => 'apikey']), 'password is required') && $built['mailer.relay.off'] === 'mailer relay off',
+        'a relay: its password is asked, and is no part of the command');
+    $shownOnce = ['mailer.domain.add', 'mailer.user.add', 'mailer.user.password', 'storage.key.create'];
+    ok(array_filter($shownOnce, fn ($id) => isset($all[$id]['job']) || ($all[$id]['out'] ?? 'json') !== 'json' || isset($all[$id]['mcp'])) === [] && ! isset($all['mailer.test']['mcp'], $all['storage.key.create']['mcp']),
+        'what answers with a password or a secret answers at once, to the caller — it is never a job (a job\'s output is kept), and no agent tool makes one');
+    ok($built['storage.install'] === 'storage install' && $built['storage.bucket.create'] === "storage bucket create 'shop' --quota='5G' --max-objects=100000" && $built['storage.bucket.quota'] === "storage bucket quota 'media' '5G' --max-objects='none'"
+        && $built['storage.bucket.delete'] === "storage bucket delete 'media' --yes" && $built['storage.key.create'] === "storage key create 'shop' --json" && $built['storage.key.show'] === "storage key show 'GK0123456789abcdef01234567'"
+        && $built['storage.allow'] === "storage allow 'media' 'uploads' --scope=read" && $built['storage.deny'] === "storage deny 'media' 'uploads'" && $built['storage.link'] === "storage link 'media' 'shop' --scope=read --no-env"
+        && $cmd('storage.link', ['bucket' => 'media', 'name' => 'shop']) === "storage link 'media' 'shop'" && $built['storage.unlink'] === "storage unlink 'media' 'shop'"
+        && $built['storage.lifecycle'] === "storage lifecycle 'media' --expire-days=30 --prefix='tmp/' --abort-days=7" && $built['storage.lifecycle.off'] === "storage lifecycle 'media' off"
+        && $built['storage.cors'] === "storage cors 'media' 'https://app.example.com' 'https://*.example.org'" && $built['storage.public'] === "storage public 'media' on --domain='shop.example.com'" && $built['storage.public.off'] === "storage public 'media' off"
+        && $built['storage.endpoint'] === "storage endpoint 'shop.example.com'" && $built['storage.endpoint.off'] === 'storage endpoint off', 'Cipi Storage: buckets, keys and scopes, an app linked, lifecycle, CORS, public, the endpoint');
+    ok(str_starts_with($bad('storage.link', ['bucket' => 'media', 'name' => 'ghost']), 'CipiApi\Services\CipiOpsNotFoundException') && str_contains($bad('storage.link', ['bucket' => 'media', 'name' => 'shop', 'scope' => 'full']), 'scope is one of: read, write, read-write')
+        && $all['storage.key.show']['ability'] === 'storage-view' && ! in_array('--secret', $all['storage.key.show']['cmd'], true), 'an app is linked only if it exists, and never as the bucket\'s owner; a key is shown without its secret');
+
+    // What no value can do.
+    $refused = 0; $tries = [
+        ['shield.show', ['name' => 'shop; id']], ['shield.show', ['name' => '--json']], ['shield.show', ['name' => 'Shop']], ['shield.apply', ['name' => 'shop', 'rules' => '[1,2]']], ['shield.apply', ['name' => 'shop', 'rules' => 'not json']],
+        ['shield.apply', ['name' => 'shop', 'rules' => ['x' => str_repeat('a', 100001)]]], ['waf.failure', ['mode' => 'open --now']], ['waf.events', ['name' => 'shop', 'limit' => '10; rm']], ['waf.events', ['name' => 'shop', 'limit' => 5000]],
+        ['waf.test', ['name' => 'shop', 'path' => '-x']], ['waf.test', ['name' => 'shop', 'path' => "/a'b"]], ['waf.test', ['name' => 'shop', 'path' => '/a', 'agent' => "--data=x\nY"]], ['waf.test', ['name' => 'shop', 'path' => '/a', 'agent' => '-A']],
+        ['secscan.issue', ['name' => 'shop', 'code' => 'SHOP-12', 'status' => 'delete']], ['secscan.issue', ['name' => 'shop', 'code' => '../x', 'status' => 'ack']], ['secscan.set', ['name' => 'shop', 'settings' => ['engines' => 'all']]],
+        ['secscan.set', ['name' => 'shop', 'settings' => ['profile' => 'deep --yes']]], ['secscan.scan', ['name' => 'shop', 'profile' => 'nuclear']], ['secscan.wpscan', ['token' => 'short']], ['secscan.wpscan', ['token' => "abcdefghijklmnop\n--clear"]],
+        ['balancer.create', ['name' => 'lb', 'backends' => ['10.0.0.1']]], ['balancer.create', ['name' => 'shoplb', 'backends' => ['10.0.0.1 --tcp']]], ['balancer.create', ['name' => 'shoplb', 'backends' => []]], ['balancer.create', ['name' => 'shoplb', 'backends' => ['a'], 'port' => 80]],
+        ['balancer.drain', ['balancer' => 'shoplb', 'backend' => '$(id)']], ['optimizer.preview', ['name' => 'shop', 'path' => 'http://evil']], ['optimizer.tm', ['name' => 'shop', 'lang' => '../../etc']], ['optimizer.rollback', ['name' => 'shop', 'version' => '1 --file=/etc/passwd']],
+        ['analytics.show', ['name' => 'shop', 'range' => '10y']], ['analytics.show', ['name' => 'shop', 'from' => 'yesterday']], ['analytics.on', ['name' => 'shop', 'retention' => 25]], ['analytics.set', ['name' => 'shop', 'settings' => ['file' => '/etc/passwd']]],
+        ['swap.resize', ['size' => '2T']], ['swap.swappiness', ['value' => 101]], ['pitr.on', ['days' => 36]], ['pitr.recover', ['name' => 'shop_db', 'to' => "2026-12-18 14:30:00' --purge"]], ['pitr.recover', ['name' => 'shop_db', 'ago' => '15m', 'as' => 'Shop-New']],
+        ['slowlog.on', ['seconds' => 'fast']], ['wp.update', ['name' => 'shop', 'what' => 'everything']], ['wp.update', ['name' => 'shop', 'only' => ['a b']]], ['wp.login', ['name' => 'shop', 'user' => '--user=root']], ['docker.add', ['name' => 'mail', 'preset' => 'evil/image']],
+        ['docker.add', ['name' => 'mail', 'preset' => 'mailpit', 'env' => ['BAD KEY' => 'x']]], ['docker.add', ['name' => 'mail', 'preset' => 'mailpit', 'env' => ['K' => "a\nb"]]], ['docker.add', ['name' => 'Mail', 'preset' => 'mailpit']], ['docker.logs', ['service' => 'mail', 'lines' => 99999]],
+        ['docker.add', ['name' => 'x', 'image' => 'Evil/Image:1']], ['docker.add', ['name' => 'x', 'image' => 'a/../b:1']], ['docker.add', ['name' => 'x', 'image' => 'x:1 --privileged']], ['docker.add', ['name' => 'x', 'image' => 'x:1', 'port' => 'http']],
+        ['docker.add', ['name' => 'x', 'image' => 'x:1', 'port' => '80', 'volume' => '../etc']], ['docker.add', ['name' => 'x', 'image' => 'x:1', 'port' => '80', 'volume' => '/data/../etc']], ['docker.add', ['name' => 'x', 'image' => 'x:1', 'port' => '80', 'command' => "a\nb"]],
+        ['docker.add', ['name' => 'x', 'git' => 'file:///etc']], ['docker.add', ['name' => 'x', 'git' => 'http://github.com/a/b.git']], ['docker.add', ['name' => 'x', 'git' => 'https://user:tok@github.com/a/b.git']], ['docker.add', ['name' => 'x', 'git' => 'ext::sh -c id']],
+        ['docker.add', ['name' => 'x', 'git' => 'https://github.com/a/b.git', 'branch' => '--upload-pack=id']], ['docker.add', ['name' => 'x', 'git' => 'https://github.com/a/b.git', 'path' => '../../etc/shadow']], ['docker.add', ['name' => 'x', 'git' => 'https://github.com/a/b.git', 'path' => '/etc']],
+        ['docker.stage', ['service' => 'x', 'compose' => '']], ['docker.stage', ['service' => 'x', 'compose' => "services: {}\0"]], ['docker.stage', ['service' => 'x', 'compose' => str_repeat('#', 262145)]], ['docker.stage', ['service' => 'x', 'compose' => "\xff\xfe"]],
+        ['docker.login', ['registry' => 'GHCR.io', 'username' => 'a', 'password' => 'x']], ['docker.login', ['registry' => 'ghcr.io/x', 'username' => 'a', 'password' => 'x']], ['docker.login', ['registry' => 'ghcr.io', 'username' => 'a b', 'password' => 'x']], ['docker.login', ['registry' => 'ghcr.io', 'username' => 'a', 'password' => "x\ny"]],
+        ['docker.logs', ['service' => 'mail', 'container' => '--follow']],
+        ['sshport.move', ['port' => 80]], ['sshport.move', ['port' => '2222 --now']], ['sshport.move', ['port' => 70000]], ['realip.proxy', ['addresses' => ['10.0.0.1; id']]], ['realip.proxy', ['addresses' => []]], ['realip.url', ['url' => 'http://plain.example.com/x']],
+        ['realip.url', ['url' => 'https://x.example.com/a b']], ['realip.cdn', ['cdn' => 'cloudflare --yes']], ['cache.params', ['name' => 'shop', 'params' => ['a=b']]], ['cache.warm', ['name' => 'shop']], ['cache.warm', ['name' => 'shop', 'enabled' => 'maybe']],
+        ['mailer.install', ['hostname' => 'mail.example.com --port=25']], ['mailer.install', ['hostname' => 'Mail.Example.com']], ['mailer.install', ['hostname' => 'mail.example.com', 'port' => 25]], ['mailer.install', ['port' => 587]],
+        ['mailer.port', ['port' => '587; id']], ['mailer.access', ['addresses' => ['open; id']]], ['mailer.access', ['addresses' => []]], ['mailer.domain.add', ['domain' => '-x.example.com']], ['mailer.domain.add', ['domain' => 'shop.example.com', 'selector' => 'a b']],
+        ['mailer.domain.limit', ['domain' => 'shop.example.com', 'limit' => 'none --yes']], ['mailer.user.add', ['user' => 'news']], ['mailer.user.add', ['user' => "news@shop.example.com\nx"]], ['mailer.user.add', ['user' => '--json@shop.example.com']],
+        ['mailer.relay', ['host' => 'smtp.x.com', 'user' => 'a:b', 'password' => 'x']], ['mailer.relay', ['host' => 'smtp.x.com', 'user' => '--password=x', 'password' => 'x']], ['mailer.relay', ['host' => 'smtp.x.com', 'user' => 'u', 'password' => "a\nb"]],
+        ['mailer.test', ['from' => 'hello@shop.example.com', 'to' => 'x@y.z --all']], ['mailer.test', ['from' => 'hello@shop.example.com', 'to' => '-f@evil.example']], ['mailer.queue.delete', ['id' => '--all']], ['mailer.queue.delete', ['id' => 'ALL']],
+        ['mailer.log', ['lines' => 99999]], ['mailer.log', ['domain' => '../x']], ['storage.bucket.create', ['name' => 'Media']], ['storage.bucket.create', ['name' => 'me..dia']], ['storage.bucket.create', ['name' => 'media', 'quota' => '5 G']],
+        ['storage.bucket.create', ['name' => '--json']], ['storage.bucket.quota', ['bucket' => 'media', 'quota' => 'lots']], ['storage.key.create', ['name' => 'Uploads']], ['storage.key.show', ['key' => 'uploads --secret']], ['storage.key.show', ['key' => '--secret']],
+        ['storage.allow', ['bucket' => 'media', 'key' => 'uploads', 'scope' => 'admin']], ['storage.lifecycle', ['bucket' => 'media', 'expire_days' => 0]], ['storage.lifecycle', ['bucket' => 'media', 'expire_days' => 3, 'prefix' => '../x y']],
+        ['storage.lifecycle', ['bucket' => 'media', 'expire_days' => 3, 'prefix' => '-x']], ['storage.cors', ['bucket' => 'media', 'origins' => ['javascript:alert(1)']]], ['storage.cors', ['bucket' => 'media', 'origins' => ['off']]],
+        ['storage.cors', ['bucket' => 'media', 'origins' => []]], ['storage.public', ['bucket' => 'media']], ['storage.public', ['bucket' => 'media', 'domain' => 'x.example.com; id']], ['storage.endpoint', ['domain' => 'off']], ['storage.endpoint', ['domain' => '*.example.com']],
+    ];
+    foreach ($tries as [$id, $in]) { $refused += str_starts_with($bad($id, $in), 'CipiApi\Services\CipiOpsInputException') ? 1 : 0; }
+    ok($refused === count($tries), count($tries) . ' values that are not what they should be — a flag, a second command, a quote, a line break, a path, a number out of range, a word that is not on the list: each refused before a command exists (' . $refused . ')');
+    ok(str_starts_with($bad('shield.show', ['name' => 'ghost']), 'CipiApi\Services\CipiOpsNotFoundException: App \'ghost\' not found') && str_starts_with($bad('slowlog.digest', ['app' => 'ghost']), 'CipiApi\Services\CipiOpsNotFoundException'), 'an app that is not there: not found, for a path and for a filter');
+    ok($cmd('shield.show', ['name' => 'shop', 'extra' => '--yes', 'rules' => '{}']) === "shield 'shop' --json", 'a value the operation does not take is not looked at');
+    ok($cmd('shield.apply', ['name' => 'shop', 'rules' => json_decode('{"bots":{},"block":[]}')]) === "shield 'shop' apply '{\"bots\":{},\"block\":[]}'" && $cmd('shield.apply', ['name' => 'shop', 'rules' => '{"bots":{},"block":[]}']) === "shield 'shop' apply '{\"bots\":{},\"block\":[]}'"
+        && $cmd('optimizer.tm.set', ['name' => 'shop', 'lang' => 'en', 'entries' => ["It's" => "C'è"]]) === "optimizer 'shop' tm 'en' set '{\"It'\\''s\":\"C'\\''è\"}'", 'JSON goes as it was sent — {} stays an object, a quote is escaped for the shell');
+
+    // What the allowlist never lets through, whatever makes the command.
+    $never = ['waf uninstall', 'waf uninstall --yes', 'encryption enable --size=10G', 'encryption unlock', 'encryption status', 'encryption passphrase', 'encryption disable --yes', "ssh port '2222' --now", 'ssh port 2222 --now',
+        "ssh port '2222' --minutes=600", 'ssh port confirm', "logs forward syslog 'evil.example.com'", 'logs forward off', "docker add 'x' --compose='/etc'", "docker add 'x' --compose=/srv/app", "docker add 'x' --compose=-", "docker add 'x' --compose=staged2", "docker add 'x' --compose='staged'",
+        "docker add 'x' --git='https://github.com/a/b.git' --compose ../x", 'docker add', 'docker stage', 'docker login', 'docker key ', "docker add 'x' --preset=mailpit --file=/etc/shadow", 'docker presets', 'db pitr off --purge --yes', 'db pitr off --restart --purge', "secscan 'shop' scan --scheduled",
+        "optimizer 'shop' apply --file=/etc/shadow", "optimizer 'shop' preview '/' --file=/root/x", 'analytics geo update --file=/etc/passwd', 'swap status', 'swappiness 10', 'waf failure maybe', 'nginx real-ip off', 'docker', 'ssh port', "ssh port '2222'", 'ssh port 2222 extra', 'ssh port 80', 'ssh port 2222', 'ssh port move 2222 --now', 'ssh port move 2222 --minutes=5', 'ssh port move 80', "ssh port move '2222'", 'ssh port move',
+        'mailer uninstall', 'mailer uninstall --yes', "mailer relay 'smtp.x.com' --user='u' --password='secret'", "mailer relay 'smtp.x.com' --user='u'", "mailer relay 'smtp.x.com' --password-stdin --password='x'", 'mailer', 'mailer online', 'mailer offline',
+        'storage uninstall --purge --yes', 'storage uninstall', "storage export 'media' '/tmp/x.tar.gz'", "storage import 'media' '/etc/passwd'", "storage key show 'uploads' --secret", "storage key show 'uploads' --secret --json",
+        "storage install --data='/etc'", 'storage install --sha256=00', 'storage', 's3 status --json', 'storage installx'];
+    $let = array_values(array_filter($never, fn ($c) => $cli->commandIsPermitted($c)));
+    ok($let === [], 'never run, whatever asks: the WAF removed, a disk\'s key, SSH moved in one step, where the logs go, a Docker project from a file of the server, the bases deleted, a file of the server read' . ($let ? ' — let through: ' . implode(' | ', $let) : ''));
+    ok($cli->commandIsPermitted('ssh list') && $cli->commandIsPermitted("ssh add 'ssh-ed25519 AAAA'") && $cli->commandIsPermitted("ini set 'memory_limit=512M'") && $cli->commandIsPermitted("cache 'shop' cookies add 'x'"), 'what was allowed before still is');
+
+    // Running one.
+    $cli->ran = []; $cli->next = ['output' => "\e[33m[WARN]\e[0m something\n{\"app\":\"shop\",\"waf\":{\"mode\":\"detect\"}}", 'exit_code' => 0, 'success' => true];
+    $r = $ops->run('shield.show', ['name' => 'shop']);
+    ok($r === ['app' => 'shop', 'waf' => ['mode' => 'detect']] && $cli->ran === ["shield 'shop' --json"], 'run: the command\'s JSON, a warning before it left out');
+    $cli->ran = []; $cli->texts = []; $cli->next = ['output' => '{"ok":false,"errors":["web: privileged — never"]}', 'exit_code' => 0, 'success' => true];
+    $yml = "services:\n  web:\n    image: nginx\n    privileged: true\n";
+    $r = $ops->run('docker.stage', ['service' => 'shop', 'compose' => $yml]);
+    ok($r === ['ok' => false, 'errors' => ['web: privileged — never']] && $cli->texts === [$yml] && $cli->ran === ["docker stage 'shop' --json"], 'docker.stage: the compose file to standard input with every line, the reasons it is refused answered as they are');
+    $cli->next = ['output' => "line one\n\e[32m✓\e[0m line two", 'exit_code' => 0, 'success' => true];
+    ok($ops->run('docker.logs', ['service' => 'mail']) === ['output' => "line one\n✓ line two"], 'a text operation answers its text, without colours');
+    $cli->next = ['output' => "[ERROR] The WAF is off for 'shop': cipi shield shop waf detect", 'exit_code' => 1, 'success' => false];
+    ok(str_starts_with((string) thrown(fn () => $ops->run('waf.events', ['name' => 'shop'])), "CipiApi\Services\CipiOpsRefusedException: The WAF is off for 'shop'"), 'the CLI saying no is its own exception (422), with its words');
+    $cli->next = ['output' => 'not json', 'exit_code' => 0, 'success' => true];
+    ok(str_contains((string) thrown(fn () => $ops->run('shield.list', [])), 'did not answer in JSON (Cipi CLI ≥ 6.0.0 required)'), 'an answer that is not JSON: said');
+    $oldOps = new CipiApi\Services\CipiOpsService(new FakeCli, $validator, new FakeVersion('5.34.0'), $jobs);
+    ok(str_contains((string) thrown(fn () => $oldOps->run('shield.list', [])), 'needs Cipi 6.0.0+') && str_contains((string) thrown(fn () => $oldOps->dispatch('shield.harden', ['name' => 'shop'])), 'Shield needs Cipi 6.0.0+'), 'an older core: refused before anything runs or is queued');
+    $cli->texts = []; $cli->next = ['output' => 'saved', 'exit_code' => 0, 'success' => true];
+    $secret = new class($cli, $validator, new FakeVersion('6.0.0')) extends CipiApi\Services\CipiOpsService {};
+    $withInput = new class extends FakeCli { public array $inputs = []; public function runWithInput(string $command, string $input): array { $this->inputs[] = [$command, $input]; return ['output' => 'saved', 'exit_code' => 0, 'success' => true]; } };
+    $opsIn = new CipiApi\Services\CipiOpsService($withInput, $validator, new FakeVersion('6.0.0'));
+    ok($opsIn->run('secscan.wpscan', ['token' => 'abcdefghijklmnop1234']) === ['output' => 'saved'] && $withInput->inputs === [['secscan wpscan-token', 'abcdefghijklmnop1234']] && $withInput->ran === [], 'the WPScan token goes to the command\'s standard input: not on its command line');
+    ok($opsIn->run('mailer.relay', ['host' => 'smtp.relay.example.com', 'user' => 'apikey', 'password' => 'p4ss w0rd!']) === ['output' => 'saved'] && end($withInput->inputs) === ["mailer relay 'smtp.relay.example.com' --user='apikey' --password-stdin", 'p4ss w0rd!'] && $withInput->ran === [],
+        'a relay\'s password goes to the command\'s standard input too — never on its command line, never in a job');
+    $jobs->queued = [];
+    $j = $ops->dispatch('pitr.recover', ['name' => 'shop_db', 'ago' => '15m', 'other' => 'x']);
+    ok($j->type === 'db-pitr-recover' && $jobs->queued === [['db-pitr-recover', "db pitr recover 'shop_db' --ago='15m' --json", ['name' => 'shop_db', 'ago' => '15m']]], 'a job: its type, its command, and the inputs it was given — nothing else');
+    ok(str_starts_with((string) thrown(fn () => $ops->dispatch('shield.show', ['name' => 'shop'])), 'LogicException') && $ops->isJob('shield.apply') && ! $ops->isJob('shield.show'), 'an operation that answers at once is not queued');
+
+    // The routes, the controller, the MCP tools, the documents.
+    $routes = (string) file_get_contents($root . '/routes/api.php');
+    ok(str_contains($routes, "foreach (CipiOps::all() as \$id => \$op) {") && str_contains($routes, "OpsController::class)") && str_contains($routes, "->defaults('op', \$id)") && str_contains($routes, "->middleware('ability:' . \$op['ability'])")
+        && strpos($routes, 'foreach (CipiOps::all()') < strpos($routes, "Route::post('/dbs/{name}/backup'"), 'routes: one for each entry, its ability as middleware, before the routes of a database');
+    $ctl = (string) file_get_contents($root . '/src/Http/Controllers/OpsController.php');
+    ok(str_contains($ctl, '$request->route(\'op\')') && str_contains($ctl, 'CipiOpsNotFoundException $e') && str_contains($ctl, '], 404)') && str_contains($ctl, '], 422)') && str_contains($ctl, '], 503)') && str_contains($ctl, '], 202)')
+        && str_contains($ctl, "if (\$name !== 'op')"), 'the controller: 202 for a job, 404, 422, 503 — and the path wins over the body');
+    $mcp = (string) file_get_contents($root . '/src/Mcp/Servers/CipiServer.php');
+    $tools = array_filter(array_map(fn ($op) => $op['mcp'] ?? null, $all));
+    $missing = array_filter($tools, fn ($t) => ! str_contains($mcp, "        {$t}Tool::class,") || ! str_contains($mcp, "use CipiApi\\Mcp\\Tools\\{$t}Tool;") || ! is_file($root . "/src/Mcp/Tools/{$t}Tool.php"));
+    preg_match_all('/^        \w+::class,$/m', $mcp, $registered); preg_match('/defaultPaginationLength = (\d+)/', $mcp, $pl);
+    ok(count($tools) === 47 && $missing === [] && (int) $pl[1] > count($registered[0]), count($tools) . ' MCP tools, each registered — and the list is longer than the tools are many (' . count($registered[0]) . ' of ' . $pl[1] . ')');
+    $scan = (string) file_get_contents($root . '/src/Mcp/Tools/SecscanScanTool.php');
+    ok(str_contains($scan, "'profile' => ['quick', 'standard', 'deep'],") && ! str_contains($scan, 'pentest_confirmed') && ! str_contains((string) file_get_contents($root . '/src/Mcp/Tools/DockerAddTool.php'), "'env'"), 'an agent is not given the scan that submits forms');
+    $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    $undocumented = [];
+    foreach ($all as $id => $op) { if (! isset($spec['paths'][$op['route'][1]][strtolower($op['route'][0])])) { $undocumented[] = $id; } }
+    $rec = $spec['paths']['/dbs/{name}/pitr/recover']['post'] ?? []; $add = $spec['paths']['/docker/services']['post']['requestBody']['content']['application/json']['schema'] ?? [];
+    $stage = $spec['paths']['/docker/staged/{service}']['put']['requestBody']['content']['application/json']['schema'] ?? [];
+    ok($undocumented === [] && isset($rec['responses']['202']) && str_contains($rec['description'] ?? '', 'Requires `dbs-manage` ability') && ($add['required'] ?? []) === ['name']
+        && ($add['properties']['preset']['enum'] ?? []) === ['mailpit', 'gotenberg', 'rabbitmq', 'mongodb'] && isset($add['properties']['image'], $add['properties']['git'], $add['properties']['staged']) && ! isset($add['properties']['compose'])
+        && str_contains($add['description'] ?? '', 'One of preset, image, git, staged') && ($stage['properties']['compose']['maxLength'] ?? 0) === 262144 && ! isset($spec['paths']['/encryption']['put'], $spec['paths']['/encryption']['post'])
+        && in_array('Security Scanner', array_column($spec['tags'], 'name'), true), 'OpenAPI: every operation has its path; a Docker service is one of a preset, an image, a repository, a staged file; encryption is read');
+    $cl = (string) file_get_contents($root . '/CHANGELOG.md'); $rd = (string) file_get_contents($root . '/README.md');
+    ok(str_contains($cl, count($all) . ' operations') && str_contains($cl, 'Never run, whatever asks') && str_contains($rd, '`SecscanScan`') && str_contains($rd, '/api/dbs/{name}/pitr/recover') && str_contains($rd, 'Never from the API, whatever asks'), 'CHANGELOG and README say it: ' . count($all) . ' operations');
+    $GLOBALS['CFG']['cipi.apps_json'] = $prevApps535;
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);

@@ -36,8 +36,10 @@ use CipiApi\Http\Controllers\GoController;
 use CipiApi\Http\Controllers\RustController;
 use CipiApi\Http\Controllers\PackageController;
 use CipiApi\Http\Controllers\PhpController;
+use CipiApi\Http\Controllers\PhpIniController;
 use CipiApi\Http\Controllers\NginxController;
 use CipiApi\Http\Controllers\ObjectCacheController;
+use CipiApi\Http\Controllers\OpsController;
 use CipiApi\Http\Controllers\PageCacheController;
 use CipiApi\Http\Controllers\PreviewController;
 use CipiApi\Http\Controllers\ProxyController;
@@ -57,10 +59,21 @@ use CipiApi\Http\Controllers\YmlController;
 use CipiApi\Http\Controllers\ZtController;
 use CipiApi\Http\Controllers\SyncController;
 use CipiApi\Http\Controllers\ZtMeshController;
+use CipiApi\Services\CipiOps;
 use Illuminate\Support\Facades\Route;
 
 // cipi.audit first: what the allowlist or the token refuses is recorded too.
 Route::prefix('api')->middleware(['cipi.audit', 'cipi.ip', 'auth:sanctum'])->group(function () {
+    // Cipi 6 (Cipi CLI ≥ 6.0.0): Shield and the WAF, the Security Scanner, the balancer, the
+    // Optimizer, traffic and analytics, point-in-time recovery, the slow query log, WordPress,
+    // Docker services, swap, the SSH port, the visitor's address behind a proxy. One table —
+    // CipiOps — names each route, its ability, the command it runs and what each value may be;
+    // one controller runs them. Registered first: /dbs/pitr and /dbs/slowlog are not databases.
+    foreach (CipiOps::all() as $id => $op) {
+        Route::match([$op['route'][0]], $op['route'][1], OpsController::class)
+            ->defaults('op', $id)->name('cipi.ops.' . $id)->middleware('ability:' . $op['ability']);
+    }
+
     // Apps
     Route::get('/apps', [AppController::class, 'list'])->middleware('ability:apps-view');
     Route::get('/apps/{name}', [AppController::class, 'show'])->middleware('ability:apps-view');
@@ -104,6 +117,12 @@ Route::prefix('api')->middleware(['cipi.audit', 'cipi.ip', 'auth:sanctum'])->gro
     // No route takes one off: `cipi ini disable remove` is the server's shell only.
     Route::get('/apps/{name}/disable-functions', [AppDisableFunctionsController::class, 'show'])->middleware('ability:apps-view');
     Route::post('/apps/{name}/disable-functions', [AppDisableFunctionsController::class, 'add'])->middleware('ability:apps-edit');
+
+    // PHP settings of one app (Cipi CLI ≥ 6.0.0): GET sync; PUT sets, DELETE takes back (async jobs:
+    // the app's PHP-FPM restarts). What can be written is the catalog of `cipi ini keys`.
+    Route::get('/apps/{name}/ini', [PhpIniController::class, 'app'])->middleware('ability:apps-view');
+    Route::put('/apps/{name}/ini', [PhpIniController::class, 'appSet'])->middleware('ability:apps-edit');
+    Route::delete('/apps/{name}/ini', [PhpIniController::class, 'appUnset'])->middleware('ability:apps-edit');
     // What the release of an app is made of (Cipi CLI ≥ 5.29.0): CycloneDX, SPDX or a summary. Read-only.
     Route::get('/apps/{name}/sbom', [AppSbomController::class, 'show'])->middleware('ability:apps-view');
     Route::get('/apps/{name}/basicauth', [BasicAuthController::class, 'status'])->middleware('ability:apps-basicauth');
@@ -180,6 +199,7 @@ Route::prefix('api')->middleware(['cipi.audit', 'cipi.ip', 'auth:sanctum'])->gro
     Route::get('/apps/{name}/cache', [PageCacheController::class, 'show'])->middleware('ability:nginx-view');
     Route::put('/apps/{name}/cache', [PageCacheController::class, 'update'])->middleware('ability:nginx-manage');
     Route::put('/apps/{name}/cache/exclude', [PageCacheController::class, 'exclude'])->middleware('ability:nginx-manage');
+    Route::put('/apps/{name}/cache/cookies', [PageCacheController::class, 'cookies'])->middleware('ability:nginx-manage');
     Route::post('/apps/{name}/cache/clear', [PageCacheController::class, 'clear'])->middleware('ability:nginx-manage');
     Route::post('/apps/{name}/cache/purge', [PageCacheController::class, 'purge'])->middleware('ability:nginx-manage');
 
@@ -296,6 +316,13 @@ Route::prefix('api')->middleware(['cipi.audit', 'cipi.ip', 'auth:sanctum'])->gro
     // PHP versions (Cipi CLI ≥ 5.0.6)
     Route::get('/php', [PhpController::class, 'list'])->middleware('ability:php-view');
     Route::post('/php/install', [PhpController::class, 'install'])->middleware('ability:php-manage');
+
+    // PHP settings of the server (Cipi CLI ≥ 6.0.0), for every PHP installed, FPM and CLI. No route
+    // for `cipi ini reset`: that is the server's shell.
+    Route::get('/php/ini', [PhpIniController::class, 'server'])->middleware('ability:php-view');
+    Route::get('/php/ini/keys', [PhpIniController::class, 'keys'])->middleware('ability:php-view');
+    Route::put('/php/ini', [PhpIniController::class, 'serverSet'])->middleware('ability:php-manage');
+    Route::delete('/php/ini', [PhpIniController::class, 'serverUnset'])->middleware('ability:php-manage');
     // FrankenPHP builds of Octane apps (Cipi CLI ≥ 5.10.0): GET sync, upgrade async job
     Route::get('/frankenphp', [FrankenPhpController::class, 'status'])->middleware('ability:php-view');
     Route::post('/frankenphp/upgrade', [FrankenPhpController::class, 'upgrade'])->middleware('ability:php-manage');
