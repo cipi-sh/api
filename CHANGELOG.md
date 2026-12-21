@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.63.2] - 2026-12-21
+
+### Fixed
+
+- **"This server runs an unknown Cipi version" on a server that runs Cipi 6.0.1** (cipi-sh/cipi#651): the Balancers, and every section that needs a version of Cipi, answered 503. The API reads `/etc/cipi/version`; written with a umask stricter than 022 it was root's alone, and the fallback — `cipi version` without sudo — never answers: the binary is root's alone too. When the file cannot be read, the API now asks Cipi through the panel's sudoers: `sudo -n cipi version` (allowed from Cipi 6.0.2), then `sudo -n cipi status`, allowed long before, which prints it among the rest. Found once per request, for every service that asks.
+- When it still cannot tell, it says why: "the API could not read which Cipi this server runs (/etc/cipi/version is not readable by it). Run: sudo cipi self-update (6.0.2+ makes it readable), or: sudo chmod 644 /etc/cipi/version" — not "an unknown Cipi version", which is kept for a server without the file.
+
+### Tests
+
+- `tests/standalone.php` (1268): the file when it can be read; `sudo cipi version`; `sudo cipi status`, its colours and all, where `cipi version` is not allowed; found once per request; the message when nothing answers, when there is no file, and for an older Cipi.
+
 ## [1.63.1] - 2026-12-21
 
 ### Fixed
