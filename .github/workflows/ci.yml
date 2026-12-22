@@ -1,0 +1,88 @@
+# The checks of every pull request, and of main after each merge.
+#
+# The job "ci" is the required check of main: it passes only when every other
+# job of this workflow passed, so the branch protection names one job and a
+# new job here is required as soon as it is added to its "needs".
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A new push to a pull request makes the run of the previous one useless;
+  # every merge into main is checked to the end.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    name: PHP ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # composer.json requires "php": "^8.3"; servers run the API on
+        # 8.3 to 8.6.
+        php: ['8.3', '8.4', '8.5', '8.6']
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mbstring
+          coverage: none
+
+      # The tests load only part of src/: a file they never require could
+      # still stop a server with a parse error. Deprecations are printed, and
+      # fail nothing.
+      - name: Every PHP file parses
+        run: |
+          status=0
+          count=0
+          while IFS= read -r -d '' f; do
+            count=$((count + 1))
+            out="$(php -l "$f" 2>&1)" || status=1
+            printf '%s\n' "$out" | grep -v '^No syntax errors detected in ' || true
+          done < <(find . -name '*.php' -not -path './vendor/*' -not -path './.git/*' -print0 | sort -z)
+          echo "${count} PHP files checked"
+          exit "$status"
+
+      # No vendor/: stand-ins for the few Laravel pieces the services touch.
+      - name: Standalone tests
+        run: php tests/standalone.php
+
+  changelog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      # The release workflow tags what CHANGELOG.md says: its format is
+      # checked here, before the merge, not when the tag is due.
+      - name: CHANGELOG.md is in order
+        run: python3 .github/scripts/changelog.py check
+
+  ci:
+    if: always()
+    needs: [tests, changelog]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: ${RESULTS}"
+          for r in $RESULTS; do
+            [ "$r" = success ] || { echo "::error::a job ended with: $r"; exit 1; }
+          done
