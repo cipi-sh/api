@@ -36,6 +36,7 @@ use CipiApi\Http\Controllers\NodeController;
 use CipiApi\Http\Controllers\GoController;
 use CipiApi\Http\Controllers\RustController;
 use CipiApi\Http\Controllers\PackageController;
+use CipiApi\Http\Controllers\PanelAccessController;
 use CipiApi\Http\Controllers\PhpController;
 use CipiApi\Http\Controllers\PhpIniController;
 use CipiApi\Http\Controllers\NginxController;
@@ -303,13 +304,13 @@ Route::prefix('api')->middleware(['cipi.audit', 'cipi.ip', 'auth:sanctum'])->gro
     Route::post('/backups/destinations/test', [BackupController::class, 'testDestinations'])->middleware('ability:backups-manage');
     Route::get('/self-update/policy', [SelfUpdateController::class, 'show'])->middleware('ability:updates-view');
     Route::put('/self-update/policy', [SelfUpdateController::class, 'update'])->middleware('ability:updates-manage');
-    Route::post('/backups/destinations', [BackupController::class, 'createDestination'])->middleware('ability:backups-manage');
-    Route::put('/backups/destinations/{name}', [BackupController::class, 'updateDestination'])->middleware('ability:backups-manage');
+    Route::post('/backups/destinations', [BackupController::class, 'createDestination'])->middleware('ability:backups-manage')->middleware('cipi.access:backup-destination');
+    Route::put('/backups/destinations/{name}', [BackupController::class, 'updateDestination'])->middleware('ability:backups-manage')->middleware('cipi.access:backup-destination');
     Route::get('/backups/destinations/{name}/key', [BackupController::class, 'destinationKey'])->middleware('ability:backups-view');
-    Route::delete('/backups/destinations/{name}', [BackupController::class, 'deleteDestination'])->middleware('ability:backups-manage');
+    Route::delete('/backups/destinations/{name}', [BackupController::class, 'deleteDestination'])->middleware('ability:backups-manage')->middleware('cipi.access:backup-destination');
     // Backups set up from the panel (Cipi ≥ 5.19.0): the default bucket, the key, the retention now.
     Route::put('/backups/config', [BackupController::class, 'configure'])->middleware('ability:backups-manage');
-    Route::get('/backups/key', [BackupController::class, 'key'])->middleware('ability:backups-manage');
+    Route::get('/backups/key', [BackupController::class, 'key'])->middleware('ability:backups-manage')->middleware('cipi.access:backup-key');
     Route::post('/backups/key/rotate', [BackupController::class, 'rotateKey'])->middleware('ability:backups-manage');
     Route::post('/backups/prune', [BackupController::class, 'prune'])->middleware('ability:backups-manage');
     Route::post('/backups/profiles', [BackupController::class, 'createProfile'])->middleware('ability:backups-manage');
@@ -339,7 +340,7 @@ Route::prefix('api')->middleware(['cipi.audit', 'cipi.ip', 'auth:sanctum'])->gro
 
     // SSH keys — cipi user (Cipi CLI ≥ 5.0.6)
     Route::get('/ssh/keys', [SshController::class, 'list'])->middleware('ability:ssh-view');
-    Route::post('/ssh/keys', [SshController::class, 'add'])->middleware('ability:ssh-manage');
+    Route::post('/ssh/keys', [SshController::class, 'add'])->middleware('ability:ssh-manage')->middleware('cipi.access:ssh-add');
     Route::delete('/ssh/keys/{n}', [SshController::class, 'remove'])->middleware('ability:ssh-manage')
         ->where('n', '[0-9]+');
 
@@ -443,18 +444,18 @@ Route::prefix('api')->middleware(['cipi.audit', 'cipi.ip', 'auth:sanctum'])->gro
     // network (Tailscale, NetBird; Cipi CLI ≥ 5.18.0) is joined, left and locked
     // from here too. Synchronous: a join carries a key.
     Route::get('/zt', [ZtController::class, 'status'])->middleware('ability:zt-view');
-    Route::post('/zt/mesh', [ZtMeshController::class, 'join'])->middleware('ability:zt-manage');
+    Route::post('/zt/mesh', [ZtMeshController::class, 'join'])->middleware('ability:zt-manage')->middleware('cipi.access:mesh-join');
     Route::delete('/zt/mesh', [ZtMeshController::class, 'leave'])->middleware('ability:zt-manage');
     Route::post('/zt/mesh/lock', [ZtMeshController::class, 'lock'])->middleware('ability:zt-manage');
     Route::delete('/zt/mesh/lock', [ZtMeshController::class, 'unlock'])->middleware('ability:zt-manage');
-    Route::put('/zt/mesh/ssh', [ZtMeshController::class, 'ssh'])->middleware('ability:zt-manage');
+    Route::put('/zt/mesh/ssh', [ZtMeshController::class, 'ssh'])->middleware('ability:zt-manage')->middleware('cipi.access:mesh-ssh,enabled');
 
     // Moving apps to another server (cipi sync, Cipi ≥ 5.18.0). As strong as ssh-manage.
     Route::get('/sync/key', [SyncController::class, 'key'])->middleware('ability:sync-manage');
     Route::post('/sync/check', [SyncController::class, 'check'])->middleware('ability:sync-manage');
-    Route::post('/sync/trust', [SyncController::class, 'trust'])->middleware('ability:sync-manage');
+    Route::post('/sync/trust', [SyncController::class, 'trust'])->middleware('ability:sync-manage')->middleware('cipi.access:sync-trust');
     Route::delete('/sync/trust', [SyncController::class, 'untrust'])->middleware('ability:sync-manage');
-    Route::post('/sync/push', [SyncController::class, 'push'])->middleware('ability:sync-manage');
+    Route::post('/sync/push', [SyncController::class, 'push'])->middleware('ability:sync-manage')->middleware('cipi.access:sync-push');
 
     // Disk usage — the server, every app, every database (Cipi CLI ≥ 5.5.0 + API sudoers ≥ 5.5.2)
     Route::get('/disk', [DiskController::class, 'usage'])->middleware('ability:disk-view');
@@ -505,6 +506,13 @@ Route::prefix('api')->middleware(['cipi.audit', 'cipi.ip', 'auth:sanctum'])->gro
     Route::post('/apps/{name}/serverless/env/sync', [ServerlessController::class, 'envSync'])->middleware('ability:serverless-manage');
     Route::post('/apps/{name}/serverless/cutover', [ServerlessController::class, 'cutover'])->middleware('ability:serverless-manage');
     Route::post('/apps/{name}/serverless/failback', [ServerlessController::class, 'failback'])->middleware('ability:serverless-manage');
+
+    // May the panel give access to the server (Cipi CLI ≥ 6.1.0)? Read here, changed on the server only:
+    // sudo cipi api access-commands on|off. Off, the routes with `cipi.access` answer 403 with the command
+    // to run there, and so do the update policy, the backups' bucket and the IP whitelist when what is
+    // asked makes them less strict (the core tells). Any ability that reads one of those reads this.
+    Route::get('/access-commands', [PanelAccessController::class, 'show'])
+        ->middleware('ability:status-view,ssh-view,ssh-manage,sync-manage,zt-view,zt-manage,backups-view,backups-manage,updates-view,ip-whitelist-view');
 
     // API client IP whitelist (Cipi CLI ≥ 5.0.8) — default * = allow all
     Route::get('/ip-whitelist', [IpWhitelistController::class, 'show'])->middleware('ability:ip-whitelist-view');

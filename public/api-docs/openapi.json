@@ -6146,7 +6146,7 @@
                     "Sync"
                 ],
                 "summary": "Trust another server's sync key",
-                "description": "`data.changed` says whether this call added the key (false: it was trusted already). Adds the key to the authorized keys of this server's `cipi` user (`cipi sync trust --key=`): the server it belongs to can then push apps here — and sign in here as `cipi`, which is why `sync-manage` is as strong as `ssh-manage`. One line: a type, the key, at most a comment; anything else is a `422`.",
+                "description": "`data.changed` says whether this call added the key (false: it was trusted already). Adds the key to the authorized keys of this server's `cipi` user (`cipi sync trust --key=`): the server it belongs to can then push apps here — and sign in here as `cipi`, which is why `sync-manage` is as strong as `ssh-manage`. One line: a type, the key, at most a comment; anything else is a `422`. Gives access to the server: `403` with `code: access_commands_off` and the `command` to run there while `cipi api access-commands` is off (Cipi CLI ≥ 6.1.0).",
                 "requestBody": {
                     "required": true,
                     "content": {
@@ -6246,7 +6246,7 @@
                     "Sync"
                 ],
                 "summary": "Move apps to another server",
-                "description": "Queues `cipi sync push … --import --auto-passphrase` (job type `sync-push`, read with `sync-manage`, up to two hours): this server exports the apps — settings, `.env`, deploy recipe, and with `with_db` / `with_storage` their databases and `shared/storage` — into an archive, encrypts it, sends it over SSH and has the target import it. Apps that exist on the target are updated, the others created. **The archive's passphrase is made by the source for this one transfer and handed to the target's import over SSH; no field takes one and none is returned.** The target must trust this server's key (`GET /sync/key` here, `POST /sync/trust` there) and run Cipi 5.18.0+. `apps` left out or empty: every app. The apps stay on this server: nothing is deleted or stopped here.",
+                "description": "Queues `cipi sync push … --import --auto-passphrase` (job type `sync-push`, read with `sync-manage`, up to two hours): this server exports the apps — settings, `.env`, deploy recipe, and with `with_db` / `with_storage` their databases and `shared/storage` — into an archive, encrypts it, sends it over SSH and has the target import it. Apps that exist on the target are updated, the others created. **The archive's passphrase is made by the source for this one transfer and handed to the target's import over SSH; no field takes one and none is returned.** The target must trust this server's key (`GET /sync/key` here, `POST /sync/trust` there) and run Cipi 5.18.0+. `apps` left out or empty: every app. The apps stay on this server: nothing is deleted or stopped here. Gives access to the server: `403` with `code: access_commands_off` and the `command` to run there while `cipi api access-commands` is off (Cipi CLI ≥ 6.1.0).",
                 "requestBody": {
                     "required": true,
                     "content": {
@@ -6298,7 +6298,7 @@
                     "Zero Trust"
                 ],
                 "summary": "Join a mesh network (Tailscale or NetBird)",
-                "description": "`cipi zt tailscale|netbird enable`: the client is installed from its vendor's package repository, the server signs in with the key, and the mesh interface is let through UFW. Nothing is closed: SSH and 80/443 stay as they were until `POST /zt/mesh/lock`. A server is on one mesh at a time; Cloudflare Tunnel may be on beside it. Without `key`, a client that is already installed and connected is taken as it is. The key is a flag of the command, never queued and never returned. It can take a minute or two. Synchronous. Answers with Zero Trust as it is after the change (`data`, the same as `GET /zt`) and what the CLI said (`message`). Requires `zt-manage` and Cipi 5.18.0+.",
+                "description": "`cipi zt tailscale|netbird enable`: the client is installed from its vendor's package repository, the server signs in with the key, and the mesh interface is let through UFW. Nothing is closed: SSH and 80/443 stay as they were until `POST /zt/mesh/lock`. A server is on one mesh at a time; Cloudflare Tunnel may be on beside it. Without `key`, a client that is already installed and connected is taken as it is. The key is a flag of the command, never queued and never returned. It can take a minute or two. Synchronous. Answers with Zero Trust as it is after the change (`data`, the same as `GET /zt`) and what the CLI said (`message`). Requires `zt-manage` and Cipi 5.18.0+. Gives access to the server: `403` with `code: access_commands_off` and the `command` to run there while `cipi api access-commands` is off (Cipi CLI ≥ 6.1.0).",
                 "operationId": "ztMeshJoin",
                 "requestBody": {
                     "required": true,
@@ -6516,7 +6516,7 @@
                     "Zero Trust"
                 ],
                 "summary": "Tailscale SSH on or off",
-                "description": "`cipi zt tailscale ssh enable|disable`: tailscaled answers port 22 of the tailnet address and lets in whom the tailnet's policy says, without the server's keys. Tailscale only: over NetBird, SSH is OpenSSH. Synchronous. Answers with Zero Trust as it is after the change (`data`, the same as `GET /zt`) and what the CLI said (`message`). Requires `zt-manage` and Cipi 5.18.0+.",
+                "description": "`cipi zt tailscale ssh enable|disable`: tailscaled answers port 22 of the tailnet address and lets in whom the tailnet's policy says, without the server's keys. Tailscale only: over NetBird, SSH is OpenSSH. Synchronous. Answers with Zero Trust as it is after the change (`data`, the same as `GET /zt`) and what the CLI said (`message`). Requires `zt-manage` and Cipi 5.18.0+. Turned on, it gives access to the server: `403` with `code: access_commands_off` and the `command` to run there while `cipi api access-commands` is off (Cipi CLI ≥ 6.1.0).",
                 "operationId": "ztMeshSsh",
                 "requestBody": {
                     "required": true,
@@ -7065,6 +7065,57 @@
                 }
             }
         },
+        "/access-commands": {
+            "get": {
+                "tags": [
+                    "Server"
+                ],
+                "summary": "May the panel give access to the server",
+                "description": "Whether the panel may run the commands that give access to the server: an SSH key of the `cipi` user, an app sent to another server, a mesh network joined, a backup destination, the backup key. Changed on the server only: `sudo cipi api access-commands on|off`. `supported` is false on a core older than 6.1.0, where they always work; `chosen` is false after the update until somebody says on or off. Any of these abilities: `status-view`, `ssh-view`, `ssh-manage`, `sync-manage`, `zt-view`, `zt-manage`, `backups-view`, `backups-manage`, `updates-view`, `ip-whitelist-view`.",
+                "operationId": "accessCommandsShow",
+                "responses": {
+                    "200": {
+                        "description": "The switch as it is",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "supported": {
+                                                    "type": "boolean",
+                                                    "example": true
+                                                },
+                                                "enabled": {
+                                                    "type": "boolean",
+                                                    "example": false
+                                                },
+                                                "chosen": {
+                                                    "type": "boolean",
+                                                    "example": true
+                                                },
+                                                "change": {
+                                                    "type": "string",
+                                                    "example": "sudo cipi api access-commands on|off"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    }
+                }
+            }
+        },
         "/ip-whitelist": {
             "get": {
                 "tags": [
@@ -7097,7 +7148,7 @@
                     "Server"
                 ],
                 "summary": "Replace API IP whitelist",
-                "description": "Replace the whitelist with `entries` (`*` or IPs/CIDRs). When restricting, the caller IP is auto-added unless `ensure_client_ip` is false. Requires `ip-whitelist-manage`.",
+                "description": "Replace the whitelist with `entries` (`*` or IPs/CIDRs). When restricting, the caller IP is auto-added unless `ensure_client_ip` is false. Requires `ip-whitelist-manage`. Letting an address in gives access to the server: `403` with `code: access_commands_off` while `cipi api access-commands` is off (Cipi CLI ≥ 6.1.0).",
                 "operationId": "ipWhitelistUpdate",
                 "requestBody": {
                     "required": true,
@@ -7136,7 +7187,7 @@
                     "Server"
                 ],
                 "summary": "Add IP to whitelist",
-                "description": "Add one IP or CIDR. Switching from `*` starts restricted mode. Requires `ip-whitelist-manage`.",
+                "description": "Add one IP or CIDR. Switching from `*` starts restricted mode. Requires `ip-whitelist-manage`. Letting an address in gives access to the server: `403` with `code: access_commands_off` while `cipi api access-commands` is off (Cipi CLI ≥ 6.1.0).",
                 "operationId": "ipWhitelistAdd",
                 "requestBody": {
                     "required": true,
@@ -7216,7 +7267,7 @@
                     "Server"
                 ],
                 "summary": "Allow all client IPs",
-                "description": "Reset whitelist to `*`. Requires `ip-whitelist-manage`. Escape hatch if you locked yourself out via API \u2014 prefer `cipi api ip-whitelist allow-all` on the host.",
+                "description": "Reset whitelist to `*`. Requires `ip-whitelist-manage`. Escape hatch if you locked yourself out via API \u2014 prefer `cipi api ip-whitelist allow-all` on the host. Letting everyone in gives access to the server: `403` with `code: access_commands_off` while `cipi api access-commands` is off (Cipi CLI ≥ 6.1.0).",
                 "operationId": "ipWhitelistAllowAll",
                 "responses": {
                     "200": {
@@ -7869,7 +7920,7 @@
                     "Backups"
                 ],
                 "summary": "Add a backup destination: an SFTP server or an S3 bucket",
-                "description": "`type: \"sftp\"` (default) — `cipi backup destination add <name> --type=sftp`: a server reached over SSH — a VPS with a backup user, a Hetzner Storage Box (port 23), a NAS. Cipi makes a key of its own for it on the server; the answer has its public half, to install on the remote (`authorized_keys`, or `ssh-copy-id -s` for a Storage Box), then `POST /backups/destinations/test`. No password is sent or stored. Cipi CLI >= 5.18.0.\n\n`type: \"s3\"` — an S3-compatible bucket: `bucket`, `key`, `secret`, `region`, `endpoint`. The bucket is reached with those keys before anything is saved (422 with the provider's words otherwise). The secret key goes to the CLI on its standard input (`--secret-stdin`): never on a command line, never in a job, never answered. Cipi CLI >= 5.19.0.\n\nS3 buckets and SFTP servers are on a par: any `name` but `local` (this server); `s3` is an S3 bucket's name only (Cipi CLI >= 5.19.1). `profiles`: the profiles sent there too (Cipi CLI >= 5.19.1).\n\nRequires `backups-manage`.",
+                "description": "`type: \"sftp\"` (default) — `cipi backup destination add <name> --type=sftp`: a server reached over SSH — a VPS with a backup user, a Hetzner Storage Box (port 23), a NAS. Cipi makes a key of its own for it on the server; the answer has its public half, to install on the remote (`authorized_keys`, or `ssh-copy-id -s` for a Storage Box), then `POST /backups/destinations/test`. No password is sent or stored. Cipi CLI >= 5.18.0.\n\n`type: \"s3\"` — an S3-compatible bucket: `bucket`, `key`, `secret`, `region`, `endpoint`. The bucket is reached with those keys before anything is saved (422 with the provider's words otherwise). The secret key goes to the CLI on its standard input (`--secret-stdin`): never on a command line, never in a job, never answered. Cipi CLI >= 5.19.0.\n\nS3 buckets and SFTP servers are on a par: any `name` but `local` (this server); `s3` is an S3 bucket's name only (Cipi CLI >= 5.19.1). `profiles`: the profiles sent there too (Cipi CLI >= 5.19.1).\n\nRequires `backups-manage`. Gives access to the server: `403` with `code: access_commands_off` and the `command` to run there while `cipi api access-commands` is off (Cipi CLI ≥ 6.1.0).",
                 "operationId": "backupDestinationCreate",
                 "requestBody": {
                     "required": true,
@@ -8020,7 +8071,7 @@
                     "Backups"
                 ],
                 "summary": "Change a backup destination (SFTP or S3)",
-                "description": "What is given changes, the rest stays; `new_key: true` makes a new key (install its public half again). Requires `backups-manage` and Cipi CLI >= 5.18.0.\n\nS3 (Cipi CLI >= 5.19.0): `bucket`, `key`, `secret` (kept when left out; on the CLI's standard input when given), `region`, `endpoint` (`none`: back to AWS) — the bucket named `s3` too (Cipi CLI >= 5.19.1). `profiles`: the profiles sent there too (5.19.1).",
+                "description": "What is given changes, the rest stays; `new_key: true` makes a new key (install its public half again). Requires `backups-manage` and Cipi CLI >= 5.18.0.\n\nS3 (Cipi CLI >= 5.19.0): `bucket`, `key`, `secret` (kept when left out; on the CLI's standard input when given), `region`, `endpoint` (`none`: back to AWS) — the bucket named `s3` too (Cipi CLI >= 5.19.1). `profiles`: the profiles sent there too (5.19.1). Gives access to the server: `403` with `code: access_commands_off` and the `command` to run there while `cipi api access-commands` is off (Cipi CLI ≥ 6.1.0).",
                 "operationId": "backupDestinationUpdate",
                 "parameters": [
                     {
@@ -8165,7 +8216,7 @@
                     "Backups"
                 ],
                 "summary": "Remove a backup destination (SFTP, or S3 from Cipi 5.19.0)",
-                "description": "`cipi backup destination remove`: refused while a profile writes to it. The archives on it stay where they are, and Cipi stops pruning them; an SFTP destination's key is deleted on the server. Requires `backups-manage` and Cipi CLI >= 5.18.0 (an S3 bucket: 5.19.0; the one named `s3`: 5.19.1).",
+                "description": "`cipi backup destination remove`: refused while a profile writes to it. The archives on it stay where they are, and Cipi stops pruning them; an SFTP destination's key is deleted on the server. Requires `backups-manage` and Cipi CLI >= 5.18.0 (an S3 bucket: 5.19.0; the one named `s3`: 5.19.1). Gives access to the server: `403` with `code: access_commands_off` and the `command` to run there while `cipi api access-commands` is off (Cipi CLI ≥ 6.1.0).",
                 "operationId": "backupDestinationDelete",
                 "parameters": [
                     {
@@ -8243,7 +8294,7 @@
                     "Backups"
                 ],
                 "summary": "Set up backups on the server: the local folder and the nightly profile",
-                "description": "`cipi backup configure`: backups on the server — the local folder and the nightly profile `default` (every app and database, kept there). S3 buckets and SFTP servers are then added on a par, as destinations (`POST /backups/destinations`). No body. The local and temp folders are set on the server. Synchronous; the answer is the backup status after it. Requires `backups-manage` and Cipi CLI >= 5.19.0.",
+                "description": "`cipi backup configure`: backups on the server — the local folder and the nightly profile `default` (every app and database, kept there). S3 buckets and SFTP servers are then added on a par, as destinations (`POST /backups/destinations`). No body. The local and temp folders are set on the server. Synchronous; the answer is the backup status after it. Requires `backups-manage` and Cipi CLI >= 5.19.0. A bucket gives access to the server: `403` with `code: access_commands_off` while `cipi api access-commands` is off (Cipi CLI ≥ 6.1.0).",
                 "operationId": "backupConfigure",
                 "responses": {
                     "200": {
@@ -8264,7 +8315,7 @@
                     "Backups"
                 ],
                 "summary": "The backup encryption key, to keep off the server",
-                "description": "`cipi backup key show --raw`. Shown once: the server logs it and notifies (`credentials_show`); the API keeps nothing. Requires `backups-manage` and Cipi CLI >= 5.19.0.",
+                "description": "`cipi backup key show --raw`. Shown once: the server logs it and notifies (`credentials_show`); the API keeps nothing. Requires `backups-manage` and Cipi CLI >= 5.19.0. Gives access to the server: `403` with `code: access_commands_off` and the `command` to run there while `cipi api access-commands` is off (Cipi CLI ≥ 6.1.0).",
                 "operationId": "backupKey",
                 "responses": {
                     "200": {
@@ -8368,7 +8419,7 @@
                     "Server"
                 ],
                 "summary": "Set how the server updates Cipi",
-                "description": "`verify` on or off; `delay_hours` 0 (none) to 168. Turning `verify` on the first time trusts the keys shipped with the release, and takes `fingerprint` — one of theirs, as the person compared it with the one published at cipi.sh. Starting an update is not here: it stays the server's. Requires `updates-manage` and Cipi CLI >= 5.18.0.",
+                "description": "`verify` on or off; `delay_hours` 0 (none) to 168. Turning `verify` on the first time trusts the keys shipped with the release, and takes `fingerprint` — one of theirs, as the person compared it with the one published at cipi.sh. Starting an update is not here: it stays the server's. Requires `updates-manage` and Cipi CLI >= 5.18.0. Making it less strict gives access to the server: `403` with `code: access_commands_off` while `cipi api access-commands` is off (Cipi CLI ≥ 6.1.0).",
                 "operationId": "selfUpdatePolicyUpdate",
                 "requestBody": {
                     "required": true,

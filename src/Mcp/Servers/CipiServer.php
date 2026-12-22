@@ -102,6 +102,7 @@ use CipiApi\Mcp\Tools\DbPasswordTool;
 use CipiApi\Mcp\Tools\DbRestoreTool;
 use CipiApi\Mcp\Tools\DbUninstallPlanTool;
 use CipiApi\Mcp\Tools\DbUninstallTool;
+use CipiApi\Mcp\Tools\AccessCommandsShowTool;
 use CipiApi\Mcp\Tools\IpWhitelistShowTool;
 use CipiApi\Mcp\Tools\JobShowTool;
 use CipiApi\Mcp\Tools\FrankenPhpStatusTool;
@@ -328,6 +329,7 @@ class CipiServer extends Server
         ObjectCacheShowTool::class,
         ValkeyListTool::class,
         IpWhitelistShowTool::class,
+        AccessCommandsShowTool::class,
         // Cipi 6 (Cipi CLI ≥ 6.0.0): one operation of CipiOps each.
         ShieldListTool::class,
         ShieldShowTool::class,
