@@ -3,6 +3,7 @@
 namespace CipiApi\Console\Commands;
 
 use App\Models\User;
+use CipiApi\Services\CipiNamedAbility;
 use Illuminate\Console\Command;
 
 class CipiTokenList extends Command
@@ -30,7 +31,8 @@ class CipiTokenList extends Command
         foreach ($tokens as $token) {
             $abilities = $token->abilities ? implode(', ', $token->abilities) : 'none';
             if (in_array('*', (array) $token->abilities, true)) {
-                $abilities = '* (full access)';
+                // What it holds beside it says something only when full access does not cover it.
+                $abilities = implode(', ', ['* (full access)', ...array_intersect(CipiNamedAbility::all(), (array) $token->abilities)]);
             }
             $expires = $token->expires_at ? $token->expires_at->format('Y-m-d') : 'never';
             $this->line(sprintf('  %-20s %-50s %s', $token->name, $abilities, $expires));
