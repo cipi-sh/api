@@ -4,6 +4,7 @@ return [
     'apps_json' => env('CIPI_APPS_JSON', '/etc/cipi/apps.json'),
 
     // Client IP allowlist for API + MCP (Cipi CLI ≥ 5.0.8). "*" or missing file = allow all.
+    'panel_access_file' => '/etc/cipi/panel-access',
     'ip_whitelist_file' => env('CIPI_API_IP_WHITELIST', '/etc/cipi/api-ip-whitelist'),
 
     // Installable / assignable PHP versions (Cipi CLI ≥ 4.5.4 — Deployer 8 requires ≥ 8.3).

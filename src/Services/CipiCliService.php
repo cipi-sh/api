@@ -2,6 +2,8 @@
 
 namespace CipiApi\Services;
 
+use CipiApi\Exceptions\AccessCommandsOffException;
+
 class CipiCliService
 {
     /**
@@ -454,6 +456,9 @@ class CipiCliService
 
         $output = [];
         exec($this->shellLine($command), $output, $exitCode);
+        if ($exitCode !== 0) {
+            AccessCommandsOffException::throwIfSaid(implode("\n", $output));
+        }
 
         return [
             'output' => implode("\n", $output),
@@ -481,11 +486,15 @@ class CipiCliService
         if (! is_resource($process)) {
             return ['output' => 'The CLI could not be started', 'exit_code' => 1, 'success' => false];
         }
-        fwrite($pipes[0], str_replace(["\r", "\n"], '', $input) . "\n");
-        fclose($pipes[0]);
+        // Quiet: a command that refuses before it reads has closed its end.
+        @fwrite($pipes[0], str_replace(["\r", "\n"], '', $input) . "\n");
+        @fclose($pipes[0]);
         $buffer = (string) stream_get_contents($pipes[1]);
         fclose($pipes[1]);
         $exitCode = proc_close($process);
+        if ($exitCode !== 0) {
+            AccessCommandsOffException::throwIfSaid($buffer);
+        }
 
         return ['output' => self::asExec($buffer), 'exit_code' => $exitCode, 'success' => $exitCode === 0];
     }

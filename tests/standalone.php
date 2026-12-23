@@ -51,6 +51,7 @@ namespace {
     function config(string $k, mixed $d = null): mixed { return $GLOBALS['CFG'][$k] ?? $d; }
     function env(string $k, mixed $d = null): mixed { return $d; }
     $src = ($argv[1] ?? dirname(__DIR__)) . '/src/Services/';
+    require dirname($src) . '/Exceptions/AccessCommandsOffException.php';
     foreach (['CipiCliService', 'CipiVersionService', 'CipiValidationService', 'CipiDbUploadService', 'CipiBackupCliService', 'CipiDeployHistoryCliService', 'CipiServerStatusService', 'CipiAppJitService', 'CipiPhpIniService', 'CipiAppDisableFunctionsService', 'CipiFrankenPhpService', 'CipiOutputParser', 'CipiMetricsService', 'CipiNotificationsService', 'CipiIpWhitelistService', 'CipiFirewallService', 'CipiJobAbilities', 'CipiPackageCliService', 'CipiLogReader', 'CipiAppLogsService', 'CipiAppSbomService', 'CipiAuditTrailService', 'CipiServerAuditService', 'CipiAuditFeedService', 'CipiAwsService', 'CipiServerlessService', 'CipiOps', 'CipiOpsInputException', 'CipiOpsNotFoundException', 'CipiOpsRefusedException', 'CipiOpsService', 'CipiNamedAbility', 'CipiDbDumpService'] as $c) {
         require $src . $c . '.php';
     }
@@ -1291,7 +1292,7 @@ namespace {
     ok(CipiApi\Services\CipiJobTimeout::forCommand($cmd) === 7200 && CipiApi\Services\CipiJobTimeout::forCommand("sync check --host='x' --json") === 600, 'a transfer has two hours, like a deploy: databases and storage travel with the apps');
     $routes = (string) file_get_contents($root . '/routes/api.php');
     foreach (["Route::get('/sync/key', [SyncController::class, 'key'])", "Route::post('/sync/check', [SyncController::class, 'check'])", "Route::post('/sync/trust', [SyncController::class, 'trust'])", "Route::delete('/sync/trust', [SyncController::class, 'untrust'])", "Route::post('/sync/push', [SyncController::class, 'push'])"] as $line) {
-        ok(str_contains($routes, $line . "->middleware('ability:sync-manage');"), 'route: ' . substr($line, 7, strpos($line, ',') - 7));
+        ok(str_contains($routes, $line . "->middleware('ability:sync-manage')"), 'route: ' . substr($line, 7, strpos($line, ',') - 7));
     }
     $sctl = (string) file_get_contents($root . '/src/Http/Controllers/SyncController.php');
     ok(! preg_match('/[\'"]passphrase[\'"]\s*=>/', $sctl) && str_contains($sctl, "\$this->jobs->dispatch('sync-push', \$command, [") && str_contains((string) file_get_contents($root . '/src/Services/CipiJobAbilities.php'), "'sync-push' => 'sync-manage'")
@@ -3373,6 +3374,67 @@ namespace {
     ok(isset($specD['/dbs/dumps/limits']['get'], $specD['/dbs/{name}/dumps/{job}/link']['post']['responses']['409'], $specD['/dbs/{name}/dumps/{job}']['get']['responses']['200']['content']['application/gzip']) && $specD['/dbs/{name}/dumps/{job}']['get']['security'] === []
         && str_contains((string) file_get_contents($root . '/README.md'), '--full-access --abilities=dbs-download'), 'OpenAPI and README say it');
     ok(! str_contains((string) file_get_contents($root . '/src/Mcp/Servers/CipiServer.php'), 'Dump') , 'no MCP tool downloads a dump');
+
+    echo "\n--- the commands that give access to the server (cipi api access-commands, 1.65.0)\n";
+    foreach (['Services/CipiPanelAccessService', 'Http/Middleware/EnsureAccessCommands'] as $c) {
+        require_once $root . "/src/{$c}.php";
+    }
+    $accessOf = function (?string $file, ?string $cipi) {
+        return new class(new FakeVersion($cipi), $file) extends CipiApi\Services\CipiPanelAccessService {
+            public function __construct($version, public ?string $file) { parent::__construct($version); }
+
+            protected function read(): string|false { return $this->file ?? false; }
+        };
+    };
+    $read = fn (?string $file, ?string $cipi = '6.1.0') => array_diff_key($accessOf($file, $cipi)->state(), ['change' => 1]);
+    ok($read("on\n") === ['supported' => true, 'enabled' => true, 'chosen' => true], 'on');
+    ok($read("off\n") === ['supported' => true, 'enabled' => false, 'chosen' => true], 'off');
+    ok($read("on kept\n") === ['supported' => true, 'enabled' => true, 'chosen' => false], 'on kept: what the update left, nobody has chosen');
+    foreach ([null, '', "\n", "ON\n", "yes\n", "off kept\n", "only\non\n", "\non\n"] as $f) {
+        ok($read($f)['enabled'] === false, 'off, as the core reads it: ' . json_encode($f));
+    }
+    ok($read(null, '6.0.4') === ['supported' => false, 'enabled' => true, 'chosen' => true] && $read("off\n", null)['enabled'] === true, 'a core before 6.1.0, or one not known: they work as they always did');
+
+    $exec = new class extends CipiApi\Services\CipiCliService {
+        public string $line = '';
+
+        protected function shellLine(string $command): string { return $this->line; }
+    };
+    $caught = function (callable $run): ?CipiApi\Exceptions\AccessCommandsOffException {
+        try { $run(); } catch (CipiApi\Exceptions\AccessCommandsOffException $e) { return $e; }
+
+        return null;
+    };
+    $exec->line = "printf '\\033[0;31m[ERROR]\\033[0m Not from the panel: this gives access to the server, and those commands are off for the panel (cipi api access-commands)\\n  On the server: sudo cipi self-update policy --verify=off --delay=off\\n'; false";
+    $e = $caught(fn () => $exec->run('self-update policy --verify=off --json'));
+    ok($e !== null && $e->body()['code'] === 'access_commands_off' && $e->body()['command'] === 'sudo cipi self-update policy --verify=off --delay=off' && ! $e instanceof RuntimeException,
+        'the refusal of the core, whatever command it is: a 403 of its own, with the command to run on the server');
+    $e = $caught(fn () => $exec->runWithInput("backup configure --bucket='b' --secret-stdin --json", 's3cr3t'));
+    ok($e !== null && ! str_contains(json_encode($e->body()), 's3cr3t'), 'the same where a secret goes on standard input, which is not said');
+    $exec->line = "echo '[ERROR] Invalid IP or CIDR: x'; false";
+    ok($caught(fn () => $exec->run("api ip-whitelist add 'x'")) === null && $exec->run("api ip-whitelist add 'x'")['exit_code'] === 1, 'any other refusal: as before');
+    $exec->line = "echo 'Not from the panel: this gives access to the server'";
+    ok($caught(fn () => $exec->run('app logs read x')) === null, 'the same words in the output of a command that worked are nothing');
+
+    $routes = (string) file_get_contents($root . '/routes/api.php');
+    preg_match_all('/Route::(\w+)\(\'([^\']+)\'[^;]*cipi\.access:([a-z-]+)/', $routes, $m, PREG_SET_ORDER);
+    $gated = array_map(fn ($r) => strtoupper($r[1]) . ' ' . $r[2], $m);
+    ok($gated === ['POST /backups/destinations', 'PUT /backups/destinations/{name}', 'DELETE /backups/destinations/{name}', 'GET /backups/key', 'POST /ssh/keys', 'POST /zt/mesh', 'PUT /zt/mesh/ssh', 'POST /sync/trust', 'POST /sync/push'],
+        'the routes refused before anything runs: ' . implode(', ', $gated));
+    ok($m !== [] && array_diff(array_column($m, 3), array_keys(CipiApi\Services\CipiPanelAccessService::COMMANDS)) === [], 'each names a command of the list');
+    ok(str_contains($routes, "'/zt/mesh/ssh', [ZtMeshController::class, 'ssh'])->middleware('ability:zt-manage')->middleware('cipi.access:mesh-ssh,enabled')"), 'Tailscale SSH is turned off from the panel whatever the switch');
+    $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    // /ssh/keys is not in the OpenAPI yet, none of its methods.
+    $undocumented = array_filter($gated, function ($g) use ($spec) {
+        [$method, $path] = explode(' ', $g);
+
+        return $path !== '/ssh/keys' && ! str_contains($spec['paths'][$path][strtolower($method)]['description'] ?? '', 'access_commands_off');
+    });
+    ok(isset($spec['paths']['/access-commands']['get']) && $undocumented === [], 'in the OpenAPI: the switch, and the 403 of each' . ($undocumented ? ': ' . implode(', ', $undocumented) : ''));
+    $common = @file_get_contents(dirname($root) . '/cipi/lib/common.sh');
+    if (is_string($common) && str_contains($common, 'panel_access_guard()')) {
+        ok(str_contains($common, 'error "Not from the panel: this gives access to the server') && str_contains($common, 'echo "  On the server: sudo cipi ${1}"'), 'the words looked for are the ones the core says');
+    }
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);

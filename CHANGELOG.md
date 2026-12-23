@@ -11,6 +11,25 @@ Four tags have no section of their own, and four sections have no tag (checked i
 
 ## [Unreleased]
 
+## [1.65.0] — 2026-12-23
+
+For Cipi 6.1.0, where the commands that give access to the server can be off for the panel (`cipi api access-commands`, cipi-sh/gui#50).
+
+### Added
+
+- **A command that is off for the panel answers `403` with what to run on the server**, not sudo's own refusal: `{"message", "error", "code": "access_commands_off", "command": "sudo cipi ssh add '<public key>'"}`. Refused before anything runs, and before a job is queued:
+  - `POST /api/ssh/keys`, `POST /api/sync/trust`, `POST /api/sync/push`;
+  - `POST /api/zt/mesh`, and `PUT /api/zt/mesh/ssh` to turn Tailscale SSH on (off is always the panel's);
+  - `POST|PUT|DELETE /api/backups/destinations…`, `GET /api/backups/key`.
+- **The same `403` where only Cipi can tell**: `PUT /api/self-update/policy` with the check off or a shorter delay, `PUT /api/backups/config` with a bucket, an address let in by `PUT|POST /api/ip-whitelist` or `POST /api/ip-whitelist/allow-all`. Making any of them stricter works as before.
+- **`GET /api/access-commands`** — `supported` (the core has the switch), `enabled`, `chosen` (false after the update, until somebody says on or off) and the command that changes it. Read-only: it is changed from a shell of the server. For any token that can read or change one of those sections. MCP: `AccessCommandsShowTool`.
+
+On a core older than 6.1.0 everything works as it did.
+
+### Tests
+
+- `tests/standalone.php` (1311): the state as the core reads it (missing, empty or anything else is off; an older core is on); the core's refusal turned into the `403`, with no secret in it, and no other output mistaken for it; the routes refused, each with its command and in the OpenAPI. And through Laravel 13, with Sanctum and the middleware: the 9 routes and the 5 the core refuses, no job queued, a token without the ability told that first.
+
 ## [1.64.0] — 2026-12-22
 
 For Cipi 6.0.5. On an older server the new routes answer `503` and say which version they need; everything else is as before.
