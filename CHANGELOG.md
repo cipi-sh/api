@@ -11,6 +11,8 @@ Four tags have no section of their own, and four sections have no tag (checked i
 
 ## [Unreleased]
 
+## [1.65.0] — 2026-12-23
+
 For Cipi 6.1.0, where the commands that give access to the server can be off for the panel (`cipi api access-commands`, cipi-sh/gui#50).
 
 ### Added
