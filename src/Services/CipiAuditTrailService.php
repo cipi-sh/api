@@ -9,7 +9,8 @@ use Illuminate\Support\Facades\DB;
  * the panel, the API or MCP, from where, and when.
  *
  * One record per request that changes something (POST, PUT, PATCH, DELETE),
- * reads a secret (an app's .env, its auth.json, the backup key, this trail)
+ * reads a secret (an app's .env, its auth.json, the backup key, a database's
+ * dump, this trail)
  * or is refused (401, 403); an MCP `tools/call` too, with the tool's name.
  * Never a body: not the .env sent, not a password, not a key.
  *
@@ -32,6 +33,8 @@ class CipiAuditTrailService
         '#^api/apps/[^/]+/env(/raw)?$#',
         '#^api/apps/[^/]+/auth$#',
         '#^api/backups/key$#',
+        // A dump, downloaded: the whole database.
+        '#^api/dbs/[^/]+/dumps/[^/]+$#',
         '#^api/audit-log(/verify)?$#',
     ];
 

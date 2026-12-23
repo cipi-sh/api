@@ -45,6 +45,7 @@ return [
         'dbs-view' => 'List databases; point-in-time recovery (state, bases, from when each database can be brought back); the slow query log and its digest',
         'dbs-create' => 'Create databases',
         'dbs-manage' => 'Backup, restore (file or uploaded dump), DB password, install engines, link to an app; point-in-time recovery on/off, bases, a database recovered to a moment into a new database (the job\'s output holds its password); the slow query log on/off',
+        'dbs-download' => 'Download the dump of a backup, a whole database off the server (with dbs-manage) — full access does not include it: a token has it only when it names it',
         'php-view' => 'List installed PHP versions, the FrankenPHP build of each Octane app, the PHP an Octane app runs',
         'php-manage' => 'Install PHP versions, upgrade the FrankenPHP builds of Octane apps, put an Octane app on a PHP version, restart Octane',
         'ssh-view' => 'List SSH keys (cipi user); the port SSH answers on',
@@ -115,6 +116,13 @@ return [
     ],
 
     /*
+    | The abilities `*` does not cover (CipiNamedAbility): a token has them only when it names them, so no
+    | token made before they existed can do what they allow. Cipi ≥ 6.0.5 leaves them out of a token made
+    | without saying which abilities it is for.
+    */
+    'token_abilities_by_name' => ['dbs-download'],
+
+    /*
     | Database dumps uploaded through the API (POST /api/dbs/uploads, Cipi CLI ≥ 5.9.0).
     | max_mb    largest dump accepted (the file as sent: .sql.gz or .sql)
     | chunk_mb  size of one piece; must fit upload_max_filesize / post_max_size (64M on a stock panel)
@@ -124,6 +132,18 @@ return [
         'max_mb' => (int) env('CIPI_DB_UPLOAD_MAX_MB', 2048),
         'chunk_mb' => (int) env('CIPI_DB_UPLOAD_CHUNK_MB', 8),
         'spool_mb' => (int) env('CIPI_DB_UPLOAD_SPOOL_MB', 4096),
+    ],
+
+    /*
+    | The dump of a finished backup, downloaded (GET /dbs/{name}/dumps/{job}; Cipi CLI ≥ 6.0.5).
+    |
+    | max_mb        largest dump: a request lasts 300 seconds at most, and nginx holds up to 1 GB for a slow
+    |               client — past it the client's own speed counts
+    | link_minutes  how long a link lasts, 1 to 60
+    */
+    'db_download' => [
+        'max_mb' => (int) env('CIPI_DB_DOWNLOAD_MAX_MB', 1024),
+        'link_minutes' => (int) env('CIPI_DB_DOWNLOAD_LINK_MINUTES', 5),
     ],
 
     'reserved_usernames' => [

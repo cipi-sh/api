@@ -3,6 +3,7 @@
 namespace CipiApi\Console\Commands;
 
 use App\Models\User;
+use CipiApi\Services\CipiNamedAbility;
 use Illuminate\Console\Command;
 
 class CipiTokenCreate extends Command
@@ -35,13 +36,15 @@ class CipiTokenCreate extends Command
 
         // Full access is Sanctum's wildcard: tokenCan() answers yes to every
         // ability, the ones a later release adds included — which a token
-        // holding today's whole list does not get. It stands alone: next to
-        // it any other ability would say nothing.
+        // holding today's whole list does not get. Next to it any other ability
+        // would say nothing, but the few it does not cover (CipiNamedAbility):
+        // --full-access --abilities=dbs-download holds both.
         $fullAccess = (bool) $this->option('full-access')
             || in_array(self::FULL_ACCESS, $abilities, true)
             || in_array('full-access', $abilities, true);
+        $named = array_values(array_intersect(CipiNamedAbility::all(), $abilities));
         if ($fullAccess) {
-            $abilities = [self::FULL_ACCESS];
+            $abilities = [self::FULL_ACCESS, ...$named];
         } else {
             $unknown = array_diff($abilities, array_keys((array) config('cipi.token_abilities', [])));
             if ($unknown !== []) {
@@ -59,7 +62,11 @@ class CipiTokenCreate extends Command
         $this->line('');
         $this->line('Token created successfully.');
         if ($fullAccess) {
-            $this->line('Abilities: * (full access — every endpoint and the MCP server)');
+            $without = array_diff(CipiNamedAbility::all(), $named);
+            $this->line('Abilities: * (full access — every endpoint and the MCP server)' . ($named !== [] ? ', ' . implode(', ', $named) : ''));
+            if ($without !== []) {
+                $this->line('Not ' . implode(', ', $without) . ': full access does not cover it. Name it to have it: --full-access --abilities=' . implode(',', $without));
+            }
         }
         $this->line('');
         $this->line('Token: ' . $token->plainTextToken);

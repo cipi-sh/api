@@ -51,7 +51,7 @@ namespace {
     function config(string $k, mixed $d = null): mixed { return $GLOBALS['CFG'][$k] ?? $d; }
     function env(string $k, mixed $d = null): mixed { return $d; }
     $src = ($argv[1] ?? dirname(__DIR__)) . '/src/Services/';
-    foreach (['CipiCliService', 'CipiVersionService', 'CipiValidationService', 'CipiDbUploadService', 'CipiBackupCliService', 'CipiDeployHistoryCliService', 'CipiServerStatusService', 'CipiAppJitService', 'CipiPhpIniService', 'CipiAppDisableFunctionsService', 'CipiFrankenPhpService', 'CipiOutputParser', 'CipiMetricsService', 'CipiNotificationsService', 'CipiIpWhitelistService', 'CipiFirewallService', 'CipiJobAbilities', 'CipiPackageCliService', 'CipiLogReader', 'CipiAppLogsService', 'CipiAppSbomService', 'CipiAuditTrailService', 'CipiServerAuditService', 'CipiAuditFeedService', 'CipiAwsService', 'CipiServerlessService', 'CipiOps', 'CipiOpsInputException', 'CipiOpsNotFoundException', 'CipiOpsRefusedException', 'CipiOpsService'] as $c) {
+    foreach (['CipiCliService', 'CipiVersionService', 'CipiValidationService', 'CipiDbUploadService', 'CipiBackupCliService', 'CipiDeployHistoryCliService', 'CipiServerStatusService', 'CipiAppJitService', 'CipiPhpIniService', 'CipiAppDisableFunctionsService', 'CipiFrankenPhpService', 'CipiOutputParser', 'CipiMetricsService', 'CipiNotificationsService', 'CipiIpWhitelistService', 'CipiFirewallService', 'CipiJobAbilities', 'CipiPackageCliService', 'CipiLogReader', 'CipiAppLogsService', 'CipiAppSbomService', 'CipiAuditTrailService', 'CipiServerAuditService', 'CipiAuditFeedService', 'CipiAwsService', 'CipiServerlessService', 'CipiOps', 'CipiOpsInputException', 'CipiOpsNotFoundException', 'CipiOpsRefusedException', 'CipiOpsService', 'CipiNamedAbility', 'CipiDbDumpService'] as $c) {
         require $src . $c . '.php';
     }
 
@@ -3314,6 +3314,65 @@ namespace {
     try { $v->require('6.0.0', 'Balancers'); } catch (RuntimeException $e) { $said = $e->getMessage(); }
     ok(str_contains($said, 'this server runs Cipi 5.34.0. Run: cipi self-update'), 'an older Cipi: said as before');
     CipiApi\Services\CipiVersionService::forget();
+
+    echo "--- a dump downloaded (cipi-sh/cipi#642)\n";
+    $dumpsOn = function (?string $core = '6.0.5'): CipiApi\Services\CipiDbDumpService {
+        return new class(new FakeVersion($core), new CipiApi\Services\CipiOutputParser()) extends CipiApi\Services\CipiDbDumpService {
+            /** @var array{0: string, 1: int} */
+            public array $says = ['12345', 0];
+            public string $prints = '';
+            protected function ask(string $file): array { return $this->says; }
+            public function lineOf(string $file, string $flags = ''): string { return parent::line($file, $flags); }
+            protected function line(string $file, string $flags = ''): string { return $this->prints; }
+        };
+    };
+    $dumps = $dumpsOn();
+    $dump = 'mariadb_shop_20261222_101112.sql.gz';
+    $saved = fn (string $path) => "→ Backing up 'shop' (mariadb)...\n✓ Saved: {$path} (58M)";
+    $backup = fn (string $path, string $status = 'completed', string $type = 'db-backup', mixed $params = ['name' => 'shop']) => new CipiApi\Models\CipiJob($status, $saved($path), $type, $params, 0);
+    ok($dumps->fileOf($backup("/var/log/cipi/backups/{$dump}"), 'shop') === $dump, 'the file is the one the backup says it saved: its name, never its path');
+    ok($dumps->fileOf($backup('/var/log/cipi/backups/pgsql_a_b2_20261222_235959.sql.gz', params: ['name' => 'a_b2']), 'a_b2') === 'pgsql_a_b2_20261222_235959.sql.gz', 'a PostgreSQL one');
+    ok($dumps->fileOf(null, 'shop') === null && $dumps->fileOf($backup("/var/log/cipi/backups/{$dump}"), 'blog') === null && $dumps->fileOf($backup("/var/log/cipi/backups/{$dump}", params: null), 'shop') === null, 'no job, a backup of another database, a job that does not say which: none');
+    ok($dumps->fileOf($backup("/var/log/cipi/backups/{$dump}", 'failed'), 'shop') === null && $dumps->fileOf($backup("/var/log/cipi/backups/{$dump}", 'running'), 'shop') === null && $dumps->fileOf($backup("/var/log/cipi/backups/{$dump}", type: 'db-password'), 'shop') === null, 'a backup that failed or still runs, a job of another type: none');
+    $elsewhere = array_filter(['/etc/passwd.sql.gz', "/var/log/cipi/{$dump}", "/var/log/cipi/backups/../{$dump}", "/var/log/cipi/backups/x/{$dump}", '/var/log/cipi/backups/shop.sql.gz', '/var/log/cipi/backups/mariadb_shop_predeploy.sql.gz', "/home/shop/{$dump}"], fn ($path) => $dumps->fileOf($backup($path), 'shop') !== null);
+    ok($elsewhere === [], 'a path that is not in the folder of the backups, or not a name `cipi db backup` gives: none');
+    ok($dumps->size($dump) === 12345, 'its size, from cipi db read-dump --size');
+    $dumps->says = ['', 1]; $gone = $dumps->size($dump); $dumps->says = ['0', 0]; $empty = $dumps->size($dump); $dumps->says = ["[ERROR] x", 0];
+    ok($gone === null && $empty === null && $dumps->size($dump) === null, 'no longer there, empty, an answer that is not a number: no size');
+    ok($dumps->lineOf($dump) === "sudo -n /usr/local/bin/cipi db read-dump '{$dump}' 2>/dev/null" && $dumps->lineOf($dump, ' --size') === "sudo -n /usr/local/bin/cipi db read-dump '{$dump}' --size 2>/dev/null", 'what it runs: never a password asked, stderr left out');
+    $bytes = random_bytes(3 * 1048576 + 17); file_put_contents($GLOBALS['T'] . '/dump', $bytes);
+    $dumps->prints = 'cat ' . escapeshellarg($GLOBALS['T'] . '/dump') . '; echo noise >&2';
+    $dumps->prints = "( {$dumps->prints} ) 2>/dev/null";
+    ob_start(); $dumps->send($dump); $sent = (string) ob_get_clean();
+    ok($sent === $bytes, 'the dump goes out byte for byte (3 MB)');
+    ok($dumps->maxBytes() === 1024 * 1048576 && $dumps->linkMinutes() === 5, 'by default: 1 GB, 5 minutes');
+    $GLOBALS['CFG']['cipi.db_download.link_minutes'] = 600; $long = $dumps->linkMinutes(); $GLOBALS['CFG']['cipi.db_download.link_minutes'] = 0; $short = $dumps->linkMinutes(); unset($GLOBALS['CFG']['cipi.db_download.link_minutes']);
+    ok($long === 60 && $short === 1, 'a link lasts from 1 minute to an hour, whatever the configuration says');
+    ok(CipiApi\Services\CipiDbDumpService::human(3435973837) === '3.2 GB' && CipiApi\Services\CipiDbDumpService::human(1073741824) === '1 GB' && CipiApi\Services\CipiDbDumpService::human(1500000) === '2 MB', 'sizes in words: 3.2 GB, 1 GB, 2 MB');
+    ok(thrown(fn () => $dumpsOn('6.0.5')->requireCore()) === null && str_contains((string) thrown(fn () => $dumpsOn('6.0.4')->requireCore()), 'Downloading a database dump needs Cipi 6.0.5+') && thrown(fn () => $dumpsOn(null)->requireCore()) !== null, 'Cipi 6.0.5 or later: an older one, or an unknown one, is said');
+    ok(! (new CipiApi\Services\CipiCliService())->commandIsPermitted("db read-dump '{$dump}'"), 'not a command a job may run: a dump would end up in the jobs table');
+
+    $config = (array) (require $root . '/config/cipi.php');
+    $GLOBALS['CFG']['cipi.token_abilities_by_name'] = $config['token_abilities_by_name'];
+    $tokenWith = fn (mixed $abilities) => new class($abilities) { public function __construct(public mixed $abilities) {} };
+    $userWith = fn (mixed $token) => new class($token) { public function __construct(private mixed $token) {} public function currentAccessToken(): mixed { return $this->token; } };
+    $named = fn (mixed $abilities) => CipiApi\Services\CipiNamedAbility::held($userWith($tokenWith($abilities)), 'dbs-download');
+    ok($named(['*', 'dbs-download']) && $named(['dbs-manage', 'dbs-download']) && ! $named(['*']) && ! $named(['dbs-manage']) && ! $named([]) && ! $named(null), 'dbs-download: only a token that names it — not one with full access');
+    ok(! CipiApi\Services\CipiNamedAbility::held(null, 'dbs-download') && ! CipiApi\Services\CipiNamedAbility::held($userWith(null), 'dbs-download') && ! CipiApi\Services\CipiNamedAbility::held($userWith(new stdClass()), 'dbs-download'), 'no user, no token, a token with no list: no');
+    ok(CipiApi\Services\CipiNamedAbility::all() === ['dbs-download'] && array_diff($config['token_abilities_by_name'], array_keys($config['token_abilities'])) === [], 'every ability given by name is in the list cipi api token create reads');
+
+    $audit = CipiApi\Services\CipiAuditTrailService::class; $uuid = '01a29fd5-c948-711a-995f-72088baf6ee7';
+    ok($audit::shouldRecord('GET', "/api/dbs/shop/dumps/{$uuid}", 200) && $audit::shouldRecord('POST', "/api/dbs/shop/dumps/{$uuid}/link", 201) && ! $audit::shouldRecord('GET', '/api/dbs/dumps/limits', 200) && ! $audit::shouldRecord('GET', '/api/dbs', 200), 'the audit trail: the link and the download, not the limits');
+    $routesD = (string) file_get_contents($root . '/routes/api.php'); $ctl = (string) file_get_contents($root . '/src/Http/Controllers/DbDumpController.php');
+    $open = substr($routesD, (int) strrpos($routesD, "Route::prefix('api')"));
+    ok(str_contains($routesD, "Route::post('/dbs/{name}/dumps/{job}/link', [DbDumpController::class, 'link'])->middleware('ability:dbs-manage')->whereUuid('job');")
+        && str_contains($open, "->middleware(['cipi.audit', 'cipi.ip'])->group(") && ! str_contains($open, 'auth:sanctum') && substr_count($open, 'Route::get(') === 1 && preg_match('/Route::(post|put|delete|patch|any)\(/', $open) === 0
+        && str_contains($open, "Route::get('/dbs/{name}/dumps/{job}', [DbDumpController::class, 'download'])->whereUuid('job')"), 'routes: the link with a token; the file outside auth:sanctum, alone there, still audited and held to the IP allowlist');
+    ok(! str_contains($routesD, 'ability:dbs-download') && strpos($ctl, 'CipiNamedAbility::held($request->user()') !== false && strpos($ctl, 'hasValidRelativeSignature()') < strpos($ctl, '$this->dumps->send($file)') && str_contains($ctl, 'CipiNamedAbility::on($token'), 'the ability is asked by name — ability: would let full access through — and again when the link is used');
+    $specD = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true)['paths'];
+    ok(isset($specD['/dbs/dumps/limits']['get'], $specD['/dbs/{name}/dumps/{job}/link']['post']['responses']['409'], $specD['/dbs/{name}/dumps/{job}']['get']['responses']['200']['content']['application/gzip']) && $specD['/dbs/{name}/dumps/{job}']['get']['security'] === []
+        && str_contains((string) file_get_contents($root . '/README.md'), '--full-access --abilities=dbs-download'), 'OpenAPI and README say it');
+    ok(! str_contains((string) file_get_contents($root . '/src/Mcp/Servers/CipiServer.php'), 'Dump') , 'no MCP tool downloads a dump');
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);

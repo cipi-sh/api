@@ -9,6 +9,23 @@ Four tags have no section of their own, and four sections have no tag (checked i
 - `1.5` (2026-03-09) is from before this file numbered its releases: the changelog then had only `1.0.0`.
 - `1.32.0`, `1.19.0`, `1.12.1` and `1.6.6` were never tagged, so Packagist does not offer them.
 
+## [Unreleased]
+
+## [1.64.0] — 2026-12-22
+
+For Cipi 6.0.5. On an older server the new routes answer `503` and say which version they need; everything else is as before.
+
+### Added
+
+- **The dump of a backup can be downloaded** (cipi-sh/cipi#642). `POST /api/dbs/{name}/dumps/{job}/link` gives a link to the `.sql.gz` a finished backup left on the server; the link needs no token, works for that dump alone and lasts 5 minutes. `GET /api/dbs/dumps/limits` says whether a token may ask for one, and the limits: 1 GB (`CIPI_DB_DOWNLOAD_MAX_MB`), because a request lasts 300 seconds at most. The dump is streamed: 57 MB went out with 64 MB of PHP memory. No route takes a path or a file's name, only the job of a backup made through the API.
+- **`dbs-download`, an ability full access does not cover.** A copy of a whole database leaves the server, so no token made before today can do it, `*` included: a token has it only when it names it, `cipi api token create --name=panel --full-access --abilities=dbs-download`. `php artisan cipi:token-create` says what a full-access token was left without. Revoking a token ends its links at once.
+- The audit trail records the link and each download, with the token; Cipi's own ledger (`cipi audit`) has each read on the server. There is no MCP tool for it.
+
+### Tests
+
+- `tests/standalone.php` (1290): which job gives which file, and which gives none (another database, another type, one that failed, a path elsewhere); the size; the bytes as they are, with nothing of stderr in them; the ability on a list, on `*`, on `*` and by name; the audit trail; the routes, the OpenAPI paths and the README.
+- Through a Laravel 13 app with Sanctum, by hand: tokens with five sets of abilities, a link changed in every part (database, job, token, expiry), one expired, a token revoked after the link was made, a client that leaves halfway.
+
 ## [1.63.2] - 2026-12-21
 
 ### Fixed

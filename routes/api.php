@@ -18,6 +18,7 @@ use CipiApi\Http\Controllers\BackupController;
 use CipiApi\Http\Controllers\SelfUpdateController;
 use CipiApi\Http\Controllers\BasicAuthController;
 use CipiApi\Http\Controllers\DbController;
+use CipiApi\Http\Controllers\DbDumpController;
 use CipiApi\Http\Controllers\DeployConfigController;
 use CipiApi\Http\Controllers\DeployController;
 use CipiApi\Http\Controllers\DeployKeyController;
@@ -283,6 +284,10 @@ Route::prefix('api')->middleware(['cipi.audit', 'cipi.ip', 'auth:sanctum'])->gro
     Route::post('/dbs/uploads', [DbController::class, 'startUpload'])->middleware('ability:dbs-manage');
     Route::post('/dbs/uploads/{id}/chunks', [DbController::class, 'uploadChunk'])->middleware('ability:dbs-manage')->whereUuid('id');
     Route::delete('/dbs/uploads/{id}', [DbController::class, 'cancelUpload'])->middleware('ability:dbs-manage')->whereUuid('id');
+    // The dump of a finished backup (Cipi CLI ≥ 6.0.5): the link needs dbs-download too, by name — the controller
+    // asks, because `ability:` lets full access through (CipiNamedAbility). The file itself is below, outside this group.
+    Route::get('/dbs/dumps/limits', [DbDumpController::class, 'limits'])->middleware('ability:dbs-manage');
+    Route::post('/dbs/{name}/dumps/{job}/link', [DbDumpController::class, 'link'])->middleware('ability:dbs-manage')->whereUuid('job');
     // A database shown as an app's (Cipi CLI ≥ 5.9.0)
     Route::post('/dbs/{name}/link', [DbController::class, 'link'])->middleware('ability:dbs-manage');
     Route::delete('/dbs/{name}/link', [DbController::class, 'unlink'])->middleware('ability:dbs-manage');
@@ -507,4 +512,9 @@ Route::prefix('api')->middleware(['cipi.audit', 'cipi.ip', 'auth:sanctum'])->gro
     Route::post('/ip-whitelist', [IpWhitelistController::class, 'add'])->middleware('ability:ip-whitelist-manage');
     Route::delete('/ip-whitelist', [IpWhitelistController::class, 'remove'])->middleware('ability:ip-whitelist-manage');
     Route::post('/ip-whitelist/allow-all', [IpWhitelistController::class, 'allowAll'])->middleware('ability:ip-whitelist-manage');
+});
+
+// The dump behind a link of POST /dbs/{name}/dumps/{job}/link: no token, the signature is the key. Recorded and held to the IP allowlist like the rest.
+Route::prefix('api')->middleware(['cipi.audit', 'cipi.ip'])->group(function () {
+    Route::get('/dbs/{name}/dumps/{job}', [DbDumpController::class, 'download'])->whereUuid('job')->name(DbDumpController::ROUTE);
 });
