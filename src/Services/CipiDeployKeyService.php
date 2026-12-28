@@ -28,7 +28,7 @@ class CipiDeployKeyService
     ) {}
 
     /**
-     * @return array{app: string, public_key: ?string, type: ?string, fingerprint: ?string, repository: ?string, branch: ?string, public_repository: bool, needed: bool, provider: ?string, provider_label: ?string, token: bool, registered: bool, key_id: ?string, title: string, where: list<string>}
+     * @return array{app: string, public_key: ?string, type: ?string, fingerprint: ?string, repository: ?string, branch: ?string, public_repository: bool, needed: bool, provider: ?string, provider_label: ?string, token: bool, registered: bool, key_id: ?string, title: string, where: list<string>, reads_with: ?string}
      *
      * @throws \OutOfBoundsException no such app
      * @throws \RuntimeException an older core, or the CLI failed
@@ -140,7 +140,7 @@ class CipiDeployKeyService
 
     /**
      * @param  array<string, mixed>  $d
-     * @return array{app: string, public_key: ?string, type: ?string, fingerprint: ?string, repository: ?string, branch: ?string, public_repository: bool, needed: bool, provider: ?string, provider_label: ?string, token: bool, registered: bool, key_id: ?string, title: string, where: list<string>}
+     * @return array{app: string, public_key: ?string, type: ?string, fingerprint: ?string, repository: ?string, branch: ?string, public_repository: bool, needed: bool, provider: ?string, provider_label: ?string, token: bool, registered: bool, key_id: ?string, title: string, where: list<string>, reads_with: ?string}
      */
     public static function key(string $app, array $d): array
     {
@@ -162,6 +162,8 @@ class CipiDeployKeyService
             'key_id' => $str('key_id'),
             'title' => $str('title') ?? "cipi:{$app}",
             'where' => array_values(array_filter((array) ($d['where'] ?? []), fn ($l) => is_string($l) && $l !== '')),
+            // Hub (https://hub.web.ap.it) has no SSH: the app has a deploy token there, and `needed` is false.
+            'reads_with' => in_array($d['reads_with'] ?? null, ['key', 'token'], true) ? $d['reads_with'] : null,
         ];
     }
 

@@ -24,7 +24,7 @@ class CipiWebhookService
     ) {}
 
     /**
-     * @return array{app: string, available: bool, reason: ?string, mode: string, url: ?string, token: ?string, branch: ?string, auto: bool, agent: bool, ready: bool, needs: ?string, server_domain: ?string, provider: ?string, registered: bool, hook_id: ?string, registered_url: ?string, in_sync: bool, public: bool}
+     * @return array{app: string, available: bool, reason: ?string, mode: string, url: ?string, token: ?string, branch: ?string, auto: bool, agent: bool, ready: bool, needs: ?string, server_domain: ?string, provider: ?string, registered: bool, hook_id: ?string, registered_url: ?string, in_sync: bool, public: bool, can_enable: bool}
      */
     public function show(string $app): array
     {
@@ -61,6 +61,8 @@ class CipiWebhookService
             'registered_url' => $str('registered_url'),
             'in_sync' => (bool) ($d['in_sync'] ?? true),
             'public' => (bool) ($d['public'] ?? false),
+            // No webhook, and `auto on` gives it one: a custom PHP app on a server with a domain.
+            'can_enable' => (bool) ($d['can_enable'] ?? false),
         ];
     }
 
