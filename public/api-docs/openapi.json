@@ -31188,10 +31188,13 @@
                     },
                     "webhook": {
                         "type": "string",
-                        "format": "uri"
+                        "format": "uri",
+                        "description": "The URL a Git provider calls on a push. Absent when the app has no webhook: a custom PHP app on a server without a domain of its own (`PUT /server/domain`), or a public repository that is not yours",
+                        "example": "https://webhooks.example.com/myapp"
                     },
                     "webhook_token": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "The secret to set in the repository's webhook, when it has to be added by hand"
                     },
                     "build": {
                         "type": "string",

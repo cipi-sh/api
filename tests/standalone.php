@@ -2212,6 +2212,24 @@ namespace {
         && count($r['warnings'] ?? []) === 1 && str_starts_with($r['warnings'][0], "Still naming 'site'"), 'the app-clone result: the clone, its source, its databases and how each signs in, what still names the source\'s');
     ok($parser->parse('app-clone', "✗ Domain 'x' is already used") === null, 'a clone that did not happen has no result');
 
+    // The webhook of a new app is what the core printed, line by line (_app_summary_git in lib/app.sh).
+    // It was made up from the domain when no line had one: a custom PHP app got cipi/agent's /cipi/webhook, which nothing answers there.
+    $created = fn (string $lines) => $parser->parse('app-create', "  APP CREATED: site\n  Domain:   site.test\n  PHP:      8.4\n  Home:     /home/site\n  SSH       site / Xy12pass\n" . $lines) ?? [];
+    $r = $created("  \e[1mType\e[0m        Custom\n  \e[1mGit\e[0m         github deploy key ✓\n\n  Next: cipi deploy site\n");
+    ok(($r['app'] ?? null) === 'site' && ! array_key_exists('webhook', $r) && ! array_key_exists('webhook_token', $r), 'app-create of an app without a webhook: none, not the /cipi/webhook of cipi/agent');
+    $r = $created("  Webhook     none — a push does not deploy 'site'\n              Give the server a domain of its own: cipi server domain set *.example.com\n");
+    ok(! array_key_exists('webhook', $r) && ! array_key_exists('webhook_token', $r), 'the same when the core says there is none');
+    $r = $created("  Git         public repository, read over https ✓ (no deploy key needed)\n  Webhook     not available — the repository is not yours: nobody but its owner can add a webhook to it\n");
+    ok(! array_key_exists('webhook', $r), 'nor are the words for a repository of somebody else its URL');
+    $r = $created("  \e[1mGit\e[0m         \e[0;32mgithub auto-configured ✓\e[0m\n  \e[1mWebhook\e[0m     \e[0;36mhttps://webhooks.example.com/site\e[0m\n");
+    ok(($r['webhook'] ?? null) === 'https://webhooks.example.com/site' && ! array_key_exists('webhook_token', $r), 'the URL Cipi registered');
+    $r = $created("  Webhook     https://site.test/cipi/webhook  (push events)\n  Token       t0kenOfTheApp\n");
+    ok(($r['webhook'] ?? null) === 'https://site.test/cipi/webhook' && ($r['webhook_token'] ?? null) === 't0kenOfTheApp', 'the one to add by hand: the URL without the words after it, and its token');
+    $r = $created("  Webhook     https://webhooks.example.com/site  (push events)\n  Secret      s3cretOfTheApp\n");
+    ok(($r['webhook_token'] ?? null) === 's3cretOfTheApp', 'a Node, WordPress, Symfony or custom PHP app calls it Secret');
+    $r = $created("  Webhook     not created on github — 403 Resource not accessible\n              a push will not deploy until it exists — fix the token, then: cipi git refresh site\n              or add it by hand: https://webhooks.example.com/site  (Token: t0kenOfTheApp)\n");
+    ok(($r['webhook'] ?? null) === 'https://webhooks.example.com/site' && ($r['webhook_token'] ?? null) === 't0kenOfTheApp', 'refused by the provider: the URL and the token to add by hand, not the refusal');
+
     $plainCli = new CipiApi\Services\CipiCliService;
     ok($plainCli->commandIsPermitted("app status 'shop' --json") && $plainCli->commandIsPermitted("app clone 'site' --domain='a.test' --no-db") && ! $plainCli->commandIsPermitted('app statuses'), 'the allow-list has app status and app clone');
     $routes = (string) file_get_contents($root . '/routes/api.php');

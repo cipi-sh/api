@@ -126,12 +126,7 @@ class CipiOutputParser
             $deployKey = trim($m[1]);
         }
 
-        $webhook = $this->extractLabel($text, 'Webhook');
-        if (! $webhook && $domain) {
-            $webhook = "https://{$domain}/cipi/webhook";
-        }
-
-        $token = $this->extractLabel($text, 'Token');
+        [$webhook, $token] = $this->parseAppWebhook($text);
 
         // Asset build (Laravel node_build, Cipi 5.6.0+) or Node app build command.
         $build = null;
@@ -159,6 +154,28 @@ class CipiOutputParser
             'build' => $build,
             'repository_access' => $this->parseRepositoryAccess($text),
         ], fn ($v) => $v !== null);
+    }
+
+    /**
+     * The webhook of a new app and its secret, as the summary prints them: on lines of
+     * their own, or in "or add it by hand: <url>  (Token: <token>)" when the provider
+     * refused it. A URL only, never the words that take its place, and nothing when the
+     * core printed none: until 1.65.0 a missing one was made up as
+     * https://<domain>/cipi/webhook, the route of cipi/agent, so a custom PHP app
+     * was given an address that nothing answers.
+     *
+     * @return array{0: string|null, 1: string|null}
+     */
+    protected function parseAppWebhook(string $text): array
+    {
+        if (preg_match('/^\s*or add it by hand:\s*(https?:\/\/\S+)\s+\((?:Token|Secret):\s*([^\s)]+)\)/m', $text, $m)) {
+            return [$m[1], $m[2]];
+        }
+
+        $webhook = preg_match('/^[ \t]*Webhook[ \t]+(https?:\/\/\S+)/m', $text, $m) ? $m[1] : null;
+        $token = preg_match('/^[ \t]*(?:Token|Secret)[ \t]+(\S+)[ \t]*$/m', $text, $m) ? $m[1] : null;
+
+        return [$webhook, $token];
     }
 
     /**
