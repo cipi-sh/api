@@ -1855,6 +1855,9 @@ namespace {
         'GET /api/apps/{name}/webhook: where a push goes, who answers, the secret, automatic or not, what the provider has — for a WordPress app as for any other');
     $wcli->next = $j(['available' => false, 'reason' => 'the repository is public and not yours', 'mode' => 'bogus', 'public' => true]);
     $w = $wh->show('fast'); ok($w['available'] === false && $w['public'] === true && $w['mode'] === 'none' && $w['url'] === null && $w['token'] === null && $w['auto'] === true, '…a public repository that is not yours: no webhook, and why; an unknown mode is not passed on');
+    ok($w['can_enable'] === false, '…a core that does not say whether it can be turned on: it is not offered');
+    $wcli->next = $j(['available' => false, 'reason' => 'it is not turned on for this app (cipi app webhook auto old on)', 'mode' => 'none', 'can_enable' => true]);
+    $w = $wh->show('fast'); ok($w['can_enable'] === true && $w['available'] === false && $w['url'] === null, '…a custom PHP app from before, on a server with a domain: no webhook, and it can have one');
     $wcli->ran = []; $wcli->next = $j(['auto' => false] + $hook); $w = $wh->setAuto('blog', false);
     ok($wcli->ran === ["app webhook auto 'blog' off", "app webhook show 'blog' --json"] && $w['auto'] === false, 'PUT /api/apps/{name}/webhook/auto: off, then the webhook after it');
     $wcli->ran = []; $wh->setAuto('shop', true); ok($wcli->ran[0] === "app webhook auto 'shop' on", '…and on');
@@ -2769,6 +2772,10 @@ namespace {
     $kc->next = ['output' => '{"app":"shop","public_key":null,"type":null,"fingerprint":null,"repository":null,"branch":null,"public_repository":false,"needed":false,"provider":null,"provider_label":null,"token":false,"registered":false,"key_id":null,"title":"cipi:shop","where":[]}', 'exit_code' => 0, 'success' => true];
     $k = $dk->show('shop');
     ok($k['public_key'] === null && $k['repository'] === null && $k['needed'] === false && $k['where'] === [] && $k['key_id'] === null, 'deploy key: an app without a repository — nulls, nothing to add');
+    ok($k['reads_with'] === null, 'deploy key: a core that does not say what reads the repository');
+    $kc->next = ['output' => '{"app":"shop","public_key":"ssh-ed25519 AAAAC3Nza shop@cipi","type":"ed25519","fingerprint":"SHA256:abc","repository":"https://hub.example.com/git/acme/shop.git","branch":"main","public_repository":false,"needed":false,"reads_with":"token","provider":"hub","provider_label":"Hub","token":true,"registered":false,"key_id":null,"title":"cipi:shop","where":[]}', 'exit_code' => 0, 'success' => true];
+    $k = $dk->show('shop');
+    ok($k['reads_with'] === 'token' && $k['needed'] === false && $k['provider_label'] === 'Hub' && $DK::message($k) === 'New deploy key in place. The repository needs none.', 'deploy key: a repository on Hub is read with a token — the key goes nowhere');
     ok(str_starts_with((string) thrown(fn () => $dk->show('nothere')), 'OutOfBoundsException'), 'deploy key of an unknown app: a 404');
     $oldK = new FakeCli;
     ok(str_contains((string) thrown(fn () => (new $DK($oldK, $shopOnly, new FakeVersion('5.33.0')))->show('shop')), 'needs Cipi 5.34.0+')

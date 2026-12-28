@@ -14635,6 +14635,10 @@
                                                 },
                                                 "public": {
                                                     "type": "boolean"
+                                                },
+                                                "can_enable": {
+                                                    "type": "boolean",
+                                                    "description": "No webhook, and PUT …/webhook/auto with true gives it one: a custom PHP app on a server with a domain (a Cipi newer than 6.1.0)"
                                                 }
                                             }
                                         },
@@ -14791,6 +14795,10 @@
                                                 },
                                                 "public": {
                                                     "type": "boolean"
+                                                },
+                                                "can_enable": {
+                                                    "type": "boolean",
+                                                    "description": "No webhook, and PUT …/webhook/auto with true gives it one: a custom PHP app on a server with a domain (a Cipi newer than 6.1.0)"
                                                 }
                                             }
                                         },
@@ -14939,6 +14947,10 @@
                                                 },
                                                 "public": {
                                                     "type": "boolean"
+                                                },
+                                                "can_enable": {
+                                                    "type": "boolean",
+                                                    "description": "No webhook, and PUT …/webhook/auto with true gives it one: a custom PHP app on a server with a domain (a Cipi newer than 6.1.0)"
                                                 }
                                             }
                                         },
@@ -31592,7 +31604,16 @@
                     },
                     "needed": {
                         "type": "boolean",
-                        "description": "false with no repository or a public one"
+                        "description": "false with no repository, a public one, or one that is read with a token (reads_with)"
+                    },
+                    "reads_with": {
+                        "type": "string",
+                        "nullable": true,
+                        "enum": [
+                            "key",
+                            "token"
+                        ],
+                        "description": "token: a repository on Hub (https://hub.web.ap.it), which has no SSH; null with no repository, a public one, or a Cipi that does not say"
                     },
                     "provider": {
                         "type": "string",
@@ -31695,7 +31716,16 @@
                             },
                             "needed": {
                                 "type": "boolean",
-                                "description": "false with no repository or a public one"
+                                "description": "false with no repository, a public one, or one that is read with a token (reads_with)"
+                            },
+                            "reads_with": {
+                                "type": "string",
+                                "nullable": true,
+                                "enum": [
+                                    "key",
+                                    "token"
+                                ],
+                                "description": "token: a repository on Hub (https://hub.web.ap.it), which has no SSH; null with no repository, a public one, or a Cipi that does not say"
                             },
                             "provider": {
                                 "type": "string",

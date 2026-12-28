@@ -11,6 +11,11 @@ Four tags have no section of their own, and four sections have no tag (checked i
 
 ## [Unreleased]
 
+### Added
+
+- **`can_enable` in `GET /api/apps/{name}/webhook`**: the app has no webhook, and `PUT …/webhook/auto` with `true` gives it one. For a custom PHP app from before, on a server with a domain. False on an older Cipi.
+- **`reads_with` in `GET /api/apps/{name}/deploy-key`**: `key`, or `token` for a repository on [Hub](https://hub.web.ap.it), your own Git host, which has no SSH. There `needed` is false: nobody has to add the key. Null on an older Cipi.
+
 ### Fixed
 
 - **A custom PHP app was given the webhook of cipi/agent.** `POST /api/apps` answered `webhook: https://<domain>/cipi/webhook` for every new app whose summary printed no webhook: that route is a Laravel package's, so a push to a custom PHP app got a `404` and never deployed. The result now has `webhook` only when Cipi printed one. For a webhook on any type of app, give the server a domain of its own: `cipi server domain set *.example.com`.
@@ -19,7 +24,7 @@ Four tags have no section of their own, and four sections have no tag (checked i
 
 ### Tests
 
-- `tests/standalone.php` (1314): the webhook of a new app from the lines the core prints: none, not available, registered, to add by hand, refused by the provider, *Token* and *Secret*.
+- `tests/standalone.php` (1318): `can_enable` and `reads_with`, from a core that says them and from one that does not; the webhook of a new app from the lines the core prints: none, not available, registered, to add by hand, refused by the provider, *Token* and *Secret*.
 
 ## [1.65.0] — 2026-12-23
 
