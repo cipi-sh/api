@@ -11,6 +11,10 @@ Four tags have no section of their own, and four sections have no tag (checked i
 
 ## [Unreleased]
 
+## [1.66.0] — 2026-12-28
+
+For Cipi 6.2.0, where a custom PHP app has its webhook on the server's domain and a repository can be on Hub. On an older server `can_enable` is false and `reads_with` is null; the fixes need no newer Cipi.
+
 ### Added
 
 - **`can_enable` in `GET /api/apps/{name}/webhook`**: the app has no webhook, and `PUT …/webhook/auto` with `true` gives it one. For a custom PHP app from before, on a server with a domain. False on an older Cipi.
