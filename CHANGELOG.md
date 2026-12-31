@@ -11,6 +11,8 @@ Four tags have no section of their own, and four sections have no tag (checked i
 
 ## [Unreleased]
 
+## [1.67.0] — 2026-12-31
+
 For Cipi 6.3.0, where an app can have its database elsewhere. On an older server the new fields answer `503`; the fix needs no newer Cipi.
 
 ### Added
@@ -18,6 +20,10 @@ For Cipi 6.3.0, where an app can have its database elsewhere. On an older server
 - **An app on SQLite, or on a database elsewhere**, when it is created. `POST /api/apps` takes `sqlite: true`, or `db_host` with `db_port`, `db_name`, `db_user`, `db_password`, `db_ssl` and `db_check`: for Laravel, WordPress, Symfony, Laravel Rust and Laravel Go. The job tries the connection before it makes the app. MCP: the same fields in `AppCreate`.
 - **The password of that database is not in the job.** Cipi reads it on standard input; until the worker runs the command it is in the queue encrypted with the panel's `APP_KEY`, and so it is in `failed_jobs` if the job fails. `GET /api/jobs/{id}`, the audit trail and the command line do not have it.
 - **`db_at` in `GET /api/apps` and `GET /api/apps/{name}`**: `sqlite` or `external` for an app whose database is not this server's, null for the others.
+- **The marketplace of Cipi 6.3.0.** `GET /api/marketplace` lists the ready-made applications Cipi installs, 26 of them (WordPress, Matomo, Moodle, MediaWiki, FreeScout, Kimai, IndieStats, Hackly and others): what each is for, its PHP and its database, how one signs in, and what it needs on the server, installed already or not. `POST /api/marketplace/{id}/install` installs one, with a `domain` and, if you like, the app's name, the administrator's email or user name, the PHP version, the database and the certificate. Roundcube needs `imap_host` too: `asks`, in the list, says so. The job answers like `app-create`, with the address and what to sign in with under `marketplace`: `username` and `password`, `password` alone (Jirafeau), `api_key` (Shlink), or none of them (Roundcube, PrivateBin). The API takes no password for the administrator: Cipi makes it. `POST /api/apps/{name}/marketplace/password` makes another, `POST /api/apps/{name}/marketplace/update` puts the current release in place, for the applications that are not updated by a deploy.
+  - Abilities: `apps-view`, `apps-create`, `apps-edit`. An installation can add packages to the server, those of the application and no other: a token that may create apps may do that too.
+  - `marketplace` in `GET /api/apps` and `GET /api/apps/{name}`: the application an app came from and the user name of its administrator, null for the others.
+  - MCP: `MarketplaceList` and `MarketplaceInstall`. In `CipiOps`, now 179 operations.
 - **`apps_elsewhere` in `GET /api/dbs/engines`**: whether the server takes the new fields. An older API ignores them and makes the app on a database here, so ask first.
 
 ### Fixed
@@ -26,7 +32,7 @@ For Cipi 6.3.0, where an app can have its database elsewhere. On an older server
 
 ### Tests
 
-- `tests/standalone.php` (1341): the empty list on a server without a database server, and a real failure that still is one; the fields for every type of app, what each refuses and why; the password on the command's standard input, encrypted in the queue, and in no command and no job; `db_at` and `apps_elsewhere`; the MCP tool, the OpenAPI and the README.
+- `tests/standalone.php` (1353): the empty list on a server without a database server, and a real failure that still is one; the fields for every type of app, what each refuses and why; the password on the command's standard input, encrypted in the queue, and in no command and no job; `db_at` and `apps_elsewhere`; the MCP tool, the OpenAPI and the README. The marketplace: its commands, a database password that is in no command and no job, a name or a domain that is taken, an older core, the result of an installation and of one that stopped halfway.
 
 ## [1.66.0] — 2026-12-28
 

@@ -64,6 +64,7 @@ class AppController extends Controller
                 'switch' => $this->validator->getAppSwitch($name),
                 // Cipi CLI ≥ 6.3.0: sqlite | external for an app whose database is not this server's.
                 'db_at' => $this->validator->getDbAt($name),
+                'marketplace' => $this->validator->getMarketplace($name),
                 'created_at' => $app['created_at'] ?? '',
             ];
         }
@@ -102,6 +103,7 @@ class AppController extends Controller
         $app['shared_dirs'] = $this->validator->getSharedDirs($name);
         $app['switch'] = $this->validator->getAppSwitch($name);
         $app['db_at'] = $this->validator->getDbAt($name);
+        $app['marketplace'] = $this->validator->getMarketplace($name);
         return response()->json(['data' => $app], 200);
     }
 

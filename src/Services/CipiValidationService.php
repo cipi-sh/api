@@ -553,6 +553,24 @@ class CipiValidationService
         return in_array($at, ['sqlite', 'external'], true) ? $at : null;
     }
 
+    /**
+     * The application of the marketplace an app was installed from (Cipi CLI ≥ 6.3.0), with
+     * the user name of its administrator. Null for every other app.
+     *
+     * @return array{id: string, login: ?string}|null
+     */
+    public function getMarketplace(string $name): ?array
+    {
+        $app = $this->getApps()[$name] ?? [];
+        $id = $app['marketplace'] ?? null;
+        if (! is_string($id) || $id === '') {
+            return null;
+        }
+        $login = $app['marketplace_login'] ?? null;
+
+        return ['id' => $id, 'login' => is_string($login) && $login !== '' ? $login : null];
+    }
+
     public function isForceHttps(string $name): bool
     {
         $apps = $this->getApps();

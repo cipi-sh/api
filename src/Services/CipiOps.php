@@ -11,7 +11,8 @@ namespace CipiApi\Services;
  * comes from, the state of encryption and of log forwarding — some ninety
  * operations that all have the same shape: a route, an ability, a `cipi`
  * command made of fixed words and of values that are checked one by one, and
- * an answer that is the command's JSON (read at once) or a job.
+ * an answer that is the command's JSON (read at once) or a job. The marketplace
+ * of Cipi 6.3.0 has the same shape, and is here too.
  *
  * So they are data, not ninety controllers. {@see CipiOpsService} builds the
  * command and runs it; {@see \CipiApi\Http\Controllers\OpsController} is the
@@ -27,13 +28,16 @@ namespace CipiApi\Services;
  *               '@x'                     the input x, required
  *               '?x'                     the input x, when given
  *               ['--flag=', 'x']         --flag=<x>, when given
- *               ['--flag', 'x']          --flag, when x is true
+ *               ['--flag', 'x']          --flag, when x is true — or when x is given, if x is the 'stdin'
  *               ['a|b', 'x']             a when x is true, b when false (required)
  *   'in'      input => type              see TYPES; 'app' also has to exist
+ *   'asks'    input => the input it is no use without
+ *   'min'     the Cipi that has it       absent: MIN_CIPI
  *   'job'     the job type               absent: run now, answer its output
  *   'out'     'json' (default) | 'text'
  *   'stdin'   the input written to the command's standard input: a secret (one line), or a
- *             file's text (type 'file:<KB>'), which never goes on a command line
+ *             file's text (type 'file:<KB>'), which never goes on a command line. In a job
+ *             it waits in the queue encrypted, and is not in what the job says it was asked
  *   'what'    the feature, for "needs Cipi ≥ 6.0.0"
  *   'doc'     one line, for the OpenAPI document and the MCP tool
  *   'mcp'     the MCP tool's class name, for the operations an agent gets
@@ -115,6 +119,13 @@ final class CipiOps
         'gitref' => ['/^(?![-\/])(?!.*\.\.)[A-Za-z0-9._\/-]{0,99}[A-Za-z0-9._-]$/', 'a branch or a tag'],
         'relpath' => ['/^(?![-\/])(?!.*\.\.)[A-Za-z0-9._\/-]{1,200}$/', 'a path in the repository: deploy/compose.yml, or its folder'],
         'registry' => ['/^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:\d{1,5})?$/', 'a registry: its host, ghcr.io, registry.gitlab.com'],
+        'php' => ['/^[78]\.\d$/D', 'a PHP version: 8.6'],
+        'adminuser' => ['/^[A-Za-z0-9][A-Za-z0-9._-]{2,39}$/D', 'a user name: 3 to 40 letters, digits, dots, dashes, underscores'],
+        'dbhost' => ['/^[A-Za-z0-9_]([A-Za-z0-9._-]{0,251}[A-Za-z0-9])?$/D', 'the address of a database: a name or an IPv4 address, without a scheme'],
+        'mailserver' => ['/^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[1-9][0-9]{0,4})?$/D', 'a mail server: a name or an IPv4 address, with :port or without'],
+        'dbname' => ['/^[A-Za-z0-9_][A-Za-z0-9_$.-]{0,63}$/D', 'a database\'s name'],
+        'dbuser' => ['/^[^\s\x00-\x1f\x7f\'"\\\\`#-][^\s\x00-\x1f\x7f\'"\\\\`#]{0,127}$/Du', 'a database user'],
+        'dbpass' => ['/^[^\x00-\x1f\x7f]{1,256}$/Du', 'one line, 256 characters at most'],
         'regtoken' => ['/^[^\x00-\x1f\x7f]{1,4096}$/u', 'a password or a token: one line, 4096 characters at most'],
     ];
 
@@ -127,7 +138,7 @@ final class CipiOps
         static $ops = null;
 
         return $ops ??= self::shield() + self::secscan() + self::balancer() + self::optimizer()
-            + self::traffic() + self::databases() + self::wordpress() + self::docker() + self::mailer() + self::storage() + self::server();
+            + self::traffic() + self::databases() + self::wordpress() + self::docker() + self::mailer() + self::storage() + self::server() + self::marketplace();
     }
 
     /** @return array<string, mixed>|null */
@@ -676,6 +687,38 @@ final class CipiOps
                 'doc' => 'Ask for the home page and the sitemap\'s pages again after a purge or a deploy — max of them.'],
             'cache.warm.now' => ['route' => ['POST', '/apps/{name}/cache/warm'], 'ability' => 'nginx-manage', 'job' => 'cache-warm-now',
                 'cmd' => ['cache', '@name', 'warm', 'now', '--json'], 'in' => ['name' => 'app'], 'what' => 'Warming the page cache', 'doc' => 'Warm an app\'s page cache now.'],
+        ];
+    }
+
+    /**
+     * Ready-made applications (Cipi 6.3.0). The catalogue is the core's, and it
+     * is closed: an entry is an id, never a repository or a package. The
+     * administrator's password is made by Cipi and is in the job's result,
+     * like the SSH and database passwords of any new app.
+     */
+    private static function marketplace(): array
+    {
+        $what = 'The marketplace';
+        $app = ['name' => 'app'];
+
+        return [
+            'marketplace.list' => ['route' => ['GET', '/marketplace'], 'ability' => 'apps-view', 'min' => '6.3.0', 'cmd' => ['marketplace', 'list', '--json'], 'what' => $what,
+                'doc' => 'The applications Cipi installs ready to use, in alphabetical order: what each is for, its PHP and its database, how one signs in, and what it needs on the server — installed already or not.', 'mcp' => 'MarketplaceList'],
+            'marketplace.show' => ['route' => ['GET', '/marketplace/{id}'], 'ability' => 'apps-view', 'min' => '6.3.0', 'cmd' => ['marketplace', 'show', '@id', '--json'], 'in' => ['id' => 'id'], 'what' => $what,
+                'doc' => 'One application of the marketplace.'],
+            'marketplace.install' => ['route' => ['POST', '/marketplace/{id}/install'], 'ability' => 'apps-create', 'min' => '6.3.0', 'job' => 'marketplace-install', 'stdin' => 'db_password',
+                'cmd' => ['marketplace', 'install', '@id', ['--domain=', 'domain'], ['--user=', 'user'], ['--admin-email=', 'admin_email'], ['--admin-user=', 'admin_user'], ['--php=', 'php'], ['--engine=', 'engine'],
+                    ['--sqlite', 'sqlite'], ['--db-host=', 'db_host'], ['--db-port=', 'db_port'], ['--db-name=', 'db_name'], ['--db-user=', 'db_user'], ['--db-password-stdin', 'db_password'],
+                    ['--imap-host=', 'imap_host'], ['--smtp-host=', 'smtp_host'], ['--ssl', 'ssl'], '--yes'],
+                'in' => ['id' => 'id', 'domain' => 'newdomain', 'user' => 'newapp', 'admin_email' => 'address', 'admin_user' => 'adminuser', 'php' => 'php', 'engine' => 'enum:mariadb|pgsql',
+                    'sqlite' => 'bool', 'db_host' => 'dbhost', 'db_port' => 'int:1:65535', 'db_name' => 'dbname', 'db_user' => 'dbuser', 'db_password' => 'dbpass',
+                    'imap_host' => 'mailserver', 'smtp_host' => 'mailserver', 'ssl' => 'bool'],
+                'need' => ['domain'], 'asks' => ['db_host' => 'db_password', 'db_port' => 'db_host', 'db_name' => 'db_host', 'db_user' => 'db_host', 'db_password' => 'db_host', 'smtp_host' => 'imap_host'], 'what' => $what,
+                'doc' => 'Install an application: the app, its database, what it needs on the server (needs, in the list), its first deploy and its administrator. The result has the address and what one signs in with (login, in the list): a user name and a password, a password alone, or an API key, shown only there.', 'mcp' => 'MarketplaceInstall'],
+            'marketplace.password' => ['route' => ['POST', '/apps/{name}/marketplace/password'], 'ability' => 'apps-edit', 'min' => '6.3.0', 'job' => 'marketplace-password',
+                'cmd' => ['marketplace', 'password', '@name'], 'in' => $app, 'what' => $what, 'doc' => 'A new password for the administrator of an app of the marketplace, or a new API key, made by Cipi: it is in the result, and shown only there. Refused for an application that has neither (login: none).'],
+            'marketplace.update' => ['route' => ['POST', '/apps/{name}/marketplace/update'], 'ability' => 'apps-edit', 'min' => '6.3.0', 'job' => 'marketplace-update',
+                'cmd' => ['marketplace', 'update', '@name'], 'in' => $app, 'what' => $what, 'doc' => 'Put the current release in place, with its settings and what was added to it kept. An application that comes from its repository (kind: app, in the list) is updated by a deploy, WordPress by its own update.'],
         ];
     }
 }

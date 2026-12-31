@@ -31,7 +31,7 @@ class CipiJobTimeout
      */
     public static function forCommand(string $command): int
     {
-        return self::isDeploy($command) || self::isTransfer($command) || self::isPreviewCreate($command) || self::isBucketCopy($command) || self::isLambda($command) || self::isAwsData($command) || self::isDbUninstall($command) ? self::DEPLOY_SECONDS : self::SECONDS;
+        return self::isDeploy($command) || self::isTransfer($command) || self::isPreviewCreate($command) || self::isMarketplaceInstall($command) || self::isBucketCopy($command) || self::isLambda($command) || self::isAwsData($command) || self::isDbUninstall($command) ? self::DEPLOY_SECONDS : self::SECONDS;
     }
 
     /**
@@ -58,6 +58,16 @@ class CipiJobTimeout
     public static function isPreviewCreate(string $command): bool
     {
         return str_starts_with(trim($command), 'preview create ');
+    }
+
+    /**
+     * `marketplace install …`: an app is made and deployed for the first time, after what
+     * it needs is installed on the server — a scanner with its database can be a download
+     * of hundreds of MB — as long as a deploy may take.
+     */
+    public static function isMarketplaceInstall(string $command): bool
+    {
+        return str_starts_with(trim($command), 'marketplace install ');
     }
 
     /** `sync push …`: databases and storage travel with the apps — as long as a deploy may take. */
