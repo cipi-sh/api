@@ -11,6 +11,8 @@ Four tags have no section of their own, and four sections have no tag (checked i
 
 ## [Unreleased]
 
+## [1.67.0] — 2026-12-31
+
 For Cipi 6.3.0, where an app can have its database elsewhere. On an older server the new fields answer `503`; the fix needs no newer Cipi.
 
 ### Added
