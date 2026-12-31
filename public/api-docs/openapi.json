@@ -23723,7 +23723,7 @@
                     "Marketplace"
                 ],
                 "summary": "Install an application of the marketplace",
-                "description": "`cipi marketplace install <id> --domain=… … --yes` (Cipi CLI >= 6.3.0). The app, its database, what it needs on the server (`needs` of `GET /marketplace/{id}`), its first deploy and its administrator. The database is a new one on this server, SQLite where there is no database server, or the one of `db_host`. The administrator's password is made by Cipi: it is in the job's result, with the address and the user name, and shown only there. Async job (`marketplace-install`, two hours at most): poll `GET /jobs/{id}`. Requires `apps-create` ability.",
+                "description": "`cipi marketplace install <id> --domain=… … --yes` (Cipi CLI >= 6.3.0). The app, its database, what it needs on the server (`needs` of `GET /marketplace/{id}`), its first deploy and its administrator. The database is a new one on this server, SQLite where there is no database server, or the one of `db_host`. The administrator's password, or the API key, is made by Cipi: it is in the job's result, with the address and the user name, and shown only there. Async job (`marketplace-install`, two hours at most): poll `GET /jobs/{id}`. Requires `apps-create` ability.",
                 "operationId": "marketplaceInstall",
                 "parameters": [
                     {
@@ -23757,12 +23757,12 @@
                                     },
                                     "admin_email": {
                                         "type": "string",
-                                        "description": "The administrator's email, for the applications that sign in with one (`login: email`) and for WordPress. Default: `admin@<domain>`"
+                                        "description": "The administrator's email, for the applications whose `asks` has it. Default: `admin@<domain>`"
                                     },
                                     "admin_user": {
                                         "type": "string",
                                         "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,39}$",
-                                        "description": "The administrator's user name, for the applications that sign in with one (`login: user`). Default: `admin`"
+                                        "description": "The administrator's user name, for the applications whose `asks` has it. Default: `admin`"
                                     },
                                     "php": {
                                         "type": "string",
@@ -23804,6 +23804,15 @@
                                         "writeOnly": true,
                                         "maxLength": 256,
                                         "description": "Sent to the command's standard input: never on a command line, in the job's parameters or in its output. Encrypted while it waits in the queue"
+                                    },
+                                    "imap_host": {
+                                        "type": "string",
+                                        "description": "The server the mail is read from: host, or host:port (993). For the applications whose `asks` has it, and required by them",
+                                        "example": "imap.example.com"
+                                    },
+                                    "smtp_host": {
+                                        "type": "string",
+                                        "description": "The server the mail is sent through: host, or host:port (587). Default: the host of `imap_host`"
                                     },
                                     "ssl": {
                                         "type": "boolean",
@@ -23863,7 +23872,7 @@
                     "Marketplace"
                 ],
                 "summary": "A new password for the administrator",
-                "description": "`cipi marketplace password <name>` (Cipi CLI >= 6.3.0). For an app installed from the marketplace. Made by Cipi: it is in the job's result, and shown only there. Async job (`marketplace-password`): poll `GET /jobs/{id}`. Requires `apps-edit` ability.",
+                "description": "`cipi marketplace password <name>` (Cipi CLI >= 6.3.0). For an app installed from the marketplace. Made by Cipi: it is in the job's result, and shown only there. For Shlink it is an API key; an application whose `login` is `none` has none, and the job says so. Async job (`marketplace-password`): poll `GET /jobs/{id}`. Requires `apps-edit` ability.",
                 "operationId": "marketplacePassword",
                 "parameters": [
                     {
@@ -23919,7 +23928,7 @@
                     "Marketplace"
                 ],
                 "summary": "Put the current release in place",
-                "description": "`cipi marketplace update <name>` (Cipi CLI >= 6.3.0). phpMyAdmin and SnappyMail, with their settings kept. The other applications are updated by a deploy, WordPress by `POST /apps/{name}/wordpress/update`: for them the job says so. Async job (`marketplace-update`): poll `GET /jobs/{id}`. Requires `apps-edit` ability.",
+                "description": "`cipi marketplace update <name>` (Cipi CLI >= 6.3.0). The current release, with its settings and what was added to it kept. The applications that come from their repository are updated by a deploy, WordPress by `POST /apps/{name}/wordpress/update`: for them the job says so. Async job (`marketplace-update`): poll `GET /jobs/{id}`. Requires `apps-edit` ability.",
                 "operationId": "marketplaceUpdate",
                 "parameters": [
                     {
@@ -31754,9 +31763,25 @@
                         "type": "string",
                         "enum": [
                             "email",
-                            "user"
+                            "user",
+                            "password",
+                            "key",
+                            "none"
                         ],
-                        "description": "What its administrator signs in with"
+                        "description": "What one signs in with: `email` or `user` with a password; `password` alone; `key`, an API key; `none`: people use their own mailbox, or nobody signs in"
+                    },
+                    "asks": {
+                        "type": "array",
+                        "description": "The inputs of the installation this application makes use of. `imap_host` is required where it is",
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "admin_email",
+                                "admin_user",
+                                "imap_host",
+                                "smtp_host"
+                            ]
+                        }
                     },
                     "default_user": {
                         "type": "string",
@@ -31831,6 +31856,10 @@
                                     "password": {
                                         "type": "string",
                                         "description": "The administrator's: shown only here"
+                                    },
+                                    "api_key": {
+                                        "type": "string",
+                                        "description": "In place of a user name and a password, for an application whose `login` is `key`"
                                     }
                                 }
                             }

@@ -173,11 +173,11 @@ class CipiOutputParser
         return ($app ?? ['app' => $m[2][0]]) + ['marketplace' => ['name' => trim($m[1][0])] + ($this->parseMarketplaceLogin(substr($text, $m[0][1])) ?? [])];
     }
 
-    /** The address, the user name and the password `cipi marketplace` prints once. */
+    /** The address, and what `cipi marketplace` prints once to sign in with: a user name and a password, a password alone, or an API key. */
     protected function parseMarketplaceLogin(string $text): ?array
     {
         $out = [];
-        foreach (['address' => 'Address', 'username' => 'Username', 'password' => 'Password'] as $key => $label) {
+        foreach (['address' => 'Address', 'username' => 'Username', 'password' => 'Password', 'api_key' => 'API key'] as $key => $label) {
             if (preg_match('/^\s*' . $label . ':\s+(\S+)/m', $text, $m)) {
                 $out[$key] = $m[1];
             }
