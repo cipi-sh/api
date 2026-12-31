@@ -52,6 +52,11 @@ class CipiOpsService
                 throw new CipiOpsInputException("{$name} is required");
             }
         }
+        foreach ((array) ($op['asks'] ?? []) as $name => $with) {
+            if ($this->given($input, $name) && ! $this->given($input, $with)) {
+                throw new CipiOpsInputException("{$name} goes with {$with}");
+            }
+        }
         if (isset($op['one_of'])) {
             $given = array_values(array_filter($op['one_of'], fn ($n) => $this->given($input, $n)));
             if (count($given) !== 1) {
@@ -60,7 +65,9 @@ class CipiOpsService
         }
 
         // What goes to standard input is not on the command line, and is checked all the same.
-        if (isset($op['stdin'])) {
+        // A job may have none: what it was not given is not asked for on the command line either.
+        $secret = $op['stdin'] ?? null;
+        if ($secret !== null && (! isset($op['job']) || $this->given($input, $secret))) {
             $this->values($op['stdin'], $types[$op['stdin']], $input[$op['stdin']] ?? null);
         }
 
@@ -99,6 +106,8 @@ class CipiOpsService
                 $parts[] = $this->bool($name, $input[$name] ?? null) ? $yes : $no;
             } elseif (! $this->given($input, $name)) {
                 continue;
+            } elseif ($name === $secret) {
+                $parts[] = $form;
             } elseif (str_ends_with($form, '=')) {
                 foreach ($this->values($name, $type, $input[$name]) as $value) {
                     $parts[] = $form . $this->word($type, $value);
@@ -122,7 +131,7 @@ class CipiOpsService
     public function run(string $id, array $input): mixed
     {
         $op = $this->op($id);
-        $this->version->require(CipiOps::MIN_CIPI, $op['what']);
+        $this->version->require(self::min($op), $op['what']);
         $command = $this->command($id, $input);
 
         // A secret is one line; a file's text goes as it is, every line.
@@ -140,7 +149,7 @@ class CipiOpsService
         }
         $decoded = self::decode($output);
         if ($decoded === null) {
-            throw new \RuntimeException('cipi ' . $op['cmd'][0] . ' did not answer in JSON (Cipi CLI ≥ ' . CipiOps::MIN_CIPI . ' required)');
+            throw new \RuntimeException('cipi ' . $op['cmd'][0] . ' did not answer in JSON (Cipi CLI ≥ ' . self::min($op) . ' required)');
         }
 
         return $decoded;
@@ -157,12 +166,25 @@ class CipiOpsService
         if (! isset($op['job'])) {
             throw new \LogicException("{$id} is not a job");
         }
-        $this->version->require(CipiOps::MIN_CIPI, $op['what']);
+        $this->version->require(self::min($op), $op['what']);
         $command = $this->command($id, $input);
-        // What the job says it was asked: the inputs, never a secret (a job is never given one).
+        // What the job says it was asked: the inputs, never the secret among them. That goes
+        // beside them, encrypted in the queue, and to the command's standard input.
         $params = array_intersect_key($input, (array) ($op['in'] ?? []));
+        $secret = $op['stdin'] ?? null;
+        if ($secret === null) {
+            return $this->jobs->dispatch($op['job'], $command, $params);
+        }
+        $value = $this->given($input, $secret) ? (string) $input[$secret] : null;
+        unset($params[$secret]);
 
-        return $this->jobs->dispatch($op['job'], $command, $params);
+        return $this->jobs->dispatch($op['job'], $command, $params, $value);
+    }
+
+    /** The Cipi an operation needs. */
+    private static function min(array $op): string
+    {
+        return (string) ($op['min'] ?? CipiOps::MIN_CIPI);
     }
 
     public function isJob(string $id): bool
@@ -323,6 +345,23 @@ class CipiOpsService
                 }
 
                 return [$app];
+
+            case 'newapp':
+                $app = $this->scalar($name, 'app', $value);
+                if ($this->validator->appExists($app)) {
+                    throw new CipiOpsInputException("App '{$app}' already exists");
+                }
+
+                return [$app];
+
+            case 'newdomain':
+                $domain = strtolower($this->scalar($name, 'domain', $value));
+                $by = $this->validator->domainUsedBy($domain);
+                if ($by !== null) {
+                    throw new CipiOpsInputException("Domain '{$domain}' is already used by app '{$by}'");
+                }
+
+                return [$domain];
 
             default:
                 return [$this->scalar($name, $kind, $value)];

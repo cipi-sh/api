@@ -24,7 +24,7 @@ use Illuminate\Routing\Controller;
  *
  *   404  the app named does not exist
  *   422  a value is missing or is not what its type says — or the CLI said no
- *   503  the core is older than 6.0.0, or did not answer
+ *   503  the core is older than the operation needs (6.0.0 for most), or did not answer
  */
 class OpsController extends Controller
 {

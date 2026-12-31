@@ -161,6 +161,8 @@ use CipiApi\Mcp\Tools\AnalyticsShowTool;
 use CipiApi\Mcp\Tools\DbPitrStatusTool;
 use CipiApi\Mcp\Tools\DbPitrRecoverTool;
 use CipiApi\Mcp\Tools\DbSlowlogDigestTool;
+use CipiApi\Mcp\Tools\MarketplaceInstallTool;
+use CipiApi\Mcp\Tools\MarketplaceListTool;
 use CipiApi\Mcp\Tools\WordpressListTool;
 use CipiApi\Mcp\Tools\WordpressStatusTool;
 use CipiApi\Mcp\Tools\WordpressUpdateTool;
@@ -360,6 +362,8 @@ class CipiServer extends Server
         DbPitrStatusTool::class,
         DbPitrRecoverTool::class,
         DbSlowlogDigestTool::class,
+        MarketplaceListTool::class,
+        MarketplaceInstallTool::class,
         WordpressListTool::class,
         WordpressStatusTool::class,
         WordpressUpdateTool::class,

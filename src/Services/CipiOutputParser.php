@@ -10,6 +10,8 @@ class CipiOutputParser
 
         $result = match ($type) {
             'app-create' => $this->parseAppCreate($plain),
+            'marketplace-install' => $this->parseMarketplaceInstall($plain),
+            'marketplace-password' => $this->parseMarketplaceLogin($plain),
             'app-clone' => $this->parseAppClone($plain),
             'app-edit' => $this->parseAppEdit($plain),
             'app-webhook-recreate' => $this->parseAppWebhookRecreate($plain),
@@ -154,6 +156,34 @@ class CipiOutputParser
             'build' => $build,
             'repository_access' => $this->parseRepositoryAccess($text),
         ], fn ($v) => $v !== null);
+    }
+
+    /**
+     * `cipi marketplace install`: the app as `cipi app create` says it, and under
+     * `marketplace` its name, its address and its administrator. An installation that
+     * stopped halfway has the first part alone: the app is there, the rest is not.
+     */
+    protected function parseMarketplaceInstall(string $text): ?array
+    {
+        $app = $this->parseAppCreate($text);
+        if (! preg_match('/^\s*(.+) IS INSTALLED: (\S+)\s*$/m', $text, $m, PREG_OFFSET_CAPTURE)) {
+            return $app;
+        }
+
+        return ($app ?? ['app' => $m[2][0]]) + ['marketplace' => ['name' => trim($m[1][0])] + ($this->parseMarketplaceLogin(substr($text, $m[0][1])) ?? [])];
+    }
+
+    /** The address, the user name and the password `cipi marketplace` prints once. */
+    protected function parseMarketplaceLogin(string $text): ?array
+    {
+        $out = [];
+        foreach (['address' => 'Address', 'username' => 'Username', 'password' => 'Password'] as $key => $label) {
+            if (preg_match('/^\s*' . $label . ':\s+(\S+)/m', $text, $m)) {
+                $out[$key] = $m[1];
+            }
+        }
+
+        return $out === [] ? null : $out;
     }
 
     /**

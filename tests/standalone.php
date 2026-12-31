@@ -3032,10 +3032,11 @@ namespace {
     if (! class_exists(CipiApi\Services\CipiJobService::class, false)) { require $root . '/src/Services/CipiJobService.php'; }
     $jobs = new class($cli) extends CipiApi\Services\CipiJobService {
         public array $queued = [];
+        public ?string $secret = null;
         public function dispatch(string $type, string $command, array $params = [], ?string $secret = null): CipiApi\Models\CipiJob {
             if (! $this->cli->commandIsPermitted($command)) { throw new \RuntimeException("not permitted: {$command}"); }
             if (CipiApi\Services\CipiJobAbilities::forType($type) === null) { throw new \RuntimeException("no ability: {$type}"); }
-            $this->queued[] = [$type, $command, $params];
+            $this->queued[] = [$type, $command, $params]; $this->secret = $secret;
             return new CipiApi\Models\CipiJob('pending', null, $type, $params);
         }
     };
@@ -3048,7 +3049,7 @@ namespace {
     foreach ($all as $id => $op) {
         $key = $op['route'][0] . ' ' . $op['route'][1];
         $shape = $shape && ! isset($routes6[$key]) && in_array($op['route'][0], ['GET', 'POST', 'PUT', 'DELETE'], true) && in_array($op['ability'], $abilities, true)
-            && is_string($op['doc'] ?? null) && is_string($op['what'] ?? null) && ! (isset($op['job']) && isset($op['stdin']));
+            && is_string($op['doc'] ?? null) && is_string($op['what'] ?? null) && (! isset($op['stdin']) || isset($op['in'][$op['stdin']]));
         $routes6[$key] = true;
         foreach ($op['cmd'] as $part) {
             $name = is_array($part) ? $part[1] : (in_array($part[0], ['@', '?'], true) ? substr($part, 1) : null);
@@ -3059,7 +3060,7 @@ namespace {
         // A GET changes nothing: it is never a job. What is read under a -view ability is a GET, or a POST that only asks (a preview, a test request).
         $shape = $shape && ! ($op['route'][0] === 'GET' && isset($op['job']));
     }
-    ok(count($all) >= 110 && $shape, count($all) . ' operations: a route each and none twice, an ability the tokens know, every value of a command and of a path declared, no job that takes a secret');
+    ok(count($all) >= 110 && $shape, count($all) . ' operations: a route each and none twice, an ability the tokens know, every value of a command and of a path declared');
     $jobTypes = $O::jobAbilities();
     ok(count($jobTypes) >= 60 && array_intersect_key($jobTypes, CipiApi\Services\CipiJobAbilities::ABILITIES) === [] && CipiApi\Services\CipiJobAbilities::forType('shield-apply') === 'shield-manage'
         && CipiApi\Services\CipiJobAbilities::forType('db-pitr-recover') === 'dbs-manage' && CipiApi\Services\CipiJobAbilities::forType('app-create') === 'apps-create' && CipiApi\Services\CipiJobAbilities::forType('nope') === null,
@@ -3081,8 +3082,8 @@ namespace {
         'cdn' => 'bunny', 'url' => 'https://lb.example.com/ips.txt', 'params' => ['aff_id', 'ref'], 'max' => 50,
         'hostname' => 'mail.example.com', 'implicit' => '465', 'selector' => 'cipi', 'host' => 'smtp.relay.example.com', 'password' => 'p4ss w0rd!', 'hours' => 48,
         'bucket' => 'media', 'quota' => '5G', 'max_objects' => 100000, 'key' => 'uploads', 'scope' => 'read', 'no_env' => true, 'expire_days' => 30, 'prefix' => 'tmp/', 'abort_days' => 7,
-        'origins' => ['https://app.example.com', 'https://*.example.org'], 'username' => 'andrea', 'registry' => 'ghcr.io', 'compose' => "services:\n  web: {image: nginx}\n", 'container' => 'web'];
-    $perOp = ['secscan.set' => ['settings' => ['profile' => 'deep', 'errors' => false]], 'analytics.set' => ['settings' => ['retention' => 12, 'anonymize' => true]], 'secscan.issue' => ['status' => 'false-positive'],
+        'origins' => ['https://app.example.com', 'https://*.example.org'], 'username' => 'andrea', 'admin_email' => 'ada@example.com', 'admin_user' => 'ada', 'php' => '8.6', 'engine' => 'mariadb', 'sqlite' => false, 'db_host' => 'db.example.com', 'db_port' => 3306, 'db_name' => 'stats', 'db_user' => 'stats', 'db_password' => 'p4ss w0rd!', 'ssl' => true, 'registry' => 'ghcr.io', 'compose' => "services:\n  web: {image: nginx}\n", 'container' => 'web'];
+    $perOp = ['marketplace.show' => ['id' => 'indiestats'], 'marketplace.install' => ['id' => 'indiestats', 'domain' => 'stats.example.com', 'user' => 'indiestats'], 'secscan.set' => ['settings' => ['profile' => 'deep', 'errors' => false]], 'analytics.set' => ['settings' => ['retention' => 12, 'anonymize' => true]], 'secscan.issue' => ['status' => 'false-positive'],
         'secscan.issues' => ['status' => 'open'], 'analytics.show' => ['range' => '30d', 'to' => '2026-11-30'], 'pitr.recover' => ['to' => '2026-12-18 14:30:00', 'ago' => null, 'name' => 'shop_db'],
         'pitr.points' => ['name' => 'shop_db'], 'docker.add' => ['name' => 'mail', 'path' => null, 'port' => null], 'balancer.create' => ['name' => 'shoplb', 'method' => 'least-conn'], 'sshport.move' => ['port' => 2222], 'slowlog.digest' => ['range' => 'all'],
         'waf.top' => ['range' => '24h'], 'traffic.list' => ['range' => '7d'], 'traffic.show' => ['range' => '1h'],
@@ -3178,6 +3179,10 @@ namespace {
         ['docker.stage', ['service' => 'x', 'compose' => '']], ['docker.stage', ['service' => 'x', 'compose' => "services: {}\0"]], ['docker.stage', ['service' => 'x', 'compose' => str_repeat('#', 262145)]], ['docker.stage', ['service' => 'x', 'compose' => "\xff\xfe"]],
         ['docker.login', ['registry' => 'GHCR.io', 'username' => 'a', 'password' => 'x']], ['docker.login', ['registry' => 'ghcr.io/x', 'username' => 'a', 'password' => 'x']], ['docker.login', ['registry' => 'ghcr.io', 'username' => 'a b', 'password' => 'x']], ['docker.login', ['registry' => 'ghcr.io', 'username' => 'a', 'password' => "x\ny"]],
         ['docker.logs', ['service' => 'mail', 'container' => '--follow']],
+        ['marketplace.show', ['id' => '--json']], ['marketplace.install', ['id' => 'https://evil.example/x.git', 'domain' => 's.example.com']], ['marketplace.install', ['id' => 'indiestats']], ['marketplace.install', ['id' => 'indiestats', 'domain' => 's.example.com --yes']],
+        ['marketplace.install', ['id' => 'indiestats', 'domain' => 's.example.com', 'user' => 'shop']], ['marketplace.install', ['id' => 'indiestats', 'domain' => 's.example.com', 'php' => '8.6; id']], ['marketplace.install', ['id' => 'indiestats', 'domain' => 's.example.com', 'admin_user' => "ada\n"]],
+        ['marketplace.install', ['id' => 'indiestats', 'domain' => 's.example.com', 'db_host' => 'db.example.com']], ['marketplace.install', ['id' => 'indiestats', 'domain' => 's.example.com', 'db_password' => 'x']], ['marketplace.install', ['id' => 'indiestats', 'domain' => 's.example.com', 'db_host' => 'db.example.com', 'db_password' => "a\nb"]],
+        ['marketplace.install', ['id' => 'indiestats', 'domain' => 's.example.com', 'db_host' => 'mysql://db', 'db_password' => 'x']], ['marketplace.install', ['id' => 'indiestats', 'domain' => 's.example.com', 'db_host' => 'db.example.com', 'db_user' => '-x', 'db_password' => 'x']],
         ['sshport.move', ['port' => 80]], ['sshport.move', ['port' => '2222 --now']], ['sshport.move', ['port' => 70000]], ['realip.proxy', ['addresses' => ['10.0.0.1; id']]], ['realip.proxy', ['addresses' => []]], ['realip.url', ['url' => 'http://plain.example.com/x']],
         ['realip.url', ['url' => 'https://x.example.com/a b']], ['realip.cdn', ['cdn' => 'cloudflare --yes']], ['cache.params', ['name' => 'shop', 'params' => ['a=b']]], ['cache.warm', ['name' => 'shop']], ['cache.warm', ['name' => 'shop', 'enabled' => 'maybe']],
         ['mailer.install', ['hostname' => 'mail.example.com --port=25']], ['mailer.install', ['hostname' => 'Mail.Example.com']], ['mailer.install', ['hostname' => 'mail.example.com', 'port' => 25]], ['mailer.install', ['port' => 587]],
@@ -3249,7 +3254,7 @@ namespace {
     $tools = array_filter(array_map(fn ($op) => $op['mcp'] ?? null, $all));
     $missing = array_filter($tools, fn ($t) => ! str_contains($mcp, "        {$t}Tool::class,") || ! str_contains($mcp, "use CipiApi\\Mcp\\Tools\\{$t}Tool;") || ! is_file($root . "/src/Mcp/Tools/{$t}Tool.php"));
     preg_match_all('/^        \w+::class,$/m', $mcp, $registered); preg_match('/defaultPaginationLength = (\d+)/', $mcp, $pl);
-    ok(count($tools) === 47 && $missing === [] && (int) $pl[1] > count($registered[0]), count($tools) . ' MCP tools, each registered — and the list is longer than the tools are many (' . count($registered[0]) . ' of ' . $pl[1] . ')');
+    ok(count($tools) === 49 && $missing === [] && (int) $pl[1] > count($registered[0]), count($tools) . ' MCP tools, each registered — and the list is longer than the tools are many (' . count($registered[0]) . ' of ' . $pl[1] . ')');
     $scan = (string) file_get_contents($root . '/src/Mcp/Tools/SecscanScanTool.php');
     ok(str_contains($scan, "'profile' => ['quick', 'standard', 'deep'],") && ! str_contains($scan, 'pentest_confirmed') && ! str_contains((string) file_get_contents($root . '/src/Mcp/Tools/DockerAddTool.php'), "'env'"), 'an agent is not given the scan that submits forms');
     $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
@@ -3534,6 +3539,46 @@ namespace {
     };
     ok(array_map(fn ($n) => $v63at->getDbAt($n), ['a', 'b', 'c', 'd', 'gone']) === ['sqlite', 'external', null, null, null] && substr_count($actl, '$this->validator->getDbAt($name)') === 2 && isset($spec['components']['schemas']['AppShowResponse']['properties']['data']['properties']['db_at']), 'db_at: in the list and in the app');
     ok(str_contains((string) file_get_contents($root . '/README.md'), '`db_password` is required with `db_host`'), 'README');
+
+    echo "\n--- the marketplace (1.67.0, Cipi 6.3.0)\n";
+    $mpApps = $T . '/apps-marketplace.json';
+    file_put_contents($mpApps, json_encode(['shop' => ['domain' => 'shop.example.com', 'aliases' => ['www.shop.example.com']], 'stats' => ['marketplace' => 'indiestats', 'marketplace_login' => 'ada@example.com'], 'pma' => ['marketplace' => 'phpmyadmin', 'marketplace_login' => '']]));
+    $mpValidator = new class($mpApps) extends CipiApi\Services\CipiValidationService {
+        public function __construct(public string $f) {}
+        public function getApps(): array { return json_decode((string) file_get_contents($this->f), true); }
+        public function appExists(string $name): bool { return isset($this->getApps()[$name]); }
+    };
+    $mpCli = new ScriptCli; $jobs->queued = []; $jobs->secret = null;
+    $mp = new CipiApi\Services\CipiOpsService($mpCli, $mpValidator, new FakeVersion('6.3.0'), $jobs);
+    $mpCli->by = ['marketplace list --json' => ['output' => '{"apps":[{"id":"boogle","needs":[]},{"id":"hackly","needs":[{"id":"pkg:nmap","name":"Nmap","installed":false}]}]}', 'exit_code' => 0, 'success' => true],
+        "marketplace show 'nope' --json" => ['output' => "\033[0;31m[ERROR]\033[0m Nothing called 'nope' in the marketplace", 'exit_code' => 1, 'success' => false]];
+    ok($mp->run('marketplace.list', [])['apps'][1]['needs'][0]['name'] === 'Nmap', 'the list, with what each needs');
+    ok(str_contains((string) thrown(fn () => $mp->run('marketplace.show', ['id' => 'nope'])), "CipiOpsRefusedException: Nothing called 'nope'"), 'one that is not there: refused, in the words of the core');
+    $mp->dispatch('marketplace.install', ['id' => 'indiestats', 'domain' => 'Stats.example.com', 'ssl' => true]);
+    ok($jobs->queued[0][1] === "marketplace install 'indiestats' --domain='stats.example.com' --ssl --yes" && $jobs->secret === null, 'installed with a domain alone: ' . $jobs->queued[0][1]);
+    $mp->dispatch('marketplace.install', ['id' => 'indiestats', 'domain' => 'stats.example.com', 'user' => 'numbers', 'admin_email' => 'ada@example.com', 'db_host' => 'db.example.com', 'db_port' => 3306, 'db_password' => 'S3cret!pw']);
+    ok($jobs->queued[1][1] === "marketplace install 'indiestats' --domain='stats.example.com' --user='numbers' --admin-email='ada@example.com' --db-host='db.example.com' --db-port=3306 --db-password-stdin --yes"
+        && $jobs->secret === 'S3cret!pw' && ! str_contains(json_encode($jobs->queued), 'S3cret'), 'on a database elsewhere: its password goes beside the job, not in its command nor in its parameters');
+    ok(str_contains((string) thrown(fn () => $mp->dispatch('marketplace.install', ['id' => 'indiestats', 'domain' => 'www.shop.example.com'])), "already used by app 'shop'")
+        && str_contains((string) thrown(fn () => $mp->dispatch('marketplace.install', ['id' => 'indiestats', 'domain' => 's.example.com', 'user' => 'stats'])), "App 'stats' already exists") && count($jobs->queued) === 2, 'a domain or a name that is taken: an answer, not a job that fails');
+    $mpOld = new CipiApi\Services\CipiOpsService($mpCli, $mpValidator, new FakeVersion('6.2.0'), $jobs);
+    ok(str_contains((string) thrown(fn () => $mpOld->run('marketplace.list', [])), 'Cipi 6.3.0') && str_contains((string) thrown(fn () => $mpOld->dispatch('marketplace.password', ['name' => 'stats'])), 'Cipi 6.3.0') && ! str_contains((string) thrown(fn () => $mpOld->run('wp.list', [])), 'needs Cipi'), 'on Cipi 6.2.0: needs 6.3.0, and the operations of 6.0.0 do not');
+    $JTm = CipiApi\Services\CipiJobTimeout::class; $JAm = CipiApi\Services\CipiJobAbilities::class;
+    ok($JTm::forCommand("marketplace install 'hackly' --domain='s.example.com' --yes") === 7200 && $JTm::forCommand("marketplace password 'stats'") === 600 && $JAm::forType('marketplace-install') === 'apps-create' && $JAm::forType('marketplace-password') === 'apps-edit', 'an installation has two hours; each job is read under its own ability');
+    $mpOut = "  APP CREATED: numbers\n━━━━\n  Domain:     stats.example.com\n  PHP:        8.6\n  Home:       /home/numbers\n\n  SSH         numbers / SshPw123\n  Database    numbers / DbPw456  (MariaDB)\n\n  Git         public repository, read over https ✓ (no deploy key needed)\n"
+        . "\n━━━━\n  \033[0;32m\033[1mIndieStats IS INSTALLED: numbers\033[0m\n━━━━\n  Address:    http://stats.example.com/login\n  Username:   ada@example.com\n  Password:   AdminPw789\n  Shown only now. A new one: cipi marketplace password numbers\n\n  Updates:    cipi deploy numbers\n";
+    $prs = new CipiApi\Services\CipiOutputParser; $r = $prs->parse('marketplace-install', $mpOut);
+    ok($r['app'] === 'numbers' && $r['ssh']['password'] === 'SshPw123' && $r['database']['password'] === 'DbPw456' && $r['marketplace'] === ['name' => 'IndieStats', 'address' => 'http://stats.example.com/login', 'username' => 'ada@example.com', 'password' => 'AdminPw789'], 'the result: the app as app-create says it, and its administrator');
+    $r = $prs->parse('marketplace-install', substr($mpOut, 0, (int) strpos($mpOut, "\n━━━━\n  \033")) . "\n[ERROR] the first deploy did not finish", false);
+    ok($r['app'] === 'numbers' && ! isset($r['marketplace']) && $prs->parse('marketplace-install', '[ERROR] Domain is already used', false) === ['error' => 'Domain is already used'], 'stopped halfway: the app, and no administrator; stopped before: the reason');
+    ok($prs->parse('marketplace-password', "✓ Password changed\n\n  Address:    https://pma.example.com/\n  Username:   admin\n  Password:   NewPw321  shown only now\n") === ['address' => 'https://pma.example.com/', 'username' => 'admin', 'password' => 'NewPw321'], 'a new password: in the result');
+    ok($mpValidator->getMarketplace('stats') === ['id' => 'indiestats', 'login' => 'ada@example.com'] && $mpValidator->getMarketplace('pma') === ['id' => 'phpmyadmin', 'login' => null] && $mpValidator->getMarketplace('shop') === null && substr_count($actl, '$this->validator->getMarketplace($name)') === 2
+        && isset($spec['components']['schemas']['AppShowResponse']['properties']['data']['properties']['marketplace'], $spec['components']['schemas']['MarketplaceApp']) && ($spec['paths']['/marketplace/{id}/install']['post']['requestBody']['content']['application/json']['schema']['properties']['db_password']['writeOnly'] ?? false), 'marketplace: in the list of the apps and in the app; the OpenAPI');
+    $sudoers = @file_get_contents(dirname($root) . '/cipi/lib/cipi-api-sudoers.sh');
+    if (is_string($sudoers) && str_contains($sudoers, 'cipi marketplace')) {
+        $mpLines = array_filter(['marketplace list --json', 'marketplace show *', 'marketplace install *', 'marketplace password *', 'marketplace update *'], fn ($l) => ! str_contains($sudoers, "/usr/local/bin/cipi {$l},"));
+        ok($mpLines === [], 'the core\'s sudoers have each of these commands');
+    }
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);

@@ -23590,6 +23590,385 @@
                 }
             }
         },
+        "/marketplace": {
+            "get": {
+                "tags": [
+                    "Marketplace"
+                ],
+                "summary": "The applications Cipi installs ready to use",
+                "description": "`cipi marketplace list --json` (Cipi CLI >= 6.3.0). In alphabetical order: what each is for, its PHP and its database, how one signs in, and what it needs on the server, installed already or not. Synchronous. Requires `apps-view` ability.",
+                "operationId": "marketplaceList",
+                "responses": {
+                    "200": {
+                        "description": "The answer of `cipi marketplace`",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "apps": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "$ref": "#/components/schemas/MarketplaceApp"
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "422": {
+                        "description": "A value is missing or is not what it should be — or the CLI refused, in its own words",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "A core older than 6.3.0, or the CLI did not answer",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/marketplace/{id}": {
+            "get": {
+                "tags": [
+                    "Marketplace"
+                ],
+                "summary": "One application of the marketplace",
+                "description": "`cipi marketplace show <id> --json` (Cipi CLI >= 6.3.0). Synchronous. Requires `apps-view` ability.",
+                "operationId": "marketplaceShow",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$",
+                            "example": "indiestats"
+                        },
+                        "description": "An id of `GET /marketplace`"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The answer of `cipi marketplace`",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/MarketplaceApp"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "422": {
+                        "description": "A value is missing or is not what it should be — or the CLI refused, in its own words",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "A core older than 6.3.0, or the CLI did not answer",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/marketplace/{id}/install": {
+            "post": {
+                "tags": [
+                    "Marketplace"
+                ],
+                "summary": "Install an application of the marketplace",
+                "description": "`cipi marketplace install <id> --domain=… … --yes` (Cipi CLI >= 6.3.0). The app, its database, what it needs on the server (`needs` of `GET /marketplace/{id}`), its first deploy and its administrator. The database is a new one on this server, SQLite where there is no database server, or the one of `db_host`. The administrator's password is made by Cipi: it is in the job's result, with the address and the user name, and shown only there. Async job (`marketplace-install`, two hours at most): poll `GET /jobs/{id}`. Requires `apps-create` ability.",
+                "operationId": "marketplaceInstall",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$",
+                            "example": "indiestats"
+                        },
+                        "description": "An id of `GET /marketplace`"
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "domain": {
+                                        "type": "string",
+                                        "description": "Its domain, used by no other app",
+                                        "example": "stats.example.com"
+                                    },
+                                    "user": {
+                                        "type": "string",
+                                        "pattern": "^[a-z][a-z0-9]{2,31}$",
+                                        "description": "The app's name. Default: `default_user` of the application"
+                                    },
+                                    "admin_email": {
+                                        "type": "string",
+                                        "description": "The administrator's email, for the applications that sign in with one (`login: email`) and for WordPress. Default: `admin@<domain>`"
+                                    },
+                                    "admin_user": {
+                                        "type": "string",
+                                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,39}$",
+                                        "description": "The administrator's user name, for the applications that sign in with one (`login: user`). Default: `admin`"
+                                    },
+                                    "php": {
+                                        "type": "string",
+                                        "pattern": "^[78]\\.\\d$",
+                                        "description": "Default: `php.version` of the application",
+                                        "example": "8.6"
+                                    },
+                                    "engine": {
+                                        "type": "string",
+                                        "enum": [
+                                            "mariadb",
+                                            "pgsql"
+                                        ],
+                                        "description": "The database server, for the applications that take either"
+                                    },
+                                    "sqlite": {
+                                        "type": "boolean",
+                                        "description": "The database in a file of the app, for the applications whose `database` is `any`"
+                                    },
+                                    "db_host": {
+                                        "type": "string",
+                                        "description": "A database elsewhere: a name or an IPv4 address. `db_password` goes with it"
+                                    },
+                                    "db_port": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 65535
+                                    },
+                                    "db_name": {
+                                        "type": "string",
+                                        "description": "Default: the app's name"
+                                    },
+                                    "db_user": {
+                                        "type": "string",
+                                        "description": "Default: the app's name"
+                                    },
+                                    "db_password": {
+                                        "type": "string",
+                                        "writeOnly": true,
+                                        "maxLength": 256,
+                                        "description": "Sent to the command's standard input: never on a command line, in the job's parameters or in its output. Encrypted while it waits in the queue"
+                                    },
+                                    "ssl": {
+                                        "type": "boolean",
+                                        "description": "Install the certificate too: the domain has to point to the server already. A certificate that fails does not stop the installation"
+                                    }
+                                },
+                                "required": [
+                                    "domain"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "202": {
+                        "description": "Job dispatched",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobAcceptedResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "422": {
+                        "description": "A value is missing or is not what it should be, the app's name is taken, or the domain is another app's",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "A core older than 6.3.0",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/apps/{name}/marketplace/password": {
+            "post": {
+                "tags": [
+                    "Marketplace"
+                ],
+                "summary": "A new password for the administrator",
+                "description": "`cipi marketplace password <name>` (Cipi CLI >= 6.3.0). For an app installed from the marketplace. Made by Cipi: it is in the job's result, and shown only there. Async job (`marketplace-password`): poll `GET /jobs/{id}`. Requires `apps-edit` ability.",
+                "operationId": "marketplacePassword",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/AppName"
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Job dispatched",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobAcceptedResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "description": "A value is missing or is not what it should be",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "A core older than 6.3.0",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/apps/{name}/marketplace/update": {
+            "post": {
+                "tags": [
+                    "Marketplace"
+                ],
+                "summary": "Put the current release in place",
+                "description": "`cipi marketplace update <name>` (Cipi CLI >= 6.3.0). phpMyAdmin and SnappyMail, with their settings kept. The other applications are updated by a deploy, WordPress by `POST /apps/{name}/wordpress/update`: for them the job says so. Async job (`marketplace-update`): poll `GET /jobs/{id}`. Requires `apps-edit` ability.",
+                "operationId": "marketplaceUpdate",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/AppName"
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Job dispatched",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobAcceptedResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "description": "A value is missing or is not what it should be",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "A core older than 6.3.0",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/wordpress": {
             "get": {
                 "tags": [
@@ -30381,6 +30760,22 @@
                                     ],
                                     "description": "Cipi 5.26.0+: how a deploy moves to the new release, for an app with a server of its own; null for the others"
                                 },
+                                "marketplace": {
+                                    "type": "object",
+                                    "nullable": true,
+                                    "description": "The application of the marketplace it was installed from; null for the others (Cipi 6.3.0)",
+                                    "properties": {
+                                        "id": {
+                                            "type": "string",
+                                            "example": "indiestats"
+                                        },
+                                        "login": {
+                                            "type": "string",
+                                            "nullable": true,
+                                            "description": "Its administrator"
+                                        }
+                                    }
+                                },
                                 "db_at": {
                                     "type": "string",
                                     "nullable": true,
@@ -30564,6 +30959,22 @@
                                     "recreate"
                                 ],
                                 "description": "Cipi 5.26.0+: how a deploy moves to the new release, for an app with a server of its own; null for the others"
+                            },
+                            "marketplace": {
+                                "type": "object",
+                                "nullable": true,
+                                "description": "The application of the marketplace it was installed from; null for the others (Cipi 6.3.0)",
+                                "properties": {
+                                    "id": {
+                                        "type": "string",
+                                        "example": "indiestats"
+                                    },
+                                    "login": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "description": "Its administrator"
+                                    }
+                                }
                             },
                             "db_at": {
                                 "type": "string",
@@ -31282,6 +31693,150 @@
                         "$ref": "#/components/schemas/RepositoryAccess"
                     }
                 }
+            },
+            "MarketplaceApp": {
+                "type": "object",
+                "description": "An application Cipi installs ready to use (Cipi 6.3.0)",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "example": "indiestats"
+                    },
+                    "name": {
+                        "type": "string",
+                        "example": "IndieStats"
+                    },
+                    "tagline": {
+                        "type": "string",
+                        "example": "Web analytics without cookies"
+                    },
+                    "about": {
+                        "type": "string",
+                        "description": "What it is for, in a few sentences"
+                    },
+                    "kind": {
+                        "type": "string",
+                        "enum": [
+                            "app",
+                            "files"
+                        ],
+                        "description": "`app`: from its public repository, updated by a deploy. `files`: the project's own release"
+                    },
+                    "php": {
+                        "type": "object",
+                        "properties": {
+                            "from": {
+                                "type": "string",
+                                "example": "8.3"
+                            },
+                            "to": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "Null: no limit"
+                            },
+                            "version": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "What it would be installed on here",
+                                "example": "8.6"
+                            }
+                        }
+                    },
+                    "database": {
+                        "type": "string",
+                        "enum": [
+                            "any",
+                            "mysql",
+                            "none"
+                        ]
+                    },
+                    "login": {
+                        "type": "string",
+                        "enum": [
+                            "email",
+                            "user"
+                        ],
+                        "description": "What its administrator signs in with"
+                    },
+                    "default_user": {
+                        "type": "string",
+                        "description": "The app's name when none is given"
+                    },
+                    "needs": {
+                        "type": "array",
+                        "description": "What it needs on the server: a PHP version, a package of Cipi's catalogue, Node.js, WP-CLI",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {
+                                    "type": "string"
+                                },
+                                "name": {
+                                    "type": "string",
+                                    "example": "Nmap"
+                                },
+                                "why": {
+                                    "type": "string"
+                                },
+                                "installed": {
+                                    "type": "boolean"
+                                }
+                            }
+                        }
+                    },
+                    "updates": {
+                        "type": "string",
+                        "description": "How it is updated"
+                    },
+                    "source": {
+                        "type": "string",
+                        "format": "uri"
+                    },
+                    "site": {
+                        "type": "string",
+                        "format": "uri"
+                    },
+                    "license": {
+                        "type": "string",
+                        "example": "MIT"
+                    }
+                }
+            },
+            "JobResultMarketplaceInstall": {
+                "description": "Result for marketplace-install job",
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/JobResultAppCreate"
+                    },
+                    {
+                        "type": "object",
+                        "properties": {
+                            "marketplace": {
+                                "type": "object",
+                                "description": "Absent when the installation stopped after the app was made",
+                                "properties": {
+                                    "name": {
+                                        "type": "string",
+                                        "example": "IndieStats"
+                                    },
+                                    "address": {
+                                        "type": "string",
+                                        "format": "uri",
+                                        "example": "https://stats.example.com/login"
+                                    },
+                                    "username": {
+                                        "type": "string",
+                                        "example": "admin@stats.example.com"
+                                    },
+                                    "password": {
+                                        "type": "string",
+                                        "description": "The administrator's: shown only here"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                ]
             },
             "JobResultAppClone": {
                 "type": "object",
@@ -39490,6 +40045,10 @@
         {
             "name": "Analytics",
             "description": "Requests, visitors, countries and addresses per app, kept up to 24 months (Cipi >= 6.0.0)"
+        },
+        {
+            "name": "Marketplace",
+            "description": "Ready-made applications, installed and configured, with their administrator (Cipi >= 6.3.0)"
         },
         {
             "name": "WordPress",
