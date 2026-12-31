@@ -532,17 +532,25 @@ class CipiCliService
      * time more of it arrives — for a job, whose output can then be read while
      * it runs (a deploy takes minutes). The result is the one run() gives.
      *
+     * $input, when there is one, is a secret for the command's standard input,
+     * as in runWithInput(): a command that waits for it is never run without.
+     *
      * @param  callable(string): void  $onOutput
      */
-    public function runStreaming(string $command, callable $onOutput): array
+    public function runStreaming(string $command, callable $onOutput, #[\SensitiveParameter] ?string $input = null): array
     {
         if (! $this->commandIsPermitted($command) || ! function_exists('proc_open')) {
-            return $this->run($command);
+            return $input === null ? $this->run($command) : $this->runWithInput($command, $input);
         }
 
-        $process = @proc_open($this->shellLine($command), [1 => ['pipe', 'w']], $pipes);
+        $process = @proc_open($this->shellLine($command), ($input === null ? [] : [0 => ['pipe', 'r']]) + [1 => ['pipe', 'w']], $pipes);
         if (! is_resource($process)) {
-            return $this->run($command);
+            return $input === null ? $this->run($command) : $this->runWithInput($command, $input);
+        }
+        if ($input !== null) {
+            // Quiet: a command that refuses before it reads has closed its end.
+            @fwrite($pipes[0], str_replace(["\r", "\n"], '', $input) . "\n");
+            @fclose($pipes[0]);
         }
 
         $buffer = '';

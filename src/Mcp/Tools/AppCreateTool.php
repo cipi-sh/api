@@ -127,6 +127,15 @@ class AppCreateTool extends Tool
         if ($err = $this->validator->appDbError($db, $phpFw ?? ($isNode ? 'node' : ($custom ? 'custom' : 'laravel')))) {
             return Response::text("Error: {$err}");
         }
+        // The app's database when it is not one of this server's (Cipi 6.3.0+): the checks of POST /api/apps.
+        $fields = ['engine' => $engine, 'db' => $db, 'no_db' => $noDb];
+        foreach (CipiValidationService::DB_ELSEWHERE_FIELDS as $k) {
+            $fields[$k] = $request->get($k);
+        }
+        $elsewhere = $this->validator->databaseElsewhere($fields, $phpFw ?? ($isRust ? $framework : ($custom ? 'custom' : ($isNode ? 'node' : 'laravel'))));
+        if ($elsewhere['error'] !== null) {
+            return Response::text("Error: {$elsewhere['error']}");
+        }
         if ($phpFw !== null || $isRust) {
             $err = $this->validator->frameworkAppError([
                 'framework' => $framework, 'custom' => $custom, 'octane' => $octane, 'node' => $node,
@@ -287,7 +296,7 @@ class AppCreateTool extends Tool
             }
         }
 
-        $job = $this->jobs->dispatch('app-create', implode(' ', $args), $params);
+        $job = $this->jobs->dispatch('app-create', implode(' ', array_merge($args, $elsewhere['flags'])), $params + $elsewhere['params'], $elsewhere['secret']);
         return Response::text("Job dispatched: {$job->id} (status: pending). Poll JobShow with id {$job->id} for result.");
     }
 
@@ -303,6 +312,14 @@ class AppCreateTool extends Tool
             'docroot' => $schema->string()->description('Document root path for custom apps (e.g. dist, www, public). Default: /'),
             'engine' => $schema->string()->description('Database engine for Laravel apps: mariadb (default) or pgsql. Requires Cipi 4.8+ and installed engine. With db: the engine of that database.'),
             'db' => $schema->string()->description('Custom, Node, WordPress, Symfony and Laravel Rust apps (Cipi 5.18.0+): the name of a new database to create with the app and link to it — user of the same name, generated password in the job result. A Laravel app always gets its own database; a WordPress and a Laravel Rust app get one named like the app unless no_db.'),
+            'sqlite' => $schema->boolean()->description('The app\'s database is an SQLite file in shared/, kept across deploys (Laravel, Symfony, Laravel Rust, Laravel Go; Cipi 6.3.0+). What a Laravel app gets by itself on a server without a database server.'),
+            'db_host' => $schema->string()->description('The app\'s database is one elsewhere, a managed one or another server\'s (Laravel, WordPress, Symfony, Laravel Rust, Laravel Go; Cipi 6.3.0+): its address, a name or an IPv4. db_password is required with it; engine names MySQL/MariaDB or PostgreSQL (from the port when omitted). Cipi creates nothing there: the database has to exist, and the connection is tried before the app is made.'),
+            'db_port' => $schema->integer()->description('With db_host: the port (3306, or 5432 on PostgreSQL)'),
+            'db_name' => $schema->string()->description('With db_host: the database (default: the app\'s name)'),
+            'db_user' => $schema->string()->description('With db_host: the user (default: the database\'s name)'),
+            'db_password' => $schema->string()->description('With db_host: the user\'s password. It goes into the app\'s .env and is not shown with the job.'),
+            'db_ssl' => $schema->boolean()->description('With db_host, a Laravel app on MySQL/MariaDB: connect over TLS, checked against the public CAs'),
+            'db_check' => $schema->boolean()->description('With db_host: false creates the app without trying the connection first'),
             'no_db' => $schema->boolean()->description('No database with the app (WordPress, Symfony, Laravel Rust, custom, Node). Not with db.'),
             'public' => $schema->boolean()->description('The repository is a public one that is not yours (Cipi 5.24.0+): read over https, no deploy key and no webhook on it, so the app deploys by hand (AppDeploy) and never on push.'),
             'queue' => $schema->boolean()->description('Laravel Rust and Laravel Go apps: false for no queue worker (on by default)'),

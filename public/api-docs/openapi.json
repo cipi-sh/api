@@ -6839,7 +6839,7 @@
                     "Databases"
                 ],
                 "summary": "List databases",
-                "description": "Runs `sudo cipi db list` on the server (synchronous). Optional query `engine=mariadb|pgsql` filters to one engine (Cipi 4.8+). Returns engine, name, user, and size when available. Requires `dbs-view`. On Cipi 5.9.0+ each database also carries `app` and `link` (`linked`, `own` \u2014 created with a Laravel app \u2014 or `namespace` \u2014 `<app>_\u2026`) and `size_mb`.",
+                "description": "Runs `sudo cipi db list` on the server (synchronous). Optional query `engine=mariadb|pgsql` filters to one engine (Cipi 4.8+). Returns engine, name, user, and size when available. Requires `dbs-view`. A server without a database server answers an empty list: `local` of `GET /dbs/engines` tells it from a server whose databases are all gone. On Cipi 5.9.0+ each database also carries `app` and `link` (`linked`, `own` \u2014 created with a Laravel app \u2014 or `namespace` \u2014 `<app>_\u2026`) and `size_mb`.",
                 "operationId": "dbList",
                 "responses": {
                     "200": {
@@ -29934,6 +29934,53 @@
                             "type": "boolean",
                             "description": "A public repository that is not yours (Cipi 5.24.0+): read over https, no deploy key and no webhook on it — nobody but its owner can add one — so the app deploys by hand. `422` from the job when the repository cannot be read by anybody."
                         },
+                    "sqlite": {
+                        "type": "boolean",
+                        "description": "Cipi 6.3.0+: the app's database is an SQLite file in `shared/`, kept across deploys. Laravel, Symfony, Laravel Rust and Laravel Go apps. On a server without a database server a Laravel app gets it by itself. Not with `db`, `no_db` or `db_host`. `503` on an older core.",
+                        "example": false
+                    },
+                    "db_host": {
+                        "type": "string",
+                        "maxLength": 260,
+                        "description": "Cipi 6.3.0+: the app's database is one elsewhere, a managed one or another server's. Its address: a name or an IPv4 address, `host:port` accepted. Laravel, WordPress, Symfony, Laravel Rust and Laravel Go apps. `db_password` is required with it; `engine` says MySQL/MariaDB or PostgreSQL (without it, from the port). Cipi creates nothing there: the database has to exist, and the job tries the connection before it makes the app. `503` on an older core.",
+                        "example": "db.example.com"
+                    },
+                    "db_port": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 65535,
+                        "description": "With `db_host`: its port. `3306`, or `5432` on PostgreSQL, when omitted.",
+                        "example": 3306
+                    },
+                    "db_name": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "description": "With `db_host`: the database. The app's name when omitted.",
+                        "example": "shop"
+                    },
+                    "db_user": {
+                        "type": "string",
+                        "maxLength": 128,
+                        "description": "With `db_host`: the user. The database's name when omitted.",
+                        "example": "shop"
+                    },
+                    "db_password": {
+                        "type": "string",
+                        "format": "password",
+                        "writeOnly": true,
+                        "maxLength": 256,
+                        "description": "With `db_host`, required: the user's password. Cipi reads it on standard input and writes it in the app's `.env`. It waits for the worker encrypted, and is not in the job, in a command line or in a log."
+                    },
+                    "db_ssl": {
+                        "type": "boolean",
+                        "description": "With `db_host`, a Laravel app on MySQL or MariaDB: connect over TLS, checked against the public CAs of the server (`MYSQL_ATTR_SSL_CA`). PostgreSQL uses TLS by itself when the server offers it.",
+                        "example": false
+                    },
+                    "db_check": {
+                        "type": "boolean",
+                        "description": "With `db_host`: `false` makes the app without trying the connection first, for a database that is not up yet.",
+                        "example": true
+                    },
                     "no_db": {
                         "type": "boolean",
                         "description": "No database with the app (WordPress, Symfony, Laravel Rust, custom and Node apps). Not with `db`; refused for a Laravel app, which always has its own.",
@@ -30333,6 +30380,15 @@
                                         "recreate"
                                     ],
                                     "description": "Cipi 5.26.0+: how a deploy moves to the new release, for an app with a server of its own; null for the others"
+                                },
+                                "db_at": {
+                                    "type": "string",
+                                    "nullable": true,
+                                    "enum": [
+                                        "sqlite",
+                                        "external"
+                                    ],
+                                    "description": "Cipi 6.3.0+: where the database of the app is when it is not one of this server's. Null: this server's, or none"
                                 }
                             }
                         }
@@ -30508,6 +30564,15 @@
                                     "recreate"
                                 ],
                                 "description": "Cipi 5.26.0+: how a deploy moves to the new release, for an app with a server of its own; null for the others"
+                            },
+                            "db_at": {
+                                "type": "string",
+                                "nullable": true,
+                                "enum": [
+                                    "sqlite",
+                                    "external"
+                                ],
+                                "description": "Cipi 6.3.0+: where the database of the app is when it is not one of this server's. Null: this server's, or none"
                             }
                         }
                     }
@@ -32102,6 +32167,11 @@
                     "data": {
                         "type": "object",
                         "properties": {
+                            "apps_elsewhere": {
+                                "type": "boolean",
+                                "description": "Cipi 6.3.0+: an app can be created on SQLite or on a database elsewhere (`sqlite` and `db_host` of `POST /apps`)",
+                                "example": true
+                            },
                             "local": {
                                 "type": "boolean",
                                 "description": "false when no database server is installed on this machine: the apps read theirs elsewhere (RDS), after `cipi db uninstall`. Cipi 5.34.0; on an older core, whether an engine is installed",

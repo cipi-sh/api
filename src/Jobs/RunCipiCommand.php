@@ -50,11 +50,17 @@ class RunCipiCommand implements ShouldQueue
                     $saved = $now;
                     $job->recordProgress($soFar);
                 }
-            });
+            }, $this->input());
             $job->markCompleted($result['output'], $result['exit_code']);
         } finally {
             $this->discardUpload($job);
         }
+    }
+
+    /** What the command reads on standard input: nothing, unless it is a secret ({@see RunCipiCommandWithSecret}). */
+    protected function input(): ?string
+    {
+        return null;
     }
 
     /**

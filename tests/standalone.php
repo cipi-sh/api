@@ -3032,7 +3032,7 @@ namespace {
     if (! class_exists(CipiApi\Services\CipiJobService::class, false)) { require $root . '/src/Services/CipiJobService.php'; }
     $jobs = new class($cli) extends CipiApi\Services\CipiJobService {
         public array $queued = [];
-        public function dispatch(string $type, string $command, array $params = []): CipiApi\Models\CipiJob {
+        public function dispatch(string $type, string $command, array $params = [], ?string $secret = null): CipiApi\Models\CipiJob {
             if (! $this->cli->commandIsPermitted($command)) { throw new \RuntimeException("not permitted: {$command}"); }
             if (CipiApi\Services\CipiJobAbilities::forType($type) === null) { throw new \RuntimeException("no ability: {$type}"); }
             $this->queued[] = [$type, $command, $params];
@@ -3460,6 +3460,80 @@ namespace {
     if (is_string($common) && str_contains($common, 'panel_access_guard()')) {
         ok(str_contains($common, 'error "Not from the panel: this gives access to the server') && str_contains($common, 'echo "  On the server: sudo cipi ${1}"'), 'the words looked for are the ones the core says');
     }
+
+    echo "--- Cipi 6.3.0: an app on SQLite or on a database elsewhere, a server without a database server\n";
+    $none = new FakeCli; $none->next = ['output' => "\033[0;31m[ERROR]\033[0m No database engines installed. Run: cipi db install mariadb", 'exit_code' => 1, 'success' => false];
+    $lister = fn (FakeCli $c, string $v) => new CipiApi\Services\CipiDatabaseListCliService($c, new CipiApi\Services\CipiOutputParser, new FakeVersion($v));
+    ok($lister($none, '6.2.0')->list() === [], 'GET /dbs without a database server, on the Cipi that stops there: an empty list, not a 503');
+    $none->next = ['output' => '{"databases": [], "local": false}', 'exit_code' => 0, 'success' => true];
+    ok($lister($none, '6.3.0')->list() === [], '…and on the one that says it');
+    $none->next = ['output' => 'Cannot connect to MariaDB', 'exit_code' => 1, 'success' => false];
+    ok(str_contains((string) thrown(fn () => $lister($none, '6.3.0')->list()), 'Cannot connect to MariaDB'), 'a database server that does not answer is still a failure');
+
+    $eng = function (string $v) { $c = new FakeCli; $c->next = ['output' => '{"local": false, "default": "mariadb", "engines": []}', 'exit_code' => 0, 'success' => true]; return (new CipiApi\Services\CipiDatabaseEnginesCliService($c, new CipiApi\Services\CipiOutputParser, new FakeVersion($v)))->list(); };
+    ok($eng('6.3.0')['apps_elsewhere'] === true && $eng('6.3.0')['local'] === false && $eng('6.2.0')['apps_elsewhere'] === false, 'engines: apps_elsewhere, whether an app can be made on a database that is not here');
+
+    $v63 = new CipiApi\Services\CipiValidationService(new FakeVersion('6.3.0'));
+    $at = fn (array $f, string $kind = 'laravel') => $v63->databaseElsewhere($f, $kind);
+    ok($at([]) === ['error' => null, 'flags' => [], 'params' => [], 'secret' => null] && $at(['sqlite' => false, 'db_host' => '', 'db_port' => null], 'custom')['error'] === null
+        && (new CipiApi\Services\CipiValidationService(new FakeVersion('5.0.0')))->databaseElsewhere(['db_ssl' => false, 'db_check' => true], 'laravel')['error'] === null, 'none of the fields: nothing, on any type and any Cipi');
+    ok($at(['sqlite' => true]) === ['error' => null, 'flags' => ['--sqlite'], 'params' => ['sqlite' => true], 'secret' => null] && $at(['sqlite' => '1'], 'laravel-go')['flags'] === ['--sqlite'], 'sqlite: --sqlite');
+    $all = $at(['db_host' => ' db.example.com ', 'db_port' => 3307, 'db_name' => 'shop', 'db_user' => 'shop@app', 'db_password' => "p'w \$x", 'db_ssl' => true, 'db_check' => false]);
+    ok($all['error'] === null && $all['secret'] === "p'w \$x" && $all['flags'] === ["--db-host='db.example.com'", "--db-port='3307'", "--db-name='shop'", "--db-user='shop@app'", '--db-password-stdin', "--db-ssl-ca='/etc/ssl/certs/ca-certificates.crt'", '--db-no-check'],
+        'db_host: the flags of cipi app create, the password on standard input');
+    ok(! str_contains(implode(' ', $all['flags']) . json_encode($all['params']), "p'w") && $all['params'] === ['db_host' => 'db.example.com', 'db_port' => '3307', 'db_name' => 'shop', 'db_user' => 'shop@app', 'db_ssl' => true, 'db_check' => false], '…which is in no flag and in no parameter of the job');
+    ok($at(['db_host' => 'db.example.com:5433', 'db_password' => 'x'], 'symfony')['params'] === ['db_host' => 'db.example.com', 'db_port' => '5433'], 'host:port');
+    $says = fn (string $words, array $f, string $kind = 'laravel') => str_contains((string) $at($f, $kind)['error'], $words) && $at($f, $kind)['flags'] === [] && $at($f, $kind)['secret'] === null;
+    $ext = ['db_host' => 'db.example.com', 'db_password' => 'x'];
+    ok($says("goes with 'db_host'", ['db_user' => 'shop']) && $says("goes with 'db_host'", ['db_password' => 'x']) && $says("'db_password' is required", ['db_host' => 'db.example.com']) && $says('exclude each other', $ext + ['sqlite' => true])
+        && $says("excludes 'db'", $ext + ['db' => 'x']) && $says("excludes 'db'", ['sqlite' => true, 'no_db' => true]), 'what does not go together is said');
+    ok($says('whose .env Cipi writes', $ext, 'custom') && $says('whose .env Cipi writes', ['sqlite' => true], 'node') && $says('not on SQLite', ['sqlite' => true], 'wordpress') && $says('MySQL/MariaDB only', $ext + ['engine' => 'pgsql'], 'wordpress') && $says('MySQL/MariaDB only', $ext + ['db_port' => 5432], 'wordpress')
+        && $at($ext, 'wordpress')['error'] === null && $at($ext, 'laravel-rust')['error'] === null, 'by type: not for custom and Node, WordPress on MySQL alone');
+    ok($says("Invalid 'db_host'", ['db_host' => 'mysql://db', 'db_password' => 'x']) && $says("Invalid 'db_host'", ['db_host' => '-x', 'db_password' => 'x']) && $says("Invalid 'db_host'", ['db_host' => '$(id)', 'db_password' => 'x']) && $says("Invalid 'db_port'", $ext + ['db_port' => 70000])
+        && $says("Invalid 'db_name'", $ext + ['db_name' => 'a b']) && $says("Invalid 'db_user'", $ext + ['db_user' => 'a#b']) && $says("Invalid 'db_user'", $ext + ['db_user' => "a'b"]) && $says("Invalid 'db_password'", ['db_password' => "a\nb"] + $ext) && $says('cannot be written', ['db_password' => "a'\"b"] + $ext, 'wordpress'), 'a wrong value is an answer, not a job that fails');
+    ok($says("'db_ssl' is for Laravel", $ext + ['db_ssl' => true], 'symfony') && $says("'db_ssl' is for Laravel", $ext + ['db_ssl' => true, 'engine' => 'pgsql']), 'db_ssl: Laravel on MySQL or MariaDB');
+    $old = (new CipiApi\Services\CipiValidationService(new FakeVersion('6.2.0')))->databaseElsewhere($ext, 'laravel');
+    ok(str_contains((string) $old['error'], "'db_host' needs Cipi 6.3.0+") && $old['secret'] === null, 'an older Cipi: which one it needs (503)');
+    // The flags are the ones the core takes.
+    $coreDb = @file_get_contents(dirname($root) . '/cipi/lib/app-db.sh');
+    if (is_string($coreDb)) {
+        ok(! array_filter(['db_host', 'db_port', 'db_name', 'db_user', 'db_password_stdin', 'db_ssl_ca', 'db_no_check', 'sqlite'], fn ($f) => ! str_contains($coreDb, 'ARG_' . $f)), 'every flag is one the core reads');
+    }
+
+    // The secret on its way to the command.
+    $pipe = new class extends CipiApi\Services\CipiCliService {
+        public string $line = '';
+        protected function shellLine(string $command): string { return $this->line . ' 2>&1'; }
+    };
+    $pipe->line = "sh -c 'read -r l; printf \"%s|\" \"\$l\"; cat; echo; exit 4'";
+    ok($pipe->runStreaming("app create --user='x'", fn () => null, "s3 cr\$t\nmore") === ['output' => 's3 cr$tmore|', 'exit_code' => 4, 'success' => false], 'runStreaming with a secret: one line on standard input, then its end');
+    $pipe->line = 'false';
+    ok($pipe->runStreaming("app create --user='x'", fn () => null, str_repeat('x', 256))['exit_code'] === 1, 'a command that ends before it reads is not an error of ours');
+    if (! interface_exists('Illuminate\Contracts\Queue\ShouldBeEncrypted', false)) { eval('namespace Illuminate\Contracts\Queue; interface ShouldBeEncrypted {}'); }
+    require_once $root . '/src/Jobs/RunCipiCommand.php';
+    require_once $root . '/src/Jobs/RunCipiCommandWithSecret.php';
+    $secretJob = new CipiApi\Jobs\RunCipiCommandWithSecret('id', "app create --user='x' --db-password-stdin", 's3cr3t');
+    $input = fn (object $j) => (fn () => $this->input())->call($j);
+    ok($secretJob instanceof Illuminate\Contracts\Queue\ShouldBeEncrypted && $input($secretJob) === 's3cr3t' && $input(new CipiApi\Jobs\RunCipiCommand('id', 'status')) === null && ! str_contains($secretJob->command, 's3cr3t') && ! str_contains((string) json_encode($secretJob), 's3cr3t'),
+        'the job with a secret is encrypted in the queue; the others have none');
+    $jobService = (string) file_get_contents($root . '/src/Services/CipiJobService.php');
+    ok(str_contains($jobService, 'RunCipiCommandWithSecret::dispatch($job->id, $command, $secret);') && ! preg_match('/CipiJob::create\(\[[^\]]*secret/s', $jobService), '…and its row does not have the secret');
+
+    $actl = (string) file_get_contents($root . '/src/Http/Controllers/AppController.php');
+    ok(str_contains($actl, 'array_diff_key($validated, array_flip(CipiValidationService::DB_ELSEWHERE_FIELDS))') && str_contains($actl, "\$validated + \$elsewhere['params'], \$elsewhere['secret'])") && strpos($actl, 'DB_ELSEWHERE_FIELDS))') < strpos($actl, "\$args = ['app create'];"), 'the controller: the fields leave the job\'s parameters before the command is built');
+    $mcpCreate = (string) file_get_contents($root . '/src/Mcp/Tools/AppCreateTool.php');
+    $spec = json_decode((string) file_get_contents($root . '/public/api-docs/openapi.json'), true);
+    $fields = CipiApi\Services\CipiValidationService::DB_ELSEWHERE_FIELDS;
+    ok(! array_filter($fields, fn ($f) => ! str_contains($mcpCreate, "'{$f}' => \$schema->") || ! isset($spec['components']['schemas']['AppCreateRequest']['properties'][$f]) || ! str_contains($actl, "'{$f}' => 'nullable|")) && ($spec['components']['schemas']['AppCreateRequest']['properties']['db_password']['writeOnly'] ?? false) === true,
+        'every field: in the controller, in the MCP tool, in the OpenAPI');
+    $appsFile = $T . '/apps-db-at.json';
+    file_put_contents($appsFile, json_encode(['a' => ['db_at' => 'sqlite'], 'b' => ['db_at' => 'external'], 'c' => [], 'd' => ['db_at' => 'x']]));
+    $v63at = new class($appsFile) extends CipiApi\Services\CipiValidationService {
+        public function __construct(public string $f) {}
+        public function getApps(): array { return json_decode((string) file_get_contents($this->f), true); }
+    };
+    ok(array_map(fn ($n) => $v63at->getDbAt($n), ['a', 'b', 'c', 'd', 'gone']) === ['sqlite', 'external', null, null, null] && substr_count($actl, '$this->validator->getDbAt($name)') === 2 && isset($spec['components']['schemas']['AppShowResponse']['properties']['data']['properties']['db_at']), 'db_at: in the list and in the app');
+    ok(str_contains((string) file_get_contents($root . '/README.md'), '`db_password` is required with `db_host`'), 'README');
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);

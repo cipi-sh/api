@@ -29,7 +29,11 @@ class CipiDatabaseEnginesCliService
      * uninstall`. An older core does not say: it is then whether an engine
      * is installed.
      *
-     * @return array{default: string|null, local: bool, engines: list<array{engine: string, status: string, port: int|null, default: bool, server: string, label: string}>}
+     * `apps_elsewhere`: an app can be created on SQLite or on a database that is
+     * not this server's (Cipi 6.3.0). A panel asks before it offers the fields:
+     * an older API drops them, and the app would be made on a database here.
+     *
+     * @return array{default: string|null, local: bool, apps_elsewhere: bool, engines: list<array{engine: string, status: string, port: int|null, default: bool, server: string, label: string}>}
      */
     public function list(): array
     {
@@ -57,6 +61,7 @@ class CipiDatabaseEnginesCliService
             return [
                 'default' => isset($decoded['default']) ? (string) $decoded['default'] : null,
                 'local' => is_bool($decoded['local'] ?? null) ? $decoded['local'] : self::anyInstalled($engines),
+                'apps_elsewhere' => $this->appsElsewhere(),
                 'engines' => $engines,
             ];
         }
@@ -76,8 +81,14 @@ class CipiDatabaseEnginesCliService
         return [
             'default' => is_array($parsed) ? ($parsed['default'] ?? null) : null,
             'local' => self::anyInstalled($engines),
+            'apps_elsewhere' => $this->appsElsewhere(),
             'engines' => $engines,
         ];
+    }
+
+    protected function appsElsewhere(): bool
+    {
+        return $this->version !== null && $this->version->atLeast(CipiValidationService::DB_ELSEWHERE_MIN_CIPI);
     }
 
     /** @param  list<array<string, mixed>>  $engines */
