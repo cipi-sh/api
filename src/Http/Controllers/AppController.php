@@ -62,6 +62,8 @@ class AppController extends Controller
                 // the type shares; switch: bluegreen | recreate for an app with a server of its own.
                 'shared_dirs' => $this->validator->getSharedDirs($name),
                 'switch' => $this->validator->getAppSwitch($name),
+                // Cipi CLI ≥ 6.3.0: sqlite | external for an app whose database is not this server's.
+                'db_at' => $this->validator->getDbAt($name),
                 'created_at' => $app['created_at'] ?? '',
             ];
         }
@@ -99,6 +101,7 @@ class AppController extends Controller
         $app['webhook_auto'] = $this->validator->isWebhookAuto($name);
         $app['shared_dirs'] = $this->validator->getSharedDirs($name);
         $app['switch'] = $this->validator->getAppSwitch($name);
+        $app['db_at'] = $this->validator->getDbAt($name);
         return response()->json(['data' => $app], 200);
     }
 
@@ -137,6 +140,17 @@ class AppController extends Controller
             // ssr: its Inertia server-side rendering. Symfony: worker (true, or Messenger transports:
             // "async" or "high,async") and scheduler (true: the Scheduler's transport) — off unless sent.
             'no_db' => 'nullable|boolean',
+            // The app's database when it is not one of this server's (Cipi CLI ≥ 6.3.0): sqlite,
+            // or the address and the login of one elsewhere. The password goes to Cipi on
+            // standard input: it is in no command line, in no log and not in the job.
+            'sqlite' => 'nullable|boolean',
+            'db_host' => 'nullable|string|max:260',
+            'db_port' => 'nullable|integer|between:1,65535',
+            'db_name' => 'nullable|string|max:64',
+            'db_user' => 'nullable|string|max:128',
+            'db_password' => 'nullable|string|max:256',
+            'db_ssl' => 'nullable|boolean',
+            'db_check' => 'nullable|boolean',
             'queue' => 'nullable|boolean',
             'scheduler' => 'nullable|boolean',
             'ssr' => 'nullable|boolean',
@@ -237,6 +251,14 @@ class AppController extends Controller
         }
         if (! empty($validated['engine'])) {
             $validated['engine'] = $this->validator->normalizeEngine($validated['engine']);
+        }
+        $elsewhere = $this->validator->databaseElsewhere(
+            ['no_db' => $noDb] + $validated,
+            $phpFw ?? ($isCompiled ? $framework : ($request->boolean('custom') ? 'custom' : ($request->filled('node') || $framework !== '' ? 'node' : 'laravel'))),
+        );
+        $validated = array_diff_key($validated, array_flip(CipiValidationService::DB_ELSEWHERE_FIELDS));
+        if ($elsewhere['error'] !== null) {
+            return response()->json(['error' => $elsewhere['error']], str_contains($elsewhere['error'], 'needs Cipi') ? 503 : 422);
         }
         $octane = $this->validator->normalizeOctane($validated['octane'] ?? null);
         unset($validated['octane']);
@@ -425,7 +447,7 @@ class AppController extends Controller
             }
         }
 
-        $job = $this->jobs->dispatch('app-create', implode(' ', $args), $validated);
+        $job = $this->jobs->dispatch('app-create', implode(' ', array_merge($args, $elsewhere['flags'])), $validated + $elsewhere['params'], $elsewhere['secret']);
         return response()->json(['job_id' => $job->id, 'status' => 'pending'], 202);
     }
 

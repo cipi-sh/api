@@ -40,6 +40,11 @@ class CipiDatabaseListCliService
         $result = $this->cli->run($command);
         if ($result['exit_code'] !== 0) {
             $detail = trim($result['output'] ?? '');
+            // A server installed without a database server has an empty list, not a broken
+            // one: Cipi says so itself from 6.3.0, and stopped with this line before.
+            if (str_contains($detail, 'No database engines installed')) {
+                return [];
+            }
             $msg = $detail !== '' ? $detail : ('cipi db list exited with code ' . $result['exit_code']);
 
             throw new MysqlDatabaseListingUnavailableException($msg);

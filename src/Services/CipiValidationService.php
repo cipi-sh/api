@@ -429,6 +429,130 @@ class CipiValidationService
         return null;
     }
 
+    /** The Cipi that makes an app on SQLite or on a database elsewhere (`--sqlite`, `--db-host=`). */
+    public const DB_ELSEWHERE_MIN_CIPI = '6.3.0';
+
+    /** The server's own list of public CAs, for a database that wants TLS. */
+    public const SYSTEM_CA_FILE = '/etc/ssl/certs/ca-certificates.crt';
+
+    /** The fields of POST /api/apps that {@see databaseElsewhere()} reads. */
+    public const DB_ELSEWHERE_FIELDS = ['sqlite', 'db_host', 'db_port', 'db_name', 'db_user', 'db_password', 'db_ssl', 'db_check'];
+
+    /**
+     * An app whose database is not one of this server's: `sqlite`, or `db_host` with the
+     * login. What `cipi app create` checks itself is checked here first, so that a wrong
+     * field is an answer and not a job that fails. The connection is tried by Cipi, in the job.
+     *
+     * @param  array<string, mixed>  $f  the request's fields ({@see DB_ELSEWHERE_FIELDS}, `engine` normalized, `db`, `no_db`)
+     * @param  string  $kind  laravel, wordpress, symfony, laravel-rust, laravel-go, custom or node
+     * @return array{error: ?string, flags: list<string>, params: array<string, mixed>, secret: ?string}
+     */
+    public function databaseElsewhere(#[\SensitiveParameter] array $f, string $kind): array
+    {
+        $no = static fn (?string $error): array => ['error' => $error, 'flags' => [], 'params' => [], 'secret' => null];
+        $text = static fn (string $k): string => isset($f[$k]) && is_scalar($f[$k]) ? trim((string) $f[$k]) : '';
+        $sqlite = filter_var($f['sqlite'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $host = $text('db_host');
+        $password = isset($f['db_password']) && is_string($f['db_password']) ? $f['db_password'] : '';
+
+        if (! $sqlite && $host === '') {
+            foreach (['db_port', 'db_name', 'db_user', 'db_password'] as $k) {
+                if (($f[$k] ?? null) !== null && $f[$k] !== '') {
+                    return $no("'{$k}' goes with 'db_host': the address of the database");
+                }
+            }
+
+            return $no(null);
+        }
+        if ($sqlite && $host !== '') {
+            return $no("'sqlite' and 'db_host' exclude each other");
+        }
+        $field = $sqlite ? 'sqlite' : 'db_host';
+        if (in_array($kind, ['custom', 'node'], true)) {
+            return $no("'{$field}' is for the apps whose .env Cipi writes: Laravel, WordPress, Symfony, Laravel Rust and Laravel Go");
+        }
+        if ($text('db') !== '' || filter_var($f['no_db'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+            return $no("'{$field}' excludes 'db' (a new database on this server) and 'no_db'");
+        }
+        if ($this->cipiVersion !== null && ! $this->cipiVersion->atLeast(self::DB_ELSEWHERE_MIN_CIPI)) {
+            return $no("'{$field}' needs Cipi " . self::DB_ELSEWHERE_MIN_CIPI . '+ on the server (cipi self-update)');
+        }
+        if ($sqlite) {
+            return $kind === 'wordpress'
+                ? $no("WordPress runs on MySQL or MariaDB, not on SQLite: 'db_host' for one elsewhere")
+                : ['error' => null, 'flags' => ['--sqlite'], 'params' => ['sqlite' => true], 'secret' => null];
+        }
+
+        $engine = $text('engine');
+        $port = $text('db_port');
+        if (preg_match('/^([^:]+):([0-9]{1,5})$/', $host, $m) && $port === '') {
+            [$host, $port] = [$m[1], $m[2]];
+        }
+        if (! preg_match('/^[A-Za-z0-9_]([A-Za-z0-9._-]{0,251}[A-Za-z0-9])?$/D', $host)) {
+            return $no("Invalid 'db_host': a name or an IPv4 address, without a scheme");
+        }
+        if ($port !== '' && (! preg_match('/^[0-9]{1,5}$/D', $port) || (int) $port < 1 || (int) $port > 65535)) {
+            return $no("Invalid 'db_port'");
+        }
+        $name = $text('db_name');
+        if ($name !== '' && ! preg_match('/^[A-Za-z0-9_][A-Za-z0-9_$.-]{0,63}$/D', $name)) {
+            return $no("Invalid 'db_name'");
+        }
+        $user = $text('db_user');
+        if ($user !== '' && ! preg_match('/^[^\s\x00-\x1f\x7f\'"\\\\`#]{1,128}$/Du', $user)) {
+            return $no("Invalid 'db_user'");
+        }
+        if ($password === '') {
+            return $no("'db_password' is required with 'db_host'");
+        }
+        if (strlen($password) > 256 || preg_match('/[\x00-\x1f\x7f]/', $password)) {
+            return $no("Invalid 'db_password': 256 characters at most, on one line");
+        }
+        if ($kind === 'wordpress' && ($engine === 'pgsql' || ($engine === '' && $port === '5432'))) {
+            return $no('WordPress runs on MySQL/MariaDB only');
+        }
+        if ($kind === 'wordpress' && str_contains($password, "'") && str_contains($password, '"')) {
+            return $no("A 'db_password' with both ' and \" cannot be written in WordPress's .env: give the user another one");
+        }
+        $ssl = filter_var($f['db_ssl'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        if ($ssl && ($kind !== 'laravel' || $engine === 'pgsql' || ($engine === '' && $port === '5432'))) {
+            return $no("'db_ssl' is for Laravel apps on MySQL or MariaDB (PostgreSQL uses TLS by itself when the server offers it)");
+        }
+        $check = ! array_key_exists('db_check', $f) || $f['db_check'] === null || filter_var($f['db_check'], FILTER_VALIDATE_BOOLEAN);
+
+        $flags = ['--db-host=' . escapeshellarg($host)];
+        $params = ['db_host' => $host];
+        foreach (['db_port' => $port, 'db_name' => $name, 'db_user' => $user] as $k => $v) {
+            if ($v !== '') {
+                $flags[] = '--' . str_replace('_', '-', $k) . '=' . escapeshellarg($v);
+                $params[$k] = $v;
+            }
+        }
+        // Never on the command line: every local user reads it there.
+        $flags[] = '--db-password-stdin';
+        if ($ssl) {
+            $flags[] = '--db-ssl-ca=' . escapeshellarg(self::SYSTEM_CA_FILE);
+            $params['db_ssl'] = true;
+        }
+        if (! $check) {
+            $flags[] = '--db-no-check';
+            $params['db_check'] = false;
+        }
+
+        return ['error' => null, 'flags' => $flags, 'params' => $params, 'secret' => $password];
+    }
+
+    /**
+     * Where an app's database is when it was not made on this server (`db_at`, Cipi CLI ≥
+     * 6.3.0): `sqlite` or `external`. Null: this server's, as for every app before.
+     */
+    public function getDbAt(string $name): ?string
+    {
+        $at = $this->getApps()[$name]['db_at'] ?? null;
+
+        return in_array($at, ['sqlite', 'external'], true) ? $at : null;
+    }
+
     public function isForceHttps(string $name): bool
     {
         $apps = $this->getApps();

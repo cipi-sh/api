@@ -11,6 +11,23 @@ Four tags have no section of their own, and four sections have no tag (checked i
 
 ## [Unreleased]
 
+For Cipi 6.3.0, where an app can have its database elsewhere. On an older server the new fields answer `503`; the fix needs no newer Cipi.
+
+### Added
+
+- **An app on SQLite, or on a database elsewhere**, when it is created. `POST /api/apps` takes `sqlite: true`, or `db_host` with `db_port`, `db_name`, `db_user`, `db_password`, `db_ssl` and `db_check`: for Laravel, WordPress, Symfony, Laravel Rust and Laravel Go. The job tries the connection before it makes the app. MCP: the same fields in `AppCreate`.
+- **The password of that database is not in the job.** Cipi reads it on standard input; until the worker runs the command it is in the queue encrypted with the panel's `APP_KEY`, and so it is in `failed_jobs` if the job fails. `GET /api/jobs/{id}`, the audit trail and the command line do not have it.
+- **`db_at` in `GET /api/apps` and `GET /api/apps/{name}`**: `sqlite` or `external` for an app whose database is not this server's, null for the others.
+- **`apps_elsewhere` in `GET /api/dbs/engines`**: whether the server takes the new fields. An older API ignores them and makes the app on a database here, so ask first.
+
+### Fixed
+
+- **`GET /api/dbs` answered `503` on a server installed without a database server.** `cipi db list` stops there with "No database engines installed", and the API took it for a failure. The answer is now an empty list; `local: false` in `GET /api/dbs/engines` says why.
+
+### Tests
+
+- `tests/standalone.php` (1341): the empty list on a server without a database server, and a real failure that still is one; the fields for every type of app, what each refuses and why; the password on the command's standard input, encrypted in the queue, and in no command and no job; `db_at` and `apps_elsewhere`; the MCP tool, the OpenAPI and the README.
+
 ## [1.66.0] — 2026-12-28
 
 For Cipi 6.2.0, where a custom PHP app has its webhook on the server's domain and a repository can be on Hub. On an older server `can_enable` is false and `reads_with` is null; the fixes need no newer Cipi.

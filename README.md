@@ -343,6 +343,15 @@ WordPress: `docroot: "web"` for Bedrock, `docroot: "public"` for Radicle (Cipi 5
 
 **A database with a custom or a Node app:** `POST /api/apps` takes `db` — the name of a new database to create with the app and link to it (Cipi 5.18.0+, `cipi app create --db=NAME`), on `engine` or the server's default; its credentials come in the job result (`database`). A Laravel app is created with its own and refuses the field (`422`); an older core answers `503`.
 
+**An app on a database that is not this server's (Cipi 6.3.0+):** `sqlite: true` for a file in `shared/` (Laravel, Symfony, Laravel Rust and Laravel Go), or `db_host` for a database elsewhere — a managed one, another server's:
+
+```json
+{ "user": "blog", "domain": "blog.example.com", "repository": "git@github.com:acme/blog.git", "framework": "wordpress",
+  "db_host": "db.example.com", "db_name": "blog", "db_user": "blog", "db_password": "…" }
+```
+
+`db_password` is required with `db_host`; `db_port`, `db_name`, `db_user` and `engine` have the defaults of `cipi app create`, `db_ssl: true` asks for TLS (Laravel on MySQL or MariaDB) and `db_check: false` skips the attempt to connect that the job makes before it creates the app. The password goes to Cipi on standard input: it waits for the worker encrypted, and is in no job, command line or log. On a server without a database server a Laravel app with none of these is made on SQLite. `GET /api/apps` reports `db_at`: `sqlite`, `external`, or null for a database of this server; `apps_elsewhere` in `GET /api/dbs/engines` says whether the server takes these fields.
+
 **Jobs:** `GET /api/jobs/{id}` needs the ability the job was created under — the one of the endpoint that queued it: `app-create` → `apps-create`, `db-password` → `dbs-manage`, `app-deploy` → `deploy-manage`, `app-artisan` → `apps-artisan`, … (`CipiJobAbilities::ABILITIES`, since 1.36.1; before, any token of the API could read any job by id, passwords included). A token without it gets `404 Job not found`, the same as an unknown id. MCP `JobShow` needs `mcp-access` like every MCP tool. **How long a job may run:** a deploy gets two hours — its frontend build alone has 30 minutes with Cipi 5.18.0, and up to an hour where the app asks for it (`build_timeout` in the deploy config; Deployer's own limit was 300 seconds) — and every other job ten minutes (`CipiJobTimeout`; the limit travels with the job, over the worker's `--timeout`). A job the worker stops ends as `failed`, `exit_code` 124, with what the command had printed and a line that says so: it no longer stays `running`.
 
 `GET /api/dbs` runs **`sudo cipi db list`** on the host (synchronously), like the Cipi server CLI: vault and MariaDB access stay inside Cipi, not duplicated in PHP.
